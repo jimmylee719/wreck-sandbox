@@ -33,8 +33,9 @@ record() {  # name width height seconds extra-args...
     LOOP=$(ffmpeg -i $OUT/_f0.png -i $OUT/_fl.png -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([0-9.inf]*\).*/\1/p')
     rm -f $OUT/_f0.png $OUT/_fl.png
   fi
+  # game mix is quiet on purpose (the player sets the volume); videos go to platform loudness
   ffmpeg -loglevel error -y -i $OUT/_$name.avi -c:v libx264 -preset medium -crf 17 -pix_fmt yuv420p \
-    -c:a aac -b:a 192k -movflags +faststart $OUT/$name.mp4
+    -af "loudnorm=I=-14:TP=-1.5:LRA=11" -ar 48000 -c:a aac -b:a 192k -movflags +faststart $OUT/$name.mp4
   rm -f $OUT/_$name.avi
 }
 echo "== short (9:16)"; record short 1080 1920 19.5 --vertical
