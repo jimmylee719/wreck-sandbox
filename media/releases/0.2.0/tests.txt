@@ -1,9 +1,9 @@
 PASS  idle: nothing breaks  pieces=266 links=863
-PASS  ball hit: walls broke  broken=[2, 12, 39]
+PASS  ball hit: walls broke  broken=[2, 3, 33]
 PASS  ball hit: columns mostly hold  col broken=2
 PASS  ball hit: building still standing  h=20.99
-PASS  ground floor gone: top slab fell  top slab y=4.52 (was 20.99) broken=784
-PASS  side blast: building toppled  top slab y=6.27 broken=774 moving=195
+PASS  ground floor gone: top slab fell  top slab y=4.97 (was 20.99) broken=837
+PASS  side blast: building toppled  top slab y=6.24 broken=783 moving=210
 PASS  crane holds a ball  
 PASS  ball hangs at rope length  d=12.00 rope=12.00
 PASS  space lets go  
