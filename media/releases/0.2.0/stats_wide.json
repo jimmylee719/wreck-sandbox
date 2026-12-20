@@ -1,0 +1,12 @@
+{
+  "blocks": 266,
+  "broken_by_kind": {
+    "column": 58,
+    "slab": 220,
+    "wall": 449
+  },
+  "links_broken": 727,
+  "links_total": 863,
+  "max_moving_bodies": 247,
+  "seconds": 28.97
+}

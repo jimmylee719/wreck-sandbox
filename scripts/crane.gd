@@ -72,6 +72,7 @@ func _ready() -> void:
 	cyl.material = rm
 	rope_mesh.mesh = cyl
 	rope_mesh.top_level = true
+	rope_mesh.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF   # placed every frame from interpolated ends
 	add_child(rope_mesh)
 	_apply_pose()
 	_hook_prev = tip.global_position
@@ -146,8 +147,10 @@ func _physics_process(dt: float) -> void:
 func _process(_dt: float) -> void:
 	if ball and is_instance_valid(ball):
 		rope_mesh.visible = true
-		var a := tip.get_global_transform_interpolated().origin + Vector3(0, -0.7, 0)
-		var bt := ball.get_global_transform_interpolated()
+		# before the first physics tick the interpolated transforms are not set yet: use the live ones
+		var live := Engine.get_physics_frames() < 2
+		var a := (tip.global_transform if live else tip.get_global_transform_interpolated()).origin + Vector3(0, -0.7, 0)
+		var bt := ball.global_transform if live else ball.get_global_transform_interpolated()
 		var b := bt.origin + bt.basis * Vector3(0, ball.radius + 0.3, 0)
 		var d := b - a
 		var len := d.length()

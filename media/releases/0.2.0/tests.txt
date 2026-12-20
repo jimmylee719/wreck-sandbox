@@ -1,0 +1,15 @@
+PASS  idle: nothing breaks  pieces=266 links=863
+PASS  ball hit: walls broke  broken=[2, 12, 39]
+PASS  ball hit: columns mostly hold  col broken=2
+PASS  ball hit: building still standing  h=20.99
+PASS  ground floor gone: top slab fell  top slab y=4.52 (was 20.99) broken=784
+PASS  side blast: building toppled  top slab y=6.27 broken=774 moving=195
+PASS  crane holds a ball  
+PASS  ball hangs at rope length  d=12.00 rope=12.00
+PASS  space lets go  
+PASS  space again gives a new ball  
+PASS  TNT breaks links  broken=42
+PASS  reset rebuilds the building  
+PASS  all sound banks load  missing=[]
+PASS  overlapping hit-stops restore time  time_scale=1.00
+PASS  camera shake settles  trauma=0.00

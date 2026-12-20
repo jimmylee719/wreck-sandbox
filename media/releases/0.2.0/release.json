@@ -1,0 +1,57 @@
+{
+  "game": "Wreck Sandbox",
+  "version": "0.2.0",
+  "commit": "dcba625",
+  "changelog": "## 0.2.0 — 2026-12-20 — Feel & sound\n- Camera shake builds up from every hit and settles smoothly; big hits get a split-second slow-motion freeze; the TNT blast punches the camera in.\n- Concrete chips fly off when the ball smashes a wall; falling floors throw up big dust clouds.\n- Sound: wrecking-ball impacts, cracking concrete, breaking glass, rubble, the collapse rumble, TNT fuse and blast, the crane's diesel engine (louder when it works), cable creak, wind. Every sound has 2–3 takes picked at random.\n- K = camera shake 100/50/0 %, M = mute.\n- Release recorder: one command records a looping 9:16 Short, a 30 s 16:9 trailer and store screenshots.\n- **Best moment:** the TNT goes off, the camera punches in, and the whole tower leans over with a deep rumble — then rewinds back to new.",
+  "tests": {
+    "passed": 15,
+    "failed": 0
+  },
+  "short": {
+    "width": 1080,
+    "height": 1920,
+    "fps": "60/1",
+    "seconds": 19.52,
+    "audio": true,
+    "file": "short.mp4",
+    "loop_psnr_db": "36.817903",
+    "stats": {
+      "blocks": 266,
+      "broken_by_kind": {
+        "column": 66,
+        "slab": 213,
+        "wall": 384
+      },
+      "links_broken": 663,
+      "links_total": 863,
+      "max_moving_bodies": 264,
+      "seconds": 18.66
+    }
+  },
+  "wide": {
+    "width": 1920,
+    "height": 1080,
+    "fps": "60/1",
+    "seconds": 30.02,
+    "audio": true,
+    "file": "wide.mp4",
+    "stats": {
+      "blocks": 266,
+      "broken_by_kind": {
+        "column": 58,
+        "slab": 220,
+        "wall": 449
+      },
+      "links_broken": 727,
+      "links_total": 863,
+      "max_moving_bodies": 247,
+      "seconds": 28.97
+    }
+  },
+  "shots": [
+    "shot_27.0s.png",
+    "shot_28.6s.png",
+    "shot_8s.png"
+  ],
+  "short_timeline": "0 s ball already swinging -> wall hits -> heavy balls ~8 s and ~10.7 s -> TNT 15 s -> blast 16.2 s -> building topples 16.5-18.9 s -> 0.6 s rewind back to frame 0"
+}

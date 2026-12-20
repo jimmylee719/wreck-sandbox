@@ -26,6 +26,13 @@ record() {  # name width height seconds extra-args...
   printf '[display]\nwindow/size/viewport_width=%s\nwindow/size/viewport_height=%s\nwindow/stretch/mode="canvas_items"\n' $w $h > override.cfg
   $G --path . --write-movie $PWD/$OUT/_$name.avi -- --demo-length=$secs --hud=links --stats-out=$PWD/$OUT/stats_$name.json "$@" 2>&1 | grep -E "frames at|SCRIPT ERROR" || true
   rm -f override.cfg
+  if [[ $name == short ]]; then
+    # loop check on the lossless recording (H.264 adds its own differences): first vs last frame, >40 dB = seamless
+    ffmpeg -loglevel error -y -i $OUT/_$name.avi -frames:v 1 $OUT/_f0.png
+    ffmpeg -loglevel error -y -sseof -0.02 -i $OUT/_$name.avi -frames:v 1 $OUT/_fl.png
+    LOOP=$(ffmpeg -i $OUT/_f0.png -i $OUT/_fl.png -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([0-9.inf]*\).*/\1/p')
+    rm -f $OUT/_f0.png $OUT/_fl.png
+  fi
   ffmpeg -loglevel error -y -i $OUT/_$name.avi -c:v libx264 -preset medium -crf 17 -pix_fmt yuv420p \
     -c:a aac -b:a 192k -movflags +faststart $OUT/$name.mp4
   rm -f $OUT/_$name.avi
@@ -35,12 +42,6 @@ echo "== wide (16:9)";  record wide 1920 1080 30
 for ts in 8 27.0 28.6; do ffmpeg -loglevel error -y -ss $ts -i $OUT/wide.mp4 -frames:v 1 $OUT/shot_${ts}s.png; done
 ffmpeg -loglevel error -y -i $OUT/short.mp4 -vf "fps=1/2.2,scale=270:-1,tile=9x1" -frames:v 1 $OUT/contact_short.png
 ffmpeg -loglevel error -y -i $OUT/wide.mp4 -vf "fps=1/3.4,scale=480:-1,tile=3x3" -frames:v 1 $OUT/contact_wide.png
-# loop check: PSNR of first vs last frame of the short (>40 dB = seamless)
-ffmpeg -loglevel error -y -i $OUT/short.mp4 -frames:v 1 $OUT/_f0.png
-ffmpeg -loglevel error -y -sseof -0.02 -i $OUT/short.mp4 -frames:v 1 $OUT/_fl.png
-LOOP=$(ffmpeg -i $OUT/_f0.png -i $OUT/_fl.png -lavfi psnr -f null - 2>&1 | sed -n 's/.*average:\([0-9.inf]*\).*/\1/p')
-rm -f $OUT/_f0.png $OUT/_fl.png
-
 python3 - "$OUT" "$VER" "$SHA" "$LOOP" <<'PY'
 import json, re, subprocess, sys, os
 out, ver, sha, loop = sys.argv[1:]
