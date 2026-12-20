@@ -1,0 +1,38 @@
+# 素材來源（PROVENANCE）
+
+每個進遊戲的素材檔都記在這裡：誰做的、模型、授權、提示詞。這個檔由 `tools/sfx/import_sfx.py` 產生音效段；其他段手動維護。
+
+## 程式產生（沒有素材檔）
+
+| 內容 | 做法 | 授權 |
+|---|---|---|
+| 大樓、吊車、小鎮、車、樹、雲、TNT 的模型與顏色 | GDScript 程序化建模（`scripts/mesh_util.gd`、`structure.gd`、`crane.gd`、`town.gd`） | 本專案自有 |
+| 地面格線 | shader（`scripts/ground.gdshader`） | 本專案自有 |
+| 煙塵、碎屑、爆炸光 | CPUParticles3D／程式 | 本專案自有 |
+
+## 音效（assets/sfx/）
+
+全部在本機生成，沒有使用第三方錄音。
+
+| 檔案 | 模型／工具 | 授權 | 提示詞或來源 |
+|---|---|---|---|
+| ball_hit_concrete_1.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A huge iron wrecking ball slams into a concrete wall: one deep heavy thud with a sharp crack of breaking concrete, close up, no music. |
+| ball_hit_concrete_2.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A massive steel wrecking ball smashes through a brick and concrete wall, heavy booming impact and crumbling masonry, close up. |
+| concrete_break_1.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A concrete slab cracks and breaks apart into chunks, sharp crunchy cracking, outdoors. |
+| debris_fall_1.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Concrete rubble and small chunks fall and clatter onto pavement, rattling debris, outdoors. |
+| concrete_break_2.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A wall section snaps and crumbles, concrete chunks breaking off with a dry crunch. |
+| debris_fall_2.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Pieces of broken masonry tumble and bounce on asphalt, scattered clattering debris. |
+| concrete_break_3.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Concrete column cracking and shattering under load, short loud crack and grinding. |
+| debris_fall_3.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A heavy block of concrete drops onto the ground with a dull thump, then small debris rattles. |
+| collapse_rumble_1.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A multi-storey building collapses: a long deep rumbling roar of crashing concrete floors, cracking, and falling debris, distant city outdoors. |
+| explosion_1.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A demolition charge explodes: a sharp powerful blast with a deep boom and debris, outdoors, short echo. |
+| glass_shatter_1.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | An office window shatters, glass breaking and tinkling shards falling. |
+| collapse_rumble_2.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Building demolition collapse, thunderous rumble of tons of concrete falling, floors pancaking, dust and debris. |
+| explosion_2.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Loud dynamite explosion at a construction site, punchy bang with rumbling tail and falling gravel. |
+| glass_shatter_2.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Several glass windows break at once, crash of glass and scattering shards. |
+| heavy_whoosh.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A heavy iron ball swings past fast, a low deep whoosh of air. |
+| cable_creak.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A thick steel crane cable creaks and groans under the weight of a swinging heavy ball, metallic strain. |
+| ball_drop_ground.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A very heavy iron ball drops onto asphalt, deep thud that shakes the ground, a little gravel. |
+| fuse_burning.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A dynamite fuse burning: a crackling sparkling hiss, close up. |
+| crane_diesel_idle.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A large construction crane diesel engine idling steadily, low rumbling motor hum, constant, no other sounds. |
+| ambience_wind_loop.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | wind, open field, seamless 12 s loop |

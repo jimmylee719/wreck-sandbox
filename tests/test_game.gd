@@ -26,4 +26,20 @@ func _initialize() -> void:
 	for i in 10: await physics_frame
 	var m2: Node = current_scene
 	check("reset rebuilds the building", m2 != main and m2.structures[0].broken_count == 0 and m2.structures[0].pieces.size() == 266)
+	# sound banks found (name_1/_2 grouped into one bank)
+	var need := ["ball_hit_concrete", "concrete_break", "debris_fall", "collapse_rumble", "explosion", "glass_shatter",
+		"heavy_whoosh", "cable_creak", "ball_drop_ground", "fuse_burning", "crane_diesel_idle", "ambience_wind_loop"]
+	var missing := need.filter(func(n): return not m2.sfx.has(n))
+	check("all sound banks load", missing.is_empty(), "missing=%s" % [missing])
+	# two hit-stops 30 ms apart: time must come back to 1.0 after the longer one
+	m2.hit_stop(0.06)
+	await create_timer(0.03, true, false, true).timeout
+	m2.hit_stop(0.10)
+	var slowed := Engine.time_scale < 1.0
+	await create_timer(0.2, true, false, true).timeout
+	check("overlapping hit-stops restore time", slowed and is_equal_approx(Engine.time_scale, 1.0), "time_scale=%.2f" % Engine.time_scale)
+	# trauma decays to zero within 1/decay seconds
+	m2.add_trauma(1.0)
+	await create_timer(1.0, true, false, true).timeout
+	check("camera shake settles", m2.trauma == 0.0, "trauma=%.2f" % m2.trauma)
 	quit(1 if fails > 0 else 0)

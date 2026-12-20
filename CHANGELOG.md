@@ -1,0 +1,19 @@
+# Changelog
+
+每次更新一段，最新的在最上面：版本、日期、這版新增什麼、一句「這版最好看的一刻」。
+發佈流程（README「每次更新的發佈流程」）：寫這一段 → 改 `project.godot` 的 `config/version` → commit → `git tag v<版本>` → `zsh tools/record_release.sh <版本>`。
+`record_release.sh` 會把這一段放進 `media/releases/<版本>/release.json`，shorts-pilot 拿來寫開發日誌。
+
+## 0.2.0 — 2026-12-20 — Feel & sound
+- Camera shake builds up from every hit and settles smoothly; big hits get a split-second slow-motion freeze; the TNT blast punches the camera in.
+- Concrete chips fly off when the ball smashes a wall; falling floors throw up big dust clouds.
+- Sound: wrecking-ball impacts, cracking concrete, breaking glass, rubble, the collapse rumble, TNT fuse and blast, the crane's diesel engine (louder when it works), cable creak, wind. Every sound has 2–3 takes picked at random.
+- K = camera shake 100/50/0 %, M = mute.
+- Release recorder: one command records a looping 9:16 Short, a 30 s 16:9 trailer and store screenshots.
+- **Best moment:** the TNT goes off, the camera punches in, and the whole tower leans over with a deep rumble — then rewinds back to new.
+
+## 0.1.0 — 2026-12-20 — First playable
+- A 7-storey building of 266 blocks and 863 breakable links: columns strongest, slabs medium, walls weakest.
+- Walls break first and columns hold; lose a storey and the floors above pancake one by one, or the tower topples to one side.
+- Crane with a swinging wrecking ball (let go with Space), heavy balls on left click, TNT on right click, R resets.
+- **Best moment:** blowing out one side of the ground floor and watching the whole building tip over.

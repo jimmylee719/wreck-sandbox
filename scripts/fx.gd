@@ -6,6 +6,8 @@ const MAX_PUFFS := 40
 var _dust_mat: StandardMaterial3D
 var _fire_mat: StandardMaterial3D
 var _puff_mesh: SphereMesh
+var _chip_mesh: BoxMesh
+var _chip_mat: StandardMaterial3D
 var _live := 0
 
 func _ready() -> void:
@@ -20,6 +22,11 @@ func _ready() -> void:
 	_fire_mat.emission = Color(1.0, 0.5, 0.1)
 	_fire_mat.emission_energy_multiplier = 4.0
 	_fire_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_chip_mesh = BoxMesh.new()
+	_chip_mesh.size = Vector3(0.18, 0.12, 0.14)
+	_chip_mat = StandardMaterial3D.new()
+	_chip_mat.vertex_color_use_as_albedo = true
+	_chip_mat.roughness = 0.9
 	_puff_mesh = SphereMesh.new()
 	_puff_mesh.radius = 0.5
 	_puff_mesh.height = 1.0
@@ -60,8 +67,43 @@ func puff(pos: Vector3, size := 1.0, amount := 8, force := false) -> void:
 	p.emitting = true
 	_live += 1
 	get_tree().create_timer(p.lifetime + 0.2).timeout.connect(func():
-		_live -= 1
-		p.queue_free())
+		_live = maxi(0, _live - 1)
+		if is_instance_valid(p):
+			p.queue_free())
+
+## Small concrete chips flying off a hit (white, red-orange and window-blue bits).
+func chips(pos: Vector3, dir: Vector3, amount := 10, speed := 6.0) -> void:
+	if _live >= MAX_PUFFS:
+		return
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = amount
+	p.lifetime = 1.4
+	p.explosiveness = 1.0
+	p.mesh = _chip_mesh
+	p.material_override = _chip_mat
+	p.direction = (dir.normalized() + Vector3.UP * 0.6).normalized() if dir != Vector3.ZERO else Vector3.UP
+	p.spread = 55.0
+	p.initial_velocity_min = speed * 0.4
+	p.initial_velocity_max = speed
+	p.gravity = Vector3(0, -14, 0)
+	p.angular_velocity_min = -720
+	p.angular_velocity_max = 720
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.4
+	var g := Gradient.new()
+	g.set_color(0, Color(0.93, 0.94, 0.95))
+	g.set_color(1, Color(0.86, 0.38, 0.22))
+	g.add_point(0.75, Color(0.36, 0.62, 0.88))
+	p.color_initial_ramp = g
+	add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	_live += 1
+	get_tree().create_timer(p.lifetime + 0.2).timeout.connect(func():
+		_live = maxi(0, _live - 1)
+		if is_instance_valid(p):
+			p.queue_free())
 
 func explosion(pos: Vector3, radius: float) -> void:
 	var ball := MeshInstance3D.new()
@@ -85,6 +127,13 @@ func explosion(pos: Vector3, radius: float) -> void:
 	tw.tween_property(light, "light_energy", 0.0, 0.45)
 	tw.chain().tween_property(ball, "scale", Vector3.ONE * 0.01, 0.15)
 	tw.chain().tween_callback(func():
-		ball.queue_free()
-		light.queue_free())
+		if is_instance_valid(ball):
+			ball.queue_free()
+		if is_instance_valid(light):
+			light.queue_free())
 	puff(pos, radius * 0.7, 14, true)
+
+func clear() -> void:
+	for c in get_children():
+		c.queue_free()
+	_live = 0

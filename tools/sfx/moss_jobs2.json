@@ -1,0 +1,5 @@
+{"folder": "wreck-sandbox", "steps": 50, "jobs": [
+ {"name": "crane_diesel_idle", "seconds": 8, "seed": 101, "text": "A large construction crane diesel engine idling steadily, low rumbling motor hum, constant, no other sounds."},
+ {"name": "crane_diesel_rev", "seconds": 6, "seed": 102, "text": "A heavy construction crane diesel engine revving and working under load, steady loud rumbling motor."},
+ {"name": "fuse_burning", "seconds": 3, "seed": 111, "text": "A dynamite fuse burning: a crackling sparkling hiss, close up."}
+]}

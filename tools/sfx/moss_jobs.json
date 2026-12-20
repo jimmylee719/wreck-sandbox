@@ -1,0 +1,20 @@
+{"folder": "wreck-sandbox", "steps": 50, "jobs": [
+ {"name": "ball_hit_concrete_1", "seconds": 2, "seed": 11, "text": "A huge iron wrecking ball slams into a concrete wall: one deep heavy thud with a sharp crack of breaking concrete, close up, no music."},
+ {"name": "ball_hit_concrete_2", "seconds": 2, "seed": 12, "text": "A massive steel wrecking ball smashes through a brick and concrete wall, heavy booming impact and crumbling masonry, close up."},
+ {"name": "ball_hit_concrete_3", "seconds": 2, "seed": 13, "text": "Heavy demolition impact: a wrecking ball hits a building, a low boom followed by cracking concrete, outdoors."},
+ {"name": "concrete_break_1", "seconds": 2, "seed": 21, "text": "A concrete slab cracks and breaks apart into chunks, sharp crunchy cracking, outdoors."},
+ {"name": "concrete_break_2", "seconds": 2, "seed": 22, "text": "A wall section snaps and crumbles, concrete chunks breaking off with a dry crunch."},
+ {"name": "concrete_break_3", "seconds": 2, "seed": 23, "text": "Concrete column cracking and shattering under load, short loud crack and grinding."},
+ {"name": "debris_fall_1", "seconds": 3, "seed": 31, "text": "Concrete rubble and small chunks fall and clatter onto pavement, rattling debris, outdoors."},
+ {"name": "debris_fall_2", "seconds": 3, "seed": 32, "text": "Pieces of broken masonry tumble and bounce on asphalt, scattered clattering debris."},
+ {"name": "debris_fall_3", "seconds": 3, "seed": 33, "text": "A heavy block of concrete drops onto the ground with a dull thump, then small debris rattles."},
+ {"name": "collapse_rumble_1", "seconds": 7, "seed": 41, "text": "A multi-storey building collapses: a long deep rumbling roar of crashing concrete floors, cracking, and falling debris, distant city outdoors."},
+ {"name": "collapse_rumble_2", "seconds": 7, "seed": 42, "text": "Building demolition collapse, thunderous rumble of tons of concrete falling, floors pancaking, dust and debris."},
+ {"name": "explosion_1", "seconds": 3, "seed": 51, "text": "A demolition charge explodes: a sharp powerful blast with a deep boom and debris, outdoors, short echo."},
+ {"name": "explosion_2", "seconds": 3, "seed": 52, "text": "Loud dynamite explosion at a construction site, punchy bang with rumbling tail and falling gravel."},
+ {"name": "cable_creak_1", "seconds": 2, "seed": 61, "text": "A thick steel crane cable creaks and groans under the weight of a swinging heavy ball, metallic strain."},
+ {"name": "glass_shatter_1", "seconds": 2, "seed": 71, "text": "An office window shatters, glass breaking and tinkling shards falling."},
+ {"name": "glass_shatter_2", "seconds": 2, "seed": 72, "text": "Several glass windows break at once, crash of glass and scattering shards."},
+ {"name": "heavy_whoosh_1", "seconds": 2, "seed": 81, "text": "A heavy iron ball swings past fast, a low deep whoosh of air."},
+ {"name": "ball_drop_ground", "seconds": 2, "seed": 91, "text": "A very heavy iron ball drops onto asphalt, deep thud that shakes the ground, a little gravel."}
+]}

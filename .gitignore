@@ -2,3 +2,6 @@
 *.import
 media/*.avi
 media/*.mp4
+media/releases/*/*.mp4
+media/releases/*/*.avi
+override.cfg

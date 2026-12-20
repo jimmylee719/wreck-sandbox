@@ -15,7 +15,14 @@ var yaw := deg_to_rad(32.0)
 var pitch := deg_to_rad(-20.0)
 var dist := 50.0
 var target := Vector3(3.0, 9.0, 0.0)
-var shake := 0.0
+var trauma := 0.0             # camera shake = trauma^2, decays in real time
+var shake_strength := 1.0     # K cycles 100% / 50% / 0%
+var _shake_t := 0.0
+var _hit_stop_id := 0
+var _fov_kick := 0.0
+var sfx: Sfx
+var _engine: AudioStreamPlayer3D
+var _ball_fast := false
 var hud: Label
 var help: Label
 var help_visible := true
@@ -37,13 +44,27 @@ var _bench_frame_ms := 0.0
 var _bench_worst_ms := 0.0
 var _bench_fired := false
 var _demo_events := {}
+var demo_len := 0.0            # >0: loopable release demo of this many seconds (ends with a rewind)
+var hud_mode := "full"         # full | links
+var rt := 0.0                  # real seconds since start (demo schedule; immune to hit-stop)
+var _rec: Array = []           # per physics frame: [transforms, crane pose, broken counts]
+var _rec_nodes: Array = []
+var _rewinding := false
+var vertical := false
+var clean := false
+var stats_out := ""
+var _max_moving := 0
 var _shots: Array = []   # [[time, path], ...] from --shot=path@time
 
 func _ready() -> void:
+	Engine.time_scale = 1.0
 	_parse_args()
-	add_child(Town.new())
+	var town := Town.new()
+	add_child(town)
 	fx = Fx.new()
 	add_child(fx)
+	sfx = Sfx.new()
+	add_child(sfx)
 	if mode == "bench":
 		var side := ceili(sqrt(bench_n))
 		for i in bench_n:
@@ -60,18 +81,53 @@ func _ready() -> void:
 	crane.luff = deg_to_rad(68.0)
 	crane.rope = 12.0
 	add_child(crane)
+	_engine = sfx.make_loop("crane_diesel_idle", crane.upper, -14.0)
+	sfx.make_loop("ambience_wind_loop", self, -24.0)
 	_new_ball()
+	if demo_len > 0.0:
+		# first frame already moving: ball starts pulled back on its rope, swinging toward the building
+		var h := crane.hook_position()
+		var b := crane.ball
+		b.global_position = h + Vector3(sin(0.55), -cos(0.55), 0) * crane.rope
+		b.linear_velocity = Vector3(-3.0, -1.0, 0)
+		_rec_nodes.append_array(structures[0].pieces)
+		_rec_nodes.append(b)
+		for c in town.get_children():
+			if c is RigidBody3D:
+				_rec_nodes.append(c)   # parked cars get knocked around too
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	cam.far = 600.0
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if vertical:
+		cam.keep_aspect = Camera3D.KEEP_WIDTH
+		dist = 44.0
+		target = Vector3(3.0, 9.5, 0.0)
 	add_child(cam)
 	_build_hud()
+	if clean:
+		hud.visible = false
+		help.visible = false
+	if hud_mode == "links":
+		help.visible = false
+		hud.label_settings.font_size = 44 if vertical else 34
+		hud.position = Vector2(40, 60) if vertical else Vector2(32, 24)
 
 func _parse_args() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a == "--demo":
 			mode = "demo"
+		elif a.begins_with("--demo-length="):
+			mode = "demo"
+			demo_len = float(a.get_slice("=", 1))
+		elif a.begins_with("--hud="):
+			hud_mode = a.get_slice("=", 1)
+		elif a == "--vertical":
+			vertical = true
+		elif a == "--clean":
+			clean = true
+		elif a.begins_with("--stats-out="):
+			stats_out = a.get_slice("=", 1)
 		elif a.begins_with("--bench"):
 			mode = "bench"
 			bench_n = int(a.get_slice("=", 1)) if "=" in a else 1
@@ -98,7 +154,22 @@ func _spawn_structure(pos: Vector3) -> Structure:
 		if _puffs_frame < 3:
 			_puffs_frame += 1
 			fx.puff(p.global_position, 1.6, 8)
-			shake = maxf(shake, 0.35))
+		sfx.play("concrete_break", p.global_position, -4.0, 0.8, 0.09))
+	s.link_broken.connect(func(kind: int):
+		if kind == Structure.WALL and randf() < 0.35:
+			sfx.play("glass_shatter", target, -9.0, 1.0, 0.25))
+	s.debris_impact.connect(func(pos: Vector3, j: float):
+		var v := clampf(linear_to_db(clampf(j / 400.0, 0.05, 1.0)), -22.0, 0.0)
+		sfx.play("debris_fall", pos, v, 1.15 - clampf(j / 2000.0, 0.0, 0.35), 0.07, 0.15))
+	s.group_landed.connect(func(pos: Vector3, speed: float, n: int):
+		var big := clampf(n / 120.0 * speed / 7.0, 0.2, 1.0)
+		sfx.play("collapse_rumble", pos, linear_to_db(big) + 2.0, 1.0, 1.6, 0.05)
+		sfx.play("concrete_break", pos, 0.0, 0.7, 0.05)
+		add_trauma(0.25 + big * 0.6)
+		if n > 40:
+			hit_stop(0.06)
+		for i in 3:
+			fx.puff(pos + Vector3(randf_range(-4, 4), 0, randf_range(-3, 3)), 2.4 * big + 0.8, 12, true))
 	return s
 
 func _new_ball() -> void:
@@ -108,14 +179,44 @@ func _new_ball() -> void:
 	add_child(b)
 	b.global_position = crane.hook_position() - Vector3(0, crane.rope, 0)
 	b.smashed.connect(_on_smash)
+	b.thudded.connect(_on_thud)
 	crane.attach(b)
 
-func _on_smash(point: Vector3, strength: float) -> void:
+func _on_smash(point: Vector3, strength: float, broke: bool) -> void:
+	var k := clampf(strength / 900.0, 0.1, 1.0)
+	sfx.play("ball_hit_concrete", point, linear_to_db(k) + 3.0, 1.08 - k * 0.15, 0.1)
+	if broke:
+		sfx.play("concrete_break", point, linear_to_db(k), 1.0, 0.08)
+		fx.chips(point, point - target, int(8 + k * 14), 5.0 + k * 6.0)
 	if strength > 150.0:
-		shake = maxf(shake, clampf(strength / 900.0, 0.15, 0.8))
+		add_trauma(clampf(strength / 1600.0, 0.12, 0.55))
 		if _puffs_frame < 3:
 			_puffs_frame += 1
 			fx.puff(point, 1.2, 8)
+	if broke and strength > 500.0:
+		hit_stop(0.05)
+
+func _on_thud(point: Vector3, strength: float) -> void:
+	if strength > 200.0:
+		var k := clampf(strength / 1200.0, 0.1, 1.0)
+		sfx.play("ball_drop_ground", point, linear_to_db(k) + 1.0, 1.0, 0.15)
+		add_trauma(k * 0.3)
+
+# ---------------------------------------------------------------- feel
+
+func add_trauma(amount: float) -> void:
+	trauma = clampf(trauma + amount, 0.0, 1.0)
+
+## Brief slow-motion on big impacts. Only the newest call restores time (overlapping hits).
+func hit_stop(duration := 0.06, slow := 0.08) -> void:
+	if mode == "bench" or Engine.time_scale < 1.0:
+		return
+	_hit_stop_id += 1
+	var my_id := _hit_stop_id
+	Engine.time_scale = slow
+	await get_tree().create_timer(duration, true, false, true).timeout
+	if my_id == _hit_stop_id:
+		Engine.time_scale = 1.0
 
 # ---------------------------------------------------------------- tools
 
@@ -147,6 +248,8 @@ func throw_heavy(at: Vector3, from := Vector3.INF) -> void:
 	var tt := d.length() / 40.0
 	b.linear_velocity = d / tt + Vector3(0, 4.9 * tt, 0)
 	b.smashed.connect(_on_smash)
+	b.thudded.connect(_on_thud)
+	sfx.play("heavy_whoosh", from, -2.0, 1.25, 0.1)
 	_track_free(b)
 
 func place_tnt(at: Vector3) -> void:
@@ -168,6 +271,7 @@ func place_tnt(at: Vector3) -> void:
 	var tw := create_tween().set_loops(6)
 	tw.tween_property(mi, "scale", Vector3.ONE * 1.25, 0.1)
 	tw.tween_property(mi, "scale", Vector3.ONE, 0.1)
+	sfx.play("fuse_burning", at, -4.0, 1.0, 0.05, 0.05)
 	get_tree().create_timer(1.2, true, true).timeout.connect(func():
 		if is_instance_valid(tnt):
 			var p := tnt.global_position
@@ -183,9 +287,14 @@ func detonate(p: Vector3, power: float, radius: float) -> void:
 			if off.length() < radius * 2.0:
 				b.apply_central_impulse(off.normalized() * power * 0.02)
 	fx.explosion(p, radius)
-	shake = maxf(shake, 0.9)
+	fx.chips(p, Vector3.UP, 24, 11.0)
+	sfx.play("explosion", p, 4.0, 1.0, 0.12)
+	add_trauma(0.85)
+	_fov_kick = 6.0
+	hit_stop(0.09)
 
 func reset() -> void:
+	Engine.time_scale = 1.0
 	get_tree().reload_current_scene()
 
 # ---------------------------------------------------------------- input
@@ -200,6 +309,10 @@ func _unhandled_input(e: InputEvent) -> void:
 					reset()
 			KEY_SPACE:
 				release_or_new_ball()
+			KEY_K:
+				shake_strength = 0.5 if shake_strength == 1.0 else (0.0 if shake_strength == 0.5 else 1.0)
+			KEY_M:
+				sfx.set_muted(not sfx.muted)
 			KEY_H, KEY_F1:
 				help_visible = not help_visible
 				help.visible = help_visible
@@ -231,10 +344,13 @@ func _physics_process(dt: float) -> void:
 		crane.in_luff = _key(KEY_W) - _key(KEY_S)
 		crane.in_hoist = _key(KEY_E) - _key(KEY_Q)
 		crane.pump = _key(KEY_SHIFT)
+	elif mode == "demo" and demo_len > 0.0:
+		_loop_demo_physics()
 	elif mode == "demo":
 		_demo_step()
 	elif mode == "bench":
 		_bench_step()
+	_crane_audio()
 	for c in _clicks:
 		var from := cam.project_ray_origin(c[0])
 		var dir := cam.project_ray_normal(c[0])
@@ -251,18 +367,60 @@ func _process(dt: float) -> void:
 	if mode == "play":
 		yaw += (_key(KEY_LEFT) - _key(KEY_RIGHT)) * dt * 1.2
 		pitch = clampf(pitch + (_key(KEY_UP) - _key(KEY_DOWN)) * dt * 0.8, deg_to_rad(-75), deg_to_rad(-3))
+	elif mode == "demo" and demo_len > 0.0:
+		# real clock: frame count when recording (movie time), wall clock when played live
+		if _f0 < 0:
+			_f0 = Engine.get_process_frames()
+			_us0 = Time.get_ticks_usec()
+		if Engine.get_write_movie_path() != "":
+			rt = (Engine.get_process_frames() - _f0) / 60.0
+		else:
+			rt = (Time.get_ticks_usec() - _us0) / 1_000_000.0
+		yaw = deg_to_rad(34.0 + 10.0 * sin(TAU * rt / demo_len))   # periodic: last frame == first frame
+		_loop_demo_process()
 	elif mode == "demo":
 		yaw = deg_to_rad(26.0 + t * 1.6)
 	var off := Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
-	shake = move_toward(shake, 0.0, dt * 1.8)
-	var jit := Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * shake * 0.9
-	cam.global_position = target + off + jit
-	cam.look_at(target + jit * 0.3)
+	cam.global_position = target + off
+	cam.look_at(target)
+	# trauma shake: summed sines (smooth, not per-frame noise), decays in real time so it keeps
+	# settling during hit-stop
+	var real_dt := dt / maxf(Engine.time_scale, 0.0001)
+	trauma = maxf(trauma - 1.1 * real_dt, 0.0)
+	var shk := trauma * trauma * shake_strength
+	_shake_t += real_dt * 28.0
+	if shk > 0.0:
+		var b := cam.global_basis
+		cam.global_position += b.x * sin(_shake_t * 1.7) * shk * 1.1 + b.y * sin(_shake_t * 2.3 + 1.0) * shk * 0.8
+		cam.rotate_object_local(Vector3.FORWARD, sin(_shake_t * 1.1) * shk * 0.035)
+	_fov_kick = move_toward(_fov_kick, 0.0, real_dt * 18.0)
+	cam.fov = (40.0 if vertical else 50.0) - _fov_kick * shake_strength
 	_update_hud(dt)
+	if stats_out != "":
+		var mv := 0
+		for st in structures:
+			mv += st.moving_count()
+		_max_moving = maxi(_max_moving, mv)
 	for sh in _shots:
 		if t >= sh[0] and sh.size() == 2:
 			sh.append(true)
 			get_viewport().get_texture().get_image().save_png(sh[1])
+
+func _crane_audio() -> void:
+	if _engine:
+		var work := clampf(absf(crane._slew_v) * 2.0 + absf(crane._luff_v) * 2.5 + absf(crane.in_hoist) * 0.5, 0.0, 1.0)
+		_engine.volume_db = lerpf(_engine.volume_db, -14.0 + work * 9.0, 0.08)
+		_engine.pitch_scale = lerpf(_engine.pitch_scale, 0.92 + work * 0.25, 0.08)
+	var b := crane.ball
+	if b and is_instance_valid(b):
+		var sp := b.linear_velocity.length()
+		if sp > 7.0 and not _ball_fast:
+			_ball_fast = true
+			sfx.play("heavy_whoosh", b.global_position, linear_to_db(clampf(sp / 14.0, 0.3, 1.0)), 0.9, 0.8)
+			if randf() < 0.6:
+				sfx.play("cable_creak", crane.hook_position(), -6.0, 1.0, 2.0, 0.12)
+		elif sp < 5.0:
+			_ball_fast = false
 
 # ---------------------------------------------------------------- HUD
 
@@ -283,7 +441,7 @@ func _build_hud() -> void:
 	hs.outline_color = Color(0.1, 0.15, 0.25, 0.8)
 	help = Label.new()
 	help.label_settings = hs
-	help.text = "CRANE  A/D turn · W/S boom up/down · Q/E rope up/down · hold SHIFT to swing harder · SPACE let go / new ball\nMOUSE  left click throw heavy ball · right click plant TNT · middle-drag (or Alt+drag) orbit · wheel zoom · arrows orbit\nR or Ctrl+Z reset · H hide help"
+	help.text = "CRANE  A/D turn · W/S boom up/down · Q/E rope up/down · hold SHIFT to swing harder · SPACE let go / new ball\nMOUSE  left click throw heavy ball · right click plant TNT · middle-drag (or Alt+drag) orbit · wheel zoom · arrows orbit\nR or Ctrl+Z reset · K camera shake 100/50/0% · M mute · H hide help"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_left = 24
@@ -308,6 +466,9 @@ func _update_hud(_dt: float) -> void:
 	var active := 0
 	for s in structures:
 		active += s.moving_count()
+	if hud_mode == "links":
+		hud.text = "LINKS BROKEN  %d / %d" % [_shown_broken if _rewinding else broken, total]
+		return
 	hud.text = "LINKS BROKEN  %d / %d\ncolumns %d/%d   slabs %d/%d   walls %d/%d\n%d fps   %d moving bodies   %d blocks" % [
 		broken, total, bk[0], tk[0], bk[1], tk[1], bk[2], tk[2],
 		Engine.get_frames_per_second(), active, blocks]
@@ -316,8 +477,102 @@ func _update_hud(_dt: float) -> void:
 
 # ---------------------------------------------------------------- demo (scripted showcase for recording)
 
+# ---------------------------------------------------------------- loopable release demo
+# Timeline is relative to the end: the climax (blast + topple) fills the last ~3 s, then a
+# 0.6 s rewind (the game's Ctrl+Z, played backwards) returns every block to frame 0.
+
+var _shown_broken := 0
+var _f0 := -1
+var _us0 := 0
+const REWIND := 0.6
+
+func _loop_events() -> Dictionary:
+	var e := demo_len - REWIND
+	return {"blast": e - 2.7, "tnt": e - 3.9, "throw1": demo_len * 0.42, "throw2": demo_len * 0.55}
+
+func _loop_demo_physics() -> void:
+	if _rewinding:
+		return
+	var ev := _loop_events()
+	crane.in_slew = 0.0
+	crane.in_hoist = 0.0
+	# keep the ball swinging into the building: 3.2 s cycle of boom out / boom in (+pump)
+	var ph := fmod(rt + 1.6, 3.2)
+	if rt < ev.tnt:
+		crane.in_luff = 1.0 if ph < 1.4 else -1.0
+		crane.pump = 0.0 if ph < 1.4 else 1.0
+	else:
+		crane.in_luff = 0.0
+		crane.pump = 0.0
+	if _once("throw1", ev.throw1):
+		throw_heavy(Vector3(-1, 15, 1), Vector3(-30, 26, 25))
+	if _once("throw2", ev.throw2):
+		throw_heavy(Vector3(-2, 9, -1), Vector3(-28, 20, -22))
+	if _once("tnt", ev.tnt):
+		var st := structures[0]
+		for c in st.columns_by_storey[0]:
+			if c.position.x > 1.0:
+				place_tnt(st.to_global(c.position) + Vector3(0.7, -1.2, 0))
+	# record this tick (state before the step); new balls join the list
+	for b in _free_balls:
+		if is_instance_valid(b) and not _rec_nodes.has(b):
+			_rec_nodes.append(b)
+	var tr: Array = []
+	for n in _rec_nodes:
+		tr.append(n.global_transform if is_instance_valid(n) else Transform3D())
+	_rec.append([tr, [crane.slew, crane.luff, crane.rope], structures[0].broken_count])
+
+func _loop_demo_process() -> void:
+	var e := demo_len - REWIND
+	if rt >= e and not _rewinding and _rec.size() > 1:
+		_start_rewind()
+	if _rewinding:
+		var u := clampf((rt - e) / (REWIND - 1.0 / 60.0), 0.0, 1.0)
+		u = u * u * (3.0 - 2.0 * u)
+		var idx := int(round((1.0 - u) * (_rec.size() - 1)))
+		var fr: Array = _rec[idx]
+		var tr: Array = fr[0]
+		for i in _rec_nodes.size():
+			var n = _rec_nodes[i]
+			if not is_instance_valid(n):
+				continue
+			if i < tr.size():
+				n.visible = true
+				n.global_transform = tr[i]
+				n.reset_physics_interpolation()
+			else:
+				n.visible = false
+		crane.slew = fr[1][0]
+		crane.luff = fr[1][1]
+		crane.rope = fr[1][2]
+		crane._apply_pose()
+		crane.reset_physics_interpolation()
+		_shown_broken = fr[2]
+		trauma = 0.0
+		if rt >= demo_len - 0.5 / 60.0:
+			get_tree().quit()
+
+func _start_rewind() -> void:
+	_rewinding = true
+	Engine.time_scale = 1.0
+	_hit_stop_id += 1
+	set_physics_process(false)
+	for st in structures:
+		st.set_physics_process(false)
+		for p in st.pieces:
+			p.freeze = true
+			for c in p.get_children():
+				if c is MeshInstance3D:
+					c.scale = Vector3.ONE
+	for n in _rec_nodes:
+		if is_instance_valid(n) and n is RigidBody3D:
+			n.freeze = true
+	crane.set_physics_process(false)
+	fx.clear()
+	sfx.play("heavy_whoosh", target, 0.0, 1.7, 0.0, 0.0)
+
 func _once(key: String, at: float) -> bool:
-	if t >= at and not _demo_events.has(key):
+	if (rt if demo_len > 0.0 else t) >= at and not _demo_events.has(key):
 		_demo_events[key] = true
 		return true
 	return false
@@ -385,6 +640,16 @@ func _bench_finish() -> void:
 		f.store_string(txt)
 		f.close()
 	get_tree().quit()
+
+func _exit_tree() -> void:
+	if stats_out == "" or structures.is_empty():
+		return
+	var s := structures[0]
+	var f := FileAccess.open(stats_out, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"seconds": snappedf(t, 0.01), "links_total": s.links.size(),
+		"links_broken": s.broken_count, "broken_by_kind": {"column": s.broken_by_kind[0], "slab": s.broken_by_kind[1], "wall": s.broken_by_kind[2]},
+		"blocks": s.pieces.size(), "max_moving_bodies": _max_moving}, "  "))
+	f.close()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PROCESS and mode == "bench" and t > 0.5:

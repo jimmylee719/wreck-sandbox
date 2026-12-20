@@ -16,6 +16,8 @@ extends Node3D
 signal link_broken(kind: int)
 signal piece_released(piece: Piece)
 signal piece_crushed(piece: Piece)
+signal debris_impact(pos: Vector3, strength: float)        # a loose block hit something hard
+signal group_landed(pos: Vector3, speed: float, size: int)  # a falling chunk of floors hit bottom
 
 enum { COLUMN, SLAB, WALL }
 const KIND_NAMES := ["column", "slab", "wall"]
@@ -332,6 +334,7 @@ func _update_dynamic() -> void:
 			p.grace -= 1
 		elif dv > DV_MIN:
 			var j: float = p.mass * dv * DYN_K * float(p.get_meta("load", 1.0))
+			debris_impact.emit(p.global_position, j)
 			for l in p.links:
 				if not l.broken:
 					_hurt(l, j)
@@ -536,6 +539,16 @@ func _update_groups(dt: float) -> void:
 
 func _group_land(g: Group, speed: float, n: int) -> void:
 	var load := clampf(1.0 + n * 0.03, 1.0, 5.0)
+	var c := Vector3.ZERO
+	var cn := 0
+	var low := INF
+	for p in g.pieces:
+		if is_instance_valid(p):
+			c += p.global_position
+			cn += 1
+			low = minf(low, p.global_position.y)
+	if cn > 0:
+		group_landed.emit(Vector3(c.x / cn, maxf(low, 0.5), c.z / cn), speed, n)
 	var lowest := 9999
 	for p in g.pieces:
 		if is_instance_valid(p) and p.kind != SLAB and not p.has_meta("crushed") and p.intact_count() > 0:

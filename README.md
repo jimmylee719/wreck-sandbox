@@ -34,11 +34,42 @@
 | 轉視角 | 滑鼠中鍵拖曳、Alt＋左鍵拖曳，或方向鍵 |
 | 拉近拉遠 | 滾輪 |
 | 重置 | R 或 Ctrl+Z |
+| 鏡頭震動 100%／50%／關 | K |
+| 靜音 | M |
 | 隱藏說明 | H |
 
 左上角顯示斷了幾條連結（分柱子、樓板、牆）、正在動的方塊數和 fps。
 
 玩法建議：W/S 前後甩吊臂讓球擺起來，撞上牆會先打穿牆、柱子撐住；在一樓同一側放幾顆 TNT，整棟會往那邊倒。
+
+## 手感與音效（0.2.0）
+
+- **鏡頭震動**：每次撞擊累積「震動量」再平滑消退（不是每格亂抖），越大的撞擊越強；K 可調 100%／50%／關。
+- **短暫停格**：破壞球打穿牆（0.05 秒）、樓層落地（0.06 秒）、TNT（0.09 秒）會有一瞬間慢動作，TNT 另外有鏡頭拉近的衝擊感。
+- **碎屑與煙塵**：撞牆噴出白／紅／藍的小碎塊，整層樓落地揚起大片煙塵。
+- **音效**：破壞球撞牆、混凝土碎裂、玻璃破、碎塊掉落、整棟倒塌的轟隆聲、TNT 引信和爆炸、吊車柴油引擎（跟操作變大聲）、鋼索吱嘎、風聲。同類音效有 2–3 個版本隨機挑、音高小幅變化；同一種聲音有最短間隔，總輸出有限幅器，倒塌時不會爆音。
+- 音效都在這台 Mac 本機生成：照描述的用 MOSS-SoundEffect（Apache-2.0），環境風聲用 earshot，來源列在 `assets/PROVENANCE.md`。重做音效：`tools/sfx/moss_jobs*.json` → `tools/sfx/pick.json` 選版本 → `tools/sfx/import_sfx.py`。
+
+## 每次更新的發佈流程
+
+遊戲每更新一版，就同時產出頻道和 Steam 要用的素材：
+
+1. 在 `CHANGELOG.md` 最上面寫一段：版本、日期、這版新增什麼、一句「這版最好看的一刻」。
+2. 改 `project.godot` 的 `config/version`，commit，再打 tag：`git tag v0.2.0`。
+3. 錄影（約 3 分鐘，會開遊戲視窗自動跑，不用手操；跑的時候別同時生成 AI 素材）：
+
+   ```bash
+   zsh ~/Game/wreck-sandbox/tools/record_release.sh 0.2.0
+   ```
+
+   產出在 `media/releases/<版本>/`：
+   - `short.mp4`：直式 1080×1920、60 fps、19.5 秒，給 Shorts。第 1 格球就在擺、最後 3 秒是 TNT 炸倒整棟、最後 0.6 秒「倒帶」回原狀，所以最後一格接得回第 1 格（腳本會量首尾兩格的相似度，>40 dB 算接得上）。左上只留斷裂數。
+   - `wide.mp4`：橫式 1920×1080、60 fps、30 秒，給 Steam 預告和 YouTube。
+   - `shot_*.png`：3 張 1920×1080 截圖（Steam 商店頁）；`contact_*.png`：接觸表，錄完看一次。
+   - `release.json`：版本、commit、這版的 CHANGELOG 段落、測試結果、斷裂數、ffprobe 結果。shorts-pilot 用 `scenes.yaml` 的 `footage:` 指到 `short.mp4` 做開發日誌。
+4. 這版還缺的素材列在 `assets/REQUESTS.md`（貼圖、音效、音樂、Steam 主視覺），一律交 AI 工作室在本機生成；進遊戲的每個檔都記在 `assets/PROVENANCE.md`。
+
+影片檔不進 git（太大），每版的 `release.json`、截圖、接觸表會留在 `media/releases/` 裡。
 
 ## 結構怎麼運作
 
@@ -86,29 +117,20 @@ cd ~/Game/wreck-sandbox
 
 ## 錄影
 
-`media/wreck_sandbox_demo.mp4`（18 秒、60 fps、1600×900）是遊戲內建示範模式用 Godot Movie Maker 逐格錄下來的實機畫面（離線算圖，所以影片裡不顯示 fps）。重錄：
-
-```bash
-cd ~/Game/wreck-sandbox
-/Applications/Godot.app/Contents/MacOS/Godot --path . --write-movie media/demo.avi -- --demo --quit-after=18
-ffmpeg -i media/demo.avi -c:v libx264 -crf 18 -pix_fmt yuv420p media/wreck_sandbox_demo.mp4
-```
-
-影片和 avi 不進 git（檔案大），截圖和效能數據有進。
+正式素材用上面的 `tools/record_release.sh`。`media/wreck_sandbox_demo.mp4` 是 0.1.0 的舊示範（18 秒、1600×900），`--demo` 模式還在，可以照舊錄：`Godot --path . --write-movie media/demo.avi -- --demo --quit-after=18`。
 
 ## 目前的限制
 
 - 只有一棟固定格局的大樓（3×2 開間、7 層），還沒有關卡或目標。
 - 多棟同時倒塌時，鬆脫那一格會卡頓（見上表）。
 - 碎塊是方塊本身，不會再碎成更小的塊；被壓垮的柱子和牆只是變扁成瓦礫。
-- 沒有音效、沒有材質貼圖（全是頂點色）、沒有選單、沒有存檔。
+- 沒有材質貼圖（全是頂點色）、沒有選單、沒有存檔、沒有背景音樂。
 - 吊車只是被設定的位置，不能開著走；重球從鏡頭附近丟出。
 - 鍵盤配置寫死，還不能改鍵；沒有手把支援。
 
 ## 下一步建議
 
-1. **手感**：撞擊時加短暫停格與更強的鏡頭震動、碎屑粒子、大塊落地的煙塵；破壞球撞擊加重低音。
-2. **音效**：撞擊、碎裂、倒塌轟隆、TNT、吊車馬達。走 AI 工作室生成（MOSS-SoundEffect）＋ earshot 程式音效。
+1. **手感與音效（0.2.0 已做）**：下一步是你親手玩過後調強弱、加背景音樂（ACE-Step）。
 3. **材質**：牆面、玻璃、樓板的低多邊形貼圖（AI 工作室生成），玻璃窗被打到時碎掉。
 4. **更多建築**：用同一套結構產生器做不同樓高、L 型、橋、塔；把鬆脫那一格的工作分散到幾格，消除卡頓。
 5. **玩法**：關卡目標（用最少 TNT 讓大樓倒進指定區域、保護旁邊的房子）、計分、重播慢動作。
