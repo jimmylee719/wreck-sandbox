@@ -155,9 +155,9 @@ func _spawn_structure(pos: Vector3) -> Structure:
 			_puffs_frame += 1
 			fx.puff(p.global_position, 1.6, 8)
 		sfx.play("concrete_break", p.global_position, -4.0, 0.8, 0.09))
-	s.link_broken.connect(func(kind: int):
-		if kind == Structure.WALL and randf() < 0.35:
-			sfx.play("glass_shatter", target, -9.0, 1.0, 0.25))
+	s.window_shattered.connect(func(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power: float):
+		fx.glass(pos, out_dir, across, size, power)
+		sfx.play("glass_shatter", pos, linear_to_db(clampf(power, 0.3, 1.0)) - 3.0, randf_range(0.95, 1.12), 0.07))
 	s.debris_impact.connect(func(pos: Vector3, j: float):
 		var v := clampf(linear_to_db(clampf(j / 400.0, 0.05, 1.0)), -22.0, 0.0)
 		sfx.play("debris_fall", pos, v, 1.15 - clampf(j / 2000.0, 0.0, 0.35), 0.07, 0.15))

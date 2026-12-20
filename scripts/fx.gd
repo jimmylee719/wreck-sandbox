@@ -9,6 +9,10 @@ var _puff_mesh: SphereMesh
 var _chip_mesh: BoxMesh
 var _chip_mat: StandardMaterial3D
 var _live := 0
+const MAX_GLASS := 24
+var _glass_live := 0
+var _shard_mesh: ArrayMesh
+var _glass_proc: ParticleProcessMaterial
 
 func _ready() -> void:
 	_dust_mat = StandardMaterial3D.new()
@@ -27,6 +31,7 @@ func _ready() -> void:
 	_chip_mat = StandardMaterial3D.new()
 	_chip_mat.vertex_color_use_as_albedo = true
 	_chip_mat.roughness = 0.9
+	_build_glass()
 	_puff_mesh = SphereMesh.new()
 	_puff_mesh.radius = 0.5
 	_puff_mesh.height = 1.0
@@ -105,6 +110,97 @@ func chips(pos: Vector3, dir: Vector3, amount := 10, speed := 6.0) -> void:
 		if is_instance_valid(p):
 			p.queue_free())
 
+func _build_glass() -> void:
+	# a thin triangular sliver; transparent, shiny and faintly glowing so it sparkles on a phone screen
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_color = Color(0.78, 0.92, 1.0, 0.8)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.metallic = 0.6
+	mat.roughness = 0.06
+	mat.metallic_specular = 1.0
+	mat.emission_enabled = true
+	mat.emission = Color(0.55, 0.8, 1.0)
+	mat.emission_energy_multiplier = 1.3
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts := [Vector3(-0.13, -0.09, 0), Vector3(0.15, -0.05, 0), Vector3(-0.02, 0.17, 0)]
+	for side in [0.012, -0.012]:
+		for v in pts:
+			st.set_normal(Vector3(0, 0, signf(side)))
+			st.add_vertex(v + Vector3(0, 0, side))
+	st.set_material(mat)
+	_shard_mesh = st.commit()
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.direction = Vector3(0, 0.35, 1)   # emitter's +Z points out of the wall
+	pm.spread = 42.0
+	pm.gravity = Vector3(0, -14, 0)
+	pm.initial_velocity_min = 2.0
+	pm.initial_velocity_max = 6.5
+	pm.angle_min = 0.0
+	pm.angle_max = 360.0
+	pm.angular_velocity_min = -900.0
+	pm.angular_velocity_max = 900.0
+	pm.damping_min = 0.2
+	pm.damping_max = 0.8
+	pm.scale_min = 0.9
+	pm.scale_max = 2.2
+	pm.collision_mode = ParticleProcessMaterial.COLLISION_RIGID
+	pm.collision_friction = 0.8
+	pm.collision_bounce = 0.18
+	pm.collision_use_scale = true
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.75, Color(1, 1, 1, 1))
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	_glass_proc = pm
+	# the street: shards land and glitter on it instead of falling through
+	var floor_box := GPUParticlesCollisionBox3D.new()
+	floor_box.size = Vector3(400, 2, 400)
+	floor_box.position = Vector3(0, -1.0, 0)
+	add_child(floor_box)
+
+## A window bursting: glass slivers spray out of the frame, bounce and glitter on the ground.
+## `out_dir` points out of the wall, `across` along it; `size` is the pane (width, height).
+func glass(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power := 1.0) -> void:
+	if _glass_live >= MAX_GLASS:
+		return
+	var p := GPUParticles3D.new()
+	p.one_shot = true
+	p.amount = int(clampf(22.0 + 16.0 * power, 22.0, 48.0))
+	p.lifetime = 3.2
+	p.explosiveness = 0.95
+	p.randomness = 0.4
+	p.fixed_fps = 0
+	p.draw_pass_1 = _shard_mesh
+	var pm: ParticleProcessMaterial = _glass_proc.duplicate()
+	pm.emission_box_extents = Vector3(size.x * 0.5, size.y * 0.5, 0.05)
+	pm.initial_velocity_min = 1.5 + power
+	pm.initial_velocity_max = 4.0 + power * 3.0
+	p.process_material = pm
+	p.collision_base_size = 0.04
+	p.visibility_aabb = AABB(Vector3(-25, -40, -25), Vector3(50, 60, 50))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(p)
+	var z := out_dir.normalized()
+	var x := across.normalized()
+	var y := z.cross(x).normalized()
+	if y.y < 0.0:
+		y = -y
+		x = -x
+	p.global_transform = Transform3D(Basis(x, y, z), pos + z * 0.15)
+	p.emitting = true
+	_glass_live += 1
+	get_tree().create_timer(p.lifetime + 0.3).timeout.connect(func():
+		_glass_live = maxi(0, _glass_live - 1)
+		if is_instance_valid(p):
+			p.queue_free())
+
 func explosion(pos: Vector3, radius: float) -> void:
 	var ball := MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -135,5 +231,7 @@ func explosion(pos: Vector3, radius: float) -> void:
 
 func clear() -> void:
 	for c in get_children():
-		c.queue_free()
+		if not c is GPUParticlesCollisionBox3D:
+			c.queue_free()
 	_live = 0
+	_glass_live = 0

@@ -22,6 +22,8 @@ func _initialize() -> void:
 	main.detonate(s.to_global(s.columns_by_storey[0][0].position), 2600.0, 3.2)
 	for i in 20: await physics_frame
 	check("TNT breaks links", s.broken_count > 0, "broken=%d" % s.broken_count)
+	var glass_fx: int = main.fx.get_children().filter(func(c): return c is GPUParticles3D).size()
+	check("TNT blows out windows with flying glass", s.windows_broken > 0 and glass_fx > 0, "windows=%d glass_fx=%d" % [s.windows_broken, glass_fx])
 	main.reset()
 	for i in 10: await physics_frame
 	var m2: Node = current_scene

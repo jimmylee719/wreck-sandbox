@@ -18,6 +18,7 @@ signal piece_released(piece: Piece)
 signal piece_crushed(piece: Piece)
 signal debris_impact(pos: Vector3, strength: float)        # a loose block hit something hard
 signal group_landed(pos: Vector3, speed: float, size: int)  # a falling chunk of floors hit bottom
+signal window_shattered(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power: float)
 
 enum { COLUMN, SLAB, WALL }
 const KIND_NAMES := ["column", "slab", "wall"]
@@ -33,6 +34,10 @@ const C_WHITE := Color(0.93, 0.94, 0.95)
 const C_STRIPE := Color(0.86, 0.38, 0.22)
 const C_WINDOW := Color(0.36, 0.62, 0.88)
 const C_SILL := Color(0.80, 0.84, 0.88)
+const C_HOLE := Color(0.12, 0.15, 0.2)     # dark room behind a broken window
+const C_SHARD := Color(0.62, 0.8, 0.96)    # glass left stuck in the frame
+const GLASS_HP := 45.0                     # hit needed to break a window (below the wall link threshold)
+const WIN_Y := 0.12                        # window centre above the wall centre
 
 @export var bays_x := 3
 @export var bays_z := 2
@@ -63,6 +68,9 @@ var broken_count := 0
 var dynamic: Array[Piece] = []
 var columns_by_storey: Array = []
 var walls_by_storey: Array = []
+var windows_broken := 0
+var window_total := 0
+var _center := Vector3.ZERO
 
 var groups: Array = []
 
@@ -163,6 +171,9 @@ func build() -> void:
 					var size := Vector3(half_len, hgt, WALL_T) if along_x else Vector3(WALL_T, hgt, half_len)
 					var p := _make_piece(WALL, k, Vector3(xz.x, y0 + h_col * 0.5, xz.y), size,
 						_wall_mesh(size, along_x))
+					p.glass = true
+					p.along_x = along_x
+					window_total += 1
 					halves.append(p)
 					walls_by_storey[k].append(p)
 					var col: Piece = cols[Vector3i(i0, j0, k)] if hidx == 0 else cols[Vector3i(i1, j1, k)]
@@ -173,22 +184,81 @@ func build() -> void:
 					else:
 						_link(p, slabs[Vector3i(bx, bz, k - 1)], WALL)
 				_link(halves[0], halves[1], WALL)
+	for p in pieces:
+		_center += p.position
+	_center /= maxf(1.0, pieces.size())
 
 func _slab_mesh(size: Vector3) -> ArrayMesh:
 	return MeshUtil.cached("slab_%s" % size, func(st: SurfaceTool):
 		MeshUtil.add_box(st, Vector3(0, 0.01, 0), Vector3(size.x - 0.02, size.y, size.z - 0.02), C_SILL)
 		MeshUtil.add_box(st, Vector3(0, -0.03, 0), Vector3(size.x + 0.04, size.y - 0.04, size.z + 0.04), C_STRIPE))
 
-func _wall_mesh(size: Vector3, along_x: bool) -> ArrayMesh:
-	return MeshUtil.cached("wall_%s" % size, func(st: SurfaceTool):
+func _wall_mesh(size: Vector3, along_x: bool, broken := false) -> ArrayMesh:
+	return MeshUtil.cached("wall_%s_%s" % [size, broken], func(st: SurfaceTool):
 		MeshUtil.add_box(st, Vector3.ZERO, size, C_WHITE)
 		var w := (size.x if along_x else size.z) * 0.5
 		var win := Vector3(w, size.y * 0.42, WALL_T + 0.04) if along_x else Vector3(WALL_T + 0.04, size.y * 0.42, w)
-		MeshUtil.add_box(st, Vector3(0, 0.12, 0), win, C_WINDOW)
+		MeshUtil.add_box(st, Vector3(0, WIN_Y, 0), win, C_HOLE if broken else C_WINDOW)
+		if broken:
+			_add_jagged(st, w, size.y * 0.42, along_x)
 		var band := Vector3(size.x, 0.32, WALL_T + 0.06) if along_x else Vector3(WALL_T + 0.06, 0.32, size.z)
 		MeshUtil.add_box(st, Vector3(0, size.y * 0.5 - 0.16, 0), band, C_STRIPE)
 		var sill := Vector3(w + 0.16, 0.08, WALL_T + 0.1) if along_x else Vector3(WALL_T + 0.1, 0.08, w + 0.16)
-		MeshUtil.add_box(st, Vector3(0, 0.12 - size.y * 0.21 - 0.04, 0), sill, C_SILL))
+		MeshUtil.add_box(st, Vector3(0, WIN_Y - size.y * 0.21 - 0.04, 0), sill, C_SILL))
+
+## Glass teeth left in a broken frame, on both faces of the wall (fixed seed: same look every time).
+static func _add_jagged(st: SurfaceTool, w: float, h: float, along_x: bool) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var u := Vector3(1, 0, 0) if along_x else Vector3(0, 0, 1)
+	var n := Vector3(0, 0, 1) if along_x else Vector3(1, 0, 0)
+	var up := Vector3.UP
+	var c := Vector3(0, WIN_Y, 0)
+	for side: float in [-1.0, 1.0]:
+		var face: Vector3 = c + n * side * (WALL_T * 0.5 + 0.03)
+		# corners: a triangle hugging each corner of the frame
+		for cx: float in [-1.0, 1.0]:
+			for cy: float in [-1.0, 1.0]:
+				var corner: Vector3 = face + u * cx * w * 0.5 + up * cy * h * 0.5
+				var a := rng.randf_range(0.18, 0.42) * w
+				var b := rng.randf_range(0.25, 0.55) * h
+				_tri(st, corner, corner - u * cx * a, corner - up * cy * b, n * side)
+		# teeth hanging from the top edge and standing on the bottom edge
+		for edge: float in [-1.0, 1.0]:
+			var x := -w * 0.5 + rng.randf_range(0.15, 0.3) * w
+			while x < w * 0.4:
+				var tw := rng.randf_range(0.08, 0.16) * w
+				var th := rng.randf_range(0.12, 0.3) * h
+				var base: Vector3 = face + up * edge * h * 0.5
+				_tri(st, base + u * x, base + u * (x + tw), base + u * (x + tw * 0.5) - up * edge * th, n * side)
+				x += tw + rng.randf_range(0.1, 0.3) * w
+
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
+	for v in [a, b, c]:
+		st.set_color(C_SHARD)
+		st.set_normal(normal)
+		st.add_vertex(v)
+
+## Breaks a wall's window: swaps in the empty-frame mesh and asks for flying glass.
+func shatter_window(p: Piece, power := 1.0) -> void:
+	if not p.glass or not is_instance_valid(p):
+		return
+	p.glass = false
+	windows_broken += 1
+	var size := p.half * 2.0
+	if p.has_meta("crushed"):
+		size.y /= 0.25
+	for c in p.get_children():
+		if c is MeshInstance3D:
+			c.mesh = _wall_mesh(size, p.along_x, true)
+	var n_local := Vector3(0, 0, 1) if p.along_x else Vector3(1, 0, 0)
+	if n_local.dot(p.position - _center) < 0.0:
+		n_local = -n_local
+	var u_local := Vector3(1, 0, 0) if p.along_x else Vector3(0, 0, 1)
+	var b := p.global_transform.basis
+	var w := (size.x if p.along_x else size.z) * 0.5
+	window_shattered.emit(p.to_global(Vector3(0, WIN_Y, 0)), (b * n_local).normalized(), (b * u_local).normalized(),
+		Vector2(w, size.y * 0.42), clampf(power, 0.3, 2.0))
 
 func _make_piece(kind: int, level: int, pos: Vector3, size: Vector3, mesh: Mesh) -> Piece:
 	var p := Piece.new()
@@ -234,6 +304,10 @@ func _link(a: Piece, b: Piece, kind: int) -> void:
 func hit(point: Vector3, amount: float, radius: float, direct: Piece = null, push_dir := Vector3.ZERO) -> bool:
 	var dmg := {}
 	for p in pieces:
+		if p.glass:
+			var gd := 0.0 if p == direct else maxf(0.0, (to_local(point) - p.position).length() - p.half[p.half.max_axis_index()] * 0.6)
+			if gd < radius * 1.3 and amount * (1.0 - gd / (radius * 1.3)) >= GLASS_HP:
+				shatter_window(p, amount * (1.0 - gd / (radius * 1.3)) / 600.0)
 		if p.released:
 			if p.freeze and is_instance_valid(p):
 				var dd := (to_local(point) - p.position).length()
@@ -489,6 +563,8 @@ func _release_group(group: Array[Piece]) -> void:
 		p.grace = 2
 		dynamic.append(p)
 		p.set_meta("load", clampf(1.0 + group.size() * 0.03, 1.0, 5.0))
+		if group.size() == 1:
+			shatter_window(p, 0.5)
 		piece_released.emit(p)
 	if group.size() > 1:
 		var g := Group.new()
@@ -549,6 +625,11 @@ func _group_land(g: Group, speed: float, n: int) -> void:
 			low = minf(low, p.global_position.y)
 	if cn > 0:
 		group_landed.emit(Vector3(c.x / cn, maxf(low, 0.5), c.z / cn), speed, n)
+	# the jolt of landing pops out windows all over the falling chunk
+	var pop := clampf(speed / 14.0, 0.0, 0.7)
+	for p in g.pieces:
+		if is_instance_valid(p) and p.glass and randf() < pop:
+			shatter_window(p, 0.4 + pop)
 	var lowest := 9999
 	for p in g.pieces:
 		if is_instance_valid(p) and p.kind != SLAB and not p.has_meta("crushed") and p.intact_count() > 0:
@@ -593,6 +674,7 @@ func _wake(p: Piece) -> void:
 
 ## A column/wall under a landing floor buckles into a squat rubble block so it stops propping the floor.
 func _crush(p: Piece) -> void:
+	shatter_window(p, 0.8)
 	p.set_meta("crushed", true)
 	var f := 0.25
 	for c in p.get_children():

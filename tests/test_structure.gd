@@ -33,6 +33,9 @@ func _initialize() -> void:
 	await frames(120)
 	check("idle: nothing breaks", s.broken_count == 0, "pieces=%d links=%d" % [s.pieces.size(), s.links.size()])
 	var h0 := s.standing_height()
+	check("idle: every window whole", s.window_total == 140 and s.windows_broken == 0, "windows=%d broken=%d" % [s.window_total, s.windows_broken])
+	var shattered := []
+	s.window_shattered.connect(func(pos: Vector3, out_dir: Vector3, _a: Vector3, _sz: Vector2, _pw: float): shattered.append([pos, out_dir]))
 
 	# 2. wrecking-ball-sized hit on a wall: walls break, columns hold, building stands
 	var ball := WreckBall.new()
@@ -46,6 +49,16 @@ func _initialize() -> void:
 	check("ball hit: walls broke", s.broken_by_kind[Structure.WALL] > 0, "broken=%s" % [s.broken_by_kind])
 	check("ball hit: columns mostly hold", s.broken_by_kind[Structure.COLUMN] <= 2, "col broken=%d" % s.broken_by_kind[Structure.COLUMN])
 	check("ball hit: building still standing", absf(s.standing_height() - h0) < 0.01, "h=%.2f" % s.standing_height())
+	var out_ok := shattered.all(func(e): return (e[1] as Vector3).dot(Vector3(e[0].x, 0, e[0].z)) > 0.0)
+	check("ball hit: windows near the hit shatter outward", s.windows_broken >= 1 and s.windows_broken < 40 and out_ok,
+		"broken=%d signals=%d outward=%s" % [s.windows_broken, shattered.size(), out_ok])
+	var intact_meshes := {}
+	for p in s.pieces:
+		if p.kind == Structure.WALL and p.glass:
+			intact_meshes[(p.get_child(1) as MeshInstance3D).mesh] = true
+	var holes := s.pieces.filter(func(p): return p.kind == Structure.WALL and not p.glass)
+	var hole_ok: bool = not holes.is_empty() and holes.all(func(p): return not intact_meshes.has((p.get_child(1) as MeshInstance3D).mesh))
+	check("ball hit: broken windows show an empty frame", hole_ok, "holes=%d" % holes.size())
 	ball.queue_free()
 
 	# 3. blast the ground-floor columns: upper part must come down
