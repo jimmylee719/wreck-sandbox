@@ -35,7 +35,7 @@ record() {  # name width height seconds extra-args...
   fi
   # game mix is quiet on purpose (the player sets the volume); videos go to platform loudness
   ffmpeg -loglevel error -y -i $OUT/_$name.avi -c:v libx264 -preset medium -crf 17 -pix_fmt yuv420p \
-    -af "loudnorm=I=-14:TP=-1.5:LRA=11" -ar 48000 -c:a aac -b:a 192k -movflags +faststart $OUT/$name.mp4
+    -af "loudnorm=I=-14:TP=-1.5:LRA=11" -ar 48000 -c:a aac -b:a 192k -shortest -movflags +faststart $OUT/$name.mp4
   rm -f $OUT/_$name.avi
 }
 echo "== short (9:16)"; record short 1080 1920 19.5 --vertical
@@ -47,10 +47,11 @@ python3 - "$OUT" "$VER" "$SHA" "$LOOP" <<'PY'
 import json, re, subprocess, sys, os
 out, ver, sha, loop = sys.argv[1:]
 def probe(f):
-    r = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate:format=duration",
+    r = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate,duration:format=duration",
                                    "-of", "json", os.path.join(out, f)], capture_output=True, text=True).stdout)
     v = next(s for s in r["streams"] if s["codec_type"] == "video")
     return {"width": v["width"], "height": v["height"], "fps": v["r_frame_rate"], "seconds": round(float(r["format"]["duration"]), 2),
+            "video_seconds": round(float(v.get("duration", 0)), 2),
             "audio": any(s["codec_type"] == "audio" for s in r["streams"])}
 cl = open("CHANGELOG.md", encoding="utf-8").read()
 m = re.search(r"^## " + re.escape(ver) + r".*?(?=^## |\Z)", cl, re.S | re.M)
