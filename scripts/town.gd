@@ -1,0 +1,200 @@
+class_name Town
+extends Node3D
+## Bright low-poly town around the demolition plot: sky, sun, ground, roads, lawn, trees, cars.
+
+const C_ROAD := Color(0.27, 0.32, 0.42)
+const C_WALK := Color(0.80, 0.83, 0.87)
+const C_LAWN := Color(0.40, 0.74, 0.36)
+const C_LINE := Color(0.95, 0.95, 0.93)
+const C_YLINE := Color(0.95, 0.78, 0.2)
+const C_TRUNK := Color(0.45, 0.32, 0.22)
+const C_LEAF := Color(0.30, 0.64, 0.30)
+const C_LEAF2 := Color(0.38, 0.72, 0.34)
+
+func _ready() -> void:
+	_sky_and_sun()
+	_ground()
+	_props()
+
+func _sky_and_sun() -> void:
+	var env := Environment.new()
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.30, 0.52, 0.86)
+	sm.sky_horizon_color = Color(0.72, 0.82, 0.93)
+	sm.ground_horizon_color = Color(0.72, 0.82, 0.93)
+	sm.ground_bottom_color = Color(0.45, 0.52, 0.6)
+	sm.sun_angle_max = 20.0
+	sky.sky_material = sm
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.7
+	env.ambient_light_color = Color(0.95, 0.95, 1.0)
+	env.ambient_light_sky_contribution = 0.55
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.25
+	env.adjustment_contrast = 1.08
+	env.ssao_enabled = true
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 1.6
+	env.glow_enabled = true
+	env.glow_intensity = 0.25
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.70, 0.80, 0.92)
+	env.fog_density = 0.0012
+	env.fog_sky_affect = 0.0
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52, -38, 0)
+	sun.light_energy = 1.7
+	sun.light_color = Color(1.0, 0.97, 0.92)
+	sun.shadow_enabled = true
+	sun.light_angular_distance = 1.2   # soft penumbra
+	sun.shadow_blur = 1.4
+	sun.directional_shadow_max_distance = 140.0
+	add_child(sun)
+
+func _ground() -> void:
+	var ground := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(400, 2, 400)
+	cs.shape = bs
+	ground.add_child(cs)
+	ground.position.y = -1.0
+	add_child(ground)
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(400, 400)
+	var sh := ShaderMaterial.new()
+	sh.shader = load("res://scripts/ground.gdshader")
+	pm.material = sh
+	mi.mesh = pm
+	ground.add_child(mi)
+	mi.position.y = 1.0
+	# plot, sidewalks, road markings (visual only, a few cm high)
+	var deco := MeshInstance3D.new()
+	deco.mesh = MeshUtil.cached("town_ground", func(st: SurfaceTool):
+		MeshUtil.add_box(st, Vector3(0, 0.03, 0), Vector3(17, 0.06, 14), C_WALK)
+		MeshUtil.add_box(st, Vector3(0, 0.05, 0), Vector3(15, 0.06, 12), C_LAWN)
+		for side in [-1, 1]:
+			MeshUtil.add_box(st, Vector3(side * 13.5, 0.02, 0), Vector3(0.25, 0.04, 120), C_YLINE)
+			MeshUtil.add_box(st, Vector3(0, 0.02, side * 13.0), Vector3(120, 0.04, 0.25), C_YLINE)
+			MeshUtil.add_box(st, Vector3(side * 22, 0.03, 0), Vector3(6, 0.06, 120), C_WALK)
+			MeshUtil.add_box(st, Vector3(0, 0.03, side * 21.5), Vector3(120, 0.06, 6), C_WALK)
+		# zebra crossings
+		for i in 8:
+			MeshUtil.add_box(st, Vector3(-6 + i * 1.6, 0.02, 10.5), Vector3(0.8, 0.04, 3.0), C_LINE)
+			MeshUtil.add_box(st, Vector3(-11.0, 0.02, -5 + i * 1.4), Vector3(3.0, 0.04, 0.7), C_LINE))
+	add_child(deco)
+
+func _props() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var spots := [Vector3(-6.5, 0, 5.2), Vector3(6.4, 0, 5.4), Vector3(-6.6, 0, -5.3), Vector3(-21, 0, 8),
+		Vector3(-21, 0, -6), Vector3(22, 0, -14), Vector3(-8, 0, 21), Vector3(6, 0, 22), Vector3(-21, 0, 20),
+		Vector3(21, 0, 22), Vector3(-30, 0, -22), Vector3(14, 0, -22)]
+	for p in spots:
+		_tree(p, rng.randf_range(0.8, 1.25))
+	var cars := [[Vector3(-16.5, 0, 4), 0.0, Color(0.30, 0.70, 0.45)], [Vector3(-9, 0, 16.5), PI * 0.5, Color(0.86, 0.32, 0.3)],
+		[Vector3(9, 0, -16.5), -PI * 0.5, Color(0.25, 0.6, 0.75)], [Vector3(-16.5, 0, -14), PI, Color(0.95, 0.85, 0.85)],
+		[Vector3(16.5, 0, 16), 0.0, Color(0.3, 0.68, 0.5)]]
+	for c in cars:
+		_car(c[0], c[1], c[2])
+	# distant blocks (decor, not destructible)
+	var blocks := [[Vector3(-36, 0, -10), Vector3(9, 9, 10)], [Vector3(-34, 0, 16), Vector3(8, 6, 9)],
+		[Vector3(2, 0, -38), Vector3(12, 12, 8)], [Vector3(-18, 0, -36), Vector3(8, 6, 8)],
+		[Vector3(36, 0, -34), Vector3(9, 15, 9)], [Vector3(34, 0, 32), Vector3(9, 6, 9)]]
+	for b in blocks:
+		_block(b[0], b[1])
+	for i in 7:
+		_cloud(Vector3(rng.randf_range(-70, 50), rng.randf_range(38, 52), rng.randf_range(-80, -20)), rng)
+
+func _tree(p: Vector3, s: float) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = MeshUtil.cached("tree", func(st: SurfaceTool):
+		MeshUtil.add_box(st, Vector3(0, 0.9, 0), Vector3(0.35, 1.8, 0.35), C_TRUNK)
+		MeshUtil.add_box(st, Vector3(0, 2.4, 0), Vector3(2.0, 1.5, 2.0), C_LEAF)
+		MeshUtil.add_box(st, Vector3(0, 3.4, 0), Vector3(1.4, 1.0, 1.4), C_LEAF2, Basis(Vector3.UP, 0.6)))
+	mi.position = p
+	mi.scale = Vector3.ONE * s
+	mi.rotation.y = p.x
+	add_child(mi)
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.4, 3.0, 0.4) * s
+	cs.shape = bs
+	cs.position.y = 1.5 * s
+	body.add_child(cs)
+	body.position = p
+	add_child(body)
+
+func _car(p: Vector3, yaw: float, col: Color) -> void:
+	var car := RigidBody3D.new()
+	car.mass = 4.0
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(1.9, 1.3, 4.0)
+	cs.shape = bs
+	cs.position.y = 0.75
+	car.add_child(cs)
+	var mi := MeshInstance3D.new()
+	mi.mesh = MeshUtil.cached("car_%s" % col.to_html(), func(st: SurfaceTool):
+		MeshUtil.add_box(st, Vector3(0, 0.6, 0), Vector3(1.9, 0.7, 4.0), col)
+		MeshUtil.add_box(st, Vector3(0, 1.2, -0.2), Vector3(1.6, 0.6, 2.0), col.lightened(0.15))
+		MeshUtil.add_box(st, Vector3(0, 1.2, -0.2), Vector3(1.64, 0.42, 1.8), Color(0.35, 0.55, 0.7))
+		for sx in [-0.85, 0.85]:
+			for sz in [-1.3, 1.3]:
+				MeshUtil.add_box(st, Vector3(sx, 0.32, sz), Vector3(0.3, 0.64, 0.64), Color(0.12, 0.12, 0.13)))
+	car.add_child(mi)
+	car.position = p
+	car.rotation.y = yaw
+	add_child(car)
+
+func _block(p: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.position.y = size.y * 0.5
+	body.add_child(cs)
+	var mi := MeshInstance3D.new()
+	mi.mesh = MeshUtil.cached("block_%s" % size, func(st: SurfaceTool):
+		MeshUtil.add_box(st, Vector3(0, size.y * 0.5, 0), size, Color(0.92, 0.93, 0.95))
+		var fl := int(size.y / 3.0)
+		for k in fl:
+			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 2.9, 0), Vector3(size.x + 0.1, 0.25, size.z + 0.1), Color(0.55, 0.72, 0.88) if k % 2 else Color(0.86, 0.4, 0.26))
+			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 1.6, 0), Vector3(size.x + 0.06, 1.1, size.z * 0.7), Color(0.45, 0.66, 0.86))
+			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 1.6, 0), Vector3(size.x * 0.7, 1.1, size.z + 0.06), Color(0.45, 0.66, 0.86)))
+	body.add_child(mi)
+	body.position = p
+	add_child(body)
+
+func _cloud(p: Vector3, rng: RandomNumberGenerator) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1, 1, 1)
+	mat.roughness = 1.0
+	var root := Node3D.new()
+	root.position = p
+	for i in 5:
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		var r := rng.randf_range(2.2, 4.0)
+		sm.radius = r
+		sm.height = r * 1.6
+		sm.radial_segments = 12
+		sm.rings = 6
+		sm.material = mat
+		mi.mesh = sm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(i * 2.6 - 5.0, rng.randf_range(-0.6, 1.2), rng.randf_range(-1.2, 1.2))
+		root.add_child(mi)
+	add_child(root)

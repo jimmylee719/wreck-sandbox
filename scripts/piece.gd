@@ -1,0 +1,20 @@
+class_name Piece
+extends RigidBody3D
+## One block of a destructible structure. Frozen (static, free to simulate) until it loses support.
+
+var structure: Structure
+var kind := 0
+var level := 0
+var half := Vector3.ONE  # half extents, for distance tests
+var links: Array = []
+var released := false
+var prev_vel := Vector3.ZERO
+var grace := 0
+var ball_hit := false
+
+func intact_count() -> int:
+	var n := 0
+	for l in links:
+		if not l.broken:
+			n += 1
+	return n

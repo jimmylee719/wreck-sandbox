@@ -1,0 +1,4 @@
+.godot/
+*.import
+media/*.avi
+media/*.mp4

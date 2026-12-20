@@ -1,0 +1,152 @@
+{
+  "avg_fps": 524.605,
+  "blocks": 266,
+  "buildings": 1,
+  "headless": false,
+  "links": 863,
+  "log": [
+    {
+      "active_bodies": 0,
+      "fps": 435.8,
+      "frame_ms": 2.29,
+      "physics_ms": 0.56,
+      "t": 1.0
+    },
+    {
+      "active_bodies": 266,
+      "fps": 537.5,
+      "frame_ms": 1.86,
+      "physics_ms": 0.56,
+      "t": 1.52
+    },
+    {
+      "active_bodies": 266,
+      "fps": 515.2,
+      "frame_ms": 1.94,
+      "physics_ms": 11.74,
+      "t": 2.02
+    },
+    {
+      "active_bodies": 266,
+      "fps": 527.1,
+      "frame_ms": 1.9,
+      "physics_ms": 11.74,
+      "t": 2.52
+    },
+    {
+      "active_bodies": 265,
+      "fps": 494.3,
+      "frame_ms": 2.02,
+      "physics_ms": 2.12,
+      "t": 3.02
+    },
+    {
+      "active_bodies": 265,
+      "fps": 528.2,
+      "frame_ms": 1.89,
+      "physics_ms": 2.12,
+      "t": 3.52
+    },
+    {
+      "active_bodies": 257,
+      "fps": 530.2,
+      "frame_ms": 1.89,
+      "physics_ms": 1.82,
+      "t": 4.02
+    },
+    {
+      "active_bodies": 244,
+      "fps": 530.1,
+      "frame_ms": 1.89,
+      "physics_ms": 1.82,
+      "t": 4.52
+    },
+    {
+      "active_bodies": 235,
+      "fps": 527.4,
+      "frame_ms": 1.9,
+      "physics_ms": 1.67,
+      "t": 5.02
+    },
+    {
+      "active_bodies": 235,
+      "fps": 528.8,
+      "frame_ms": 1.89,
+      "physics_ms": 1.67,
+      "t": 5.52
+    },
+    {
+      "active_bodies": 229,
+      "fps": 531.7,
+      "frame_ms": 1.88,
+      "physics_ms": 1.38,
+      "t": 6.02
+    },
+    {
+      "active_bodies": 222,
+      "fps": 523.1,
+      "frame_ms": 1.91,
+      "physics_ms": 1.38,
+      "t": 6.52
+    },
+    {
+      "active_bodies": 210,
+      "fps": 520.8,
+      "frame_ms": 1.92,
+      "physics_ms": 1.35,
+      "t": 7.02
+    },
+    {
+      "active_bodies": 174,
+      "fps": 525.9,
+      "frame_ms": 1.9,
+      "physics_ms": 1.35,
+      "t": 7.52
+    },
+    {
+      "active_bodies": 0,
+      "fps": 538.8,
+      "frame_ms": 1.86,
+      "physics_ms": 0.85,
+      "t": 8.02
+    },
+    {
+      "active_bodies": 0,
+      "fps": 540.2,
+      "frame_ms": 1.85,
+      "physics_ms": 0.85,
+      "t": 8.52
+    },
+    {
+      "active_bodies": 0,
+      "fps": 539.5,
+      "frame_ms": 1.85,
+      "physics_ms": 0.23,
+      "t": 9.02
+    },
+    {
+      "active_bodies": 0,
+      "fps": 537.6,
+      "frame_ms": 1.86,
+      "physics_ms": 0.23,
+      "t": 9.52
+    },
+    {
+      "active_bodies": 0,
+      "fps": 539.9,
+      "frame_ms": 1.85,
+      "physics_ms": 0.24,
+      "t": 10.02
+    },
+    {
+      "active_bodies": 0,
+      "fps": 540.0,
+      "frame_ms": 1.85,
+      "physics_ms": 0.24,
+      "t": 10.52
+    }
+  ],
+  "min_fps": 435.8,
+  "renderer": "Apple M6 (Apple9)",
+  "worst_frame_ms": 12.79
+}
