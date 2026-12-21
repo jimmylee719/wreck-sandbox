@@ -520,7 +520,7 @@ func _loop_demo_physics() -> void:
 	var tr: Array = []
 	for n in _rec_nodes:
 		tr.append(n.global_transform if is_instance_valid(n) else Transform3D())
-	_rec.append([tr, [crane.slew, crane.luff, crane.rope], structures[0].broken_count])
+	_rec.append([tr, [crane.slew, crane.luff, crane.rope], structures[0].broken_count, structures[0].windows_broken])
 
 func _loop_demo_process() -> void:
 	var e := demo_len - REWIND
@@ -548,6 +548,7 @@ func _loop_demo_process() -> void:
 		crane._apply_pose()
 		crane.reset_physics_interpolation()
 		_shown_broken = fr[2]
+		structures[0].restore_windows(fr[3])
 		trauma = 0.0
 		if rt >= demo_len - 0.5 / 60.0:
 			get_tree().quit()

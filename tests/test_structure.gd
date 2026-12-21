@@ -59,6 +59,9 @@ func _initialize() -> void:
 	var holes := s.pieces.filter(func(p): return p.kind == Structure.WALL and not p.glass)
 	var hole_ok: bool = not holes.is_empty() and holes.all(func(p): return not intact_meshes.has((p.get_child(1) as MeshInstance3D).mesh))
 	check("ball hit: broken windows show an empty frame", hole_ok, "holes=%d" % holes.size())
+	s.restore_windows(0)
+	var mended: bool = s.windows_broken == 0 and holes.all(func(p): return p.glass and intact_meshes.has((p.get_child(1) as MeshInstance3D).mesh))
+	check("rewind: broken windows can be put back", mended, "windows_broken=%d" % s.windows_broken)
 	ball.queue_free()
 
 	# 3. blast the ground-floor columns: upper part must come down

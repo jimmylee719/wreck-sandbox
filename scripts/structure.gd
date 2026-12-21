@@ -69,6 +69,7 @@ var dynamic: Array[Piece] = []
 var columns_by_storey: Array = []
 var walls_by_storey: Array = []
 var windows_broken := 0
+var _shattered: Array[Piece] = []   # in the order they broke (for the demo rewind)
 var window_total := 0
 var _center := Vector3.ZERO
 
@@ -245,12 +246,9 @@ func shatter_window(p: Piece, power := 1.0) -> void:
 		return
 	p.glass = false
 	windows_broken += 1
-	var size := p.half * 2.0
-	if p.has_meta("crushed"):
-		size.y /= 0.25
-	for c in p.get_children():
-		if c is MeshInstance3D:
-			c.mesh = _wall_mesh(size, p.along_x, true)
+	_shattered.append(p)
+	_set_window_mesh(p, true)
+	var size := _wall_size(p)
 	var n_local := Vector3(0, 0, 1) if p.along_x else Vector3(1, 0, 0)
 	if n_local.dot(p.position - _center) < 0.0:
 		n_local = -n_local
@@ -259,6 +257,26 @@ func shatter_window(p: Piece, power := 1.0) -> void:
 	var w := (size.x if p.along_x else size.z) * 0.5
 	window_shattered.emit(p.to_global(Vector3(0, WIN_Y, 0)), (b * n_local).normalized(), (b * u_local).normalized(),
 		Vector2(w, size.y * 0.42), clampf(power, 0.3, 2.0))
+
+func _wall_size(p: Piece) -> Vector3:
+	var size := p.half * 2.0
+	if p.has_meta("crushed"):
+		size.y /= 0.25
+	return size
+
+func _set_window_mesh(p: Piece, broken: bool) -> void:
+	for c in p.get_children():
+		if c is MeshInstance3D:
+			c.mesh = _wall_mesh(_wall_size(p), p.along_x, broken)
+
+## Rewind helper: put the panes back until only `keep` windows are broken.
+func restore_windows(keep: int) -> void:
+	while windows_broken > maxi(keep, 0) and not _shattered.is_empty():
+		var p: Piece = _shattered.pop_back()
+		windows_broken -= 1
+		if is_instance_valid(p):
+			p.glass = true
+			_set_window_mesh(p, false)
 
 func _make_piece(kind: int, level: int, pos: Vector3, size: Vector3, mesh: Mesh) -> Piece:
 	var p := Piece.new()
