@@ -1,0 +1,24 @@
+PASS  idle: nothing breaks  pieces=266 links=863
+PASS  idle: every window whole  windows=140 broken=0
+PASS  ball hit: walls broke  broken=[2, 12, 39]
+PASS  ball hit: columns mostly hold  col broken=2
+PASS  ball hit: building still standing  h=20.99
+PASS  ball hit: windows near the hit shatter outward  broken=11 signals=11 outward=true
+PASS  ball hit: broken windows show an empty frame  holes=11
+PASS  rewind: broken windows can be put back  windows_broken=0
+PASS  ground floor gone: top slab fell  top slab y=1.67 (was 20.99) broken=848
+PASS  side blast: building toppled  top slab y=5.82 broken=787 moving=201
+PASS  crane holds a ball  
+PASS  ball hangs at rope length  d=12.00 rope=12.00
+PASS  space lets go  
+PASS  space again gives a new ball  
+PASS  TNT breaks links  broken=42
+PASS  TNT blows out windows with flying glass  windows=10 glass_fx=10
+PASS  reset rebuilds the building  
+PASS  all sound banks load  missing=[]
+PASS  overlapping hit-stops restore time  time_scale=1.00
+PASS  camera shake settles  trauma=0.00
+PASS  town pieces are tagged with ROADMAP items  parts={ "A01": 1, "A04": 17, "A05": 6, "A02": 266, "A03": 2 } unknown=[]
+PASS  build: tower pieces drop in and land in place  pieces=266 shown=292/292
+PASS  build: camera never hides the roads  hideable=25
+PASS  build: clock loops (nothing built on the first and last frame)  end=0.000

@@ -1,0 +1,74 @@
+{
+  "game": "Wreck Sandbox",
+  "version": "0.3.1",
+  "commit": "c7b6f88",
+  "changelog": "## 0.3.1 — 2026-12-21 — Roadmap & build clips\n- ROADMAP.md: the town gets built one small item a day (Phase A: shops, gas station, water tower, bridge, park ...), then each area gets its own destruction (Phase B: score, car crush, chain reactions, missions).\n- Every piece of the town is tagged with the roadmap item that added it.\n- New build recording: today's part drops into the town piece by piece, floor by floor, while the camera circles once, then rewinds so the clip loops.\n- **Best moment:** the glass tower rises out of the empty lawn, 266 blocks dropping into place floor by floor.",
+  "tests": {
+    "passed": 24,
+    "failed": 0
+  },
+  "short": {
+    "width": 1080,
+    "height": 1920,
+    "fps": "60/1",
+    "seconds": 19.52,
+    "video_seconds": 19.52,
+    "audio": true,
+    "file": "short.mp4",
+    "loop_psnr_db": "52.890370",
+    "stats": {
+      "blocks": 266,
+      "broken_by_kind": {
+        "column": 64,
+        "slab": 225,
+        "wall": 423
+      },
+      "links_broken": 712,
+      "links_total": 863,
+      "max_moving_bodies": 256,
+      "seconds": 18.52
+    }
+  },
+  "wide": {
+    "width": 1920,
+    "height": 1080,
+    "fps": "60/1",
+    "seconds": 30.02,
+    "video_seconds": 30.02,
+    "audio": true,
+    "file": "wide.mp4",
+    "stats": {
+      "blocks": 266,
+      "broken_by_kind": {
+        "column": 58,
+        "slab": 222,
+        "wall": 443
+      },
+      "links_broken": 723,
+      "links_total": 863,
+      "max_moving_bodies": 247,
+      "seconds": 28.97
+    }
+  },
+  "build": {
+    "width": 1080,
+    "height": 1920,
+    "fps": "60/1",
+    "seconds": 19.52,
+    "video_seconds": 19.52,
+    "audio": true,
+    "file": "build.mp4",
+    "loop_psnr_db": "60.034358",
+    "title": "Glass tower",
+    "part": "A02",
+    "pieces_added": 266,
+    "town_pieces": 292
+  },
+  "shots": [
+    "shot_27.0s.png",
+    "shot_28.6s.png",
+    "shot_8s.png"
+  ],
+  "build_timeline": "0-2 s town so far, camera circling -> 2-14.4 s today's part drops in piece by piece, bottom to top -> holds finished -> last 1 s quick un-build back to frame 1 (camera makes exactly one full circle)",
+  "short_timeline": "0 s ball already swinging -> wall hits -> heavy balls ~8 s and ~10.7 s -> TNT 15 s -> blast 16.2 s -> building topples 16.5-18.9 s -> 0.6 s rewind back to frame 0"
+}
