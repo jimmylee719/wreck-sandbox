@@ -1,0 +1,20 @@
+PASS  idle: nothing breaks  pieces=266 links=863
+PASS  idle: every window whole  windows=140 broken=0
+PASS  ball hit: walls broke  broken=[2, 3, 33]
+PASS  ball hit: columns mostly hold  col broken=2
+PASS  ball hit: building still standing  h=20.99
+PASS  ball hit: windows near the hit shatter outward  broken=10 signals=10 outward=true
+PASS  ball hit: broken windows show an empty frame  holes=10
+PASS  rewind: broken windows can be put back  windows_broken=0
+PASS  ground floor gone: top slab fell  top slab y=4.76 (was 20.99) broken=714
+PASS  side blast: building toppled  top slab y=5.41 broken=794 moving=201
+PASS  crane holds a ball  
+PASS  ball hangs at rope length  d=12.00 rope=12.00
+PASS  space lets go  
+PASS  space again gives a new ball  
+PASS  TNT breaks links  broken=42
+PASS  TNT blows out windows with flying glass  windows=10 glass_fx=10
+PASS  reset rebuilds the building  
+PASS  all sound banks load  missing=[]
+PASS  overlapping hit-stops restore time  time_scale=1.00
+PASS  camera shake settles  trauma=0.00
