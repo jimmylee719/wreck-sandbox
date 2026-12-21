@@ -4,7 +4,7 @@
 發佈流程（README「每次更新的發佈流程」）：寫這一段 → 改 `project.godot` 的 `config/version` → commit → `git tag v<版本>` → `zsh tools/record_release.sh <版本>`。
 `record_release.sh` 會把這一段放進 `media/releases/<版本>/release.json`，shorts-pilot 拿來寫開發日誌。
 
-## Unreleased
+## 0.3.0 — 2026-12-21 — Glass
 - Breakable windows: all 140 panes shatter when hit, blasted, torn off or jolted by a landing floor. Shiny glass slivers spray out, bounce and glitter on the street; the frame is left dark with jagged glass teeth, and each pane plays its own glass-break sound.
 - **Best moment:** the wrecking ball punches the wall and a sparkling waterfall of glass pours down onto the street.
 
