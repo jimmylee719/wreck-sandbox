@@ -696,7 +696,9 @@ func _build_setup() -> void:
 			continue
 		var mis: Array = ([n] if n is MeshInstance3D else []) + n.get_children().filter(func(c): return c is MeshInstance3D)
 		if not mis.is_empty():
-			_build_others.append([n, mis[0].global_transform * mis[0].get_aabb()])
+			var bb: AABB = mis[0].global_transform * mis[0].get_aabb()
+			if maxf(bb.size.x, bb.size.z) < 30.0:   # never hide ground-sized pieces (roads, lawn)
+				_build_others.append([n, bb])
 	_build_apply(0.0)
 
 ## Build clock 0..1 at real time `at`: hold, assemble, hold, quick un-build, hold on frame 1.
@@ -754,7 +756,7 @@ func _build_process() -> void:
 	# hide town pieces the camera passes through or right next to (they would fill the frame)
 	var eye := target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	for o in _build_others:
-		var bb: AABB = o[1].grow(5.0)
+		var bb: AABB = o[1].grow(10.0)
 		o[0].visible = not (eye.x > bb.position.x and eye.x < bb.end.x and eye.z > bb.position.z and eye.z < bb.end.z)
 	_build_apply(build_clock(rt))
 	if rt >= demo_len - 0.5 / 60.0:

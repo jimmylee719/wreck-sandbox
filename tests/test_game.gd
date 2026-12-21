@@ -61,6 +61,8 @@ func _initialize() -> void:
 		m2._build_apply(k / 49.0)
 	var home := bld.all(func(e): return e[0].visible and e[0].global_transform.origin.distance_to(e[1].origin) < 0.001)
 	check("build: tower pieces drop in and land in place", hidden0 and home and m2._build_shown == m2._build_town, "pieces=%d shown=%d/%d" % [bld.size(), m2._build_shown, m2._build_town])
+	var hides_ground: bool = m2._build_others.any(func(o): return o[0].get_meta("build_part") == "A01")
+	check("build: camera never hides the roads", not hides_ground, "hideable=%d" % m2._build_others.size())
 	var c_end: float = m2.build_clock(19.5 - 1.0 / 60.0)
 	check("build: clock loops (nothing built on the first and last frame)", m2.build_clock(0.0) == 0.0 and c_end == 0.0 and m2.build_clock(12.0) > 0.5, "end=%.3f" % c_end)
 	PhysicsServer3D.set_active(true)
