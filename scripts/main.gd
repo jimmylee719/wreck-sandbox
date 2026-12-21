@@ -1,6 +1,7 @@
 extends Node3D
 ## Wreck Sandbox — vertical slice.
 ## Modes (user args after `--`):  (none) play  |  --demo  scripted showcase  |  --bench=N  perf test
+##   --build-demo --build-part=A02 [--build-title=...] --demo-length=19.5   town assembling (loops)
 ## Example: godot --path . -- --bench=4 --seconds=12 --out=/tmp/bench.json
 
 const BALL_MASS := 40.0
@@ -55,6 +56,14 @@ var clean := false
 var stats_out := ""
 var _max_moving := 0
 var _shots: Array = []   # [[time, path], ...] from --shot=path@time
+var build_part := "A02"        # ROADMAP item the build recording assembles
+var build_title := ""
+var _build: Array = []         # [[node, final global transform, start 0..1, drop height, spin axis], ...]
+var _build_prev := 0.0
+var _build_town := 0           # every tagged piece in the town (today's included)
+var _build_shown := 0
+var _build_yaw0 := 0.0
+var _build_others: Array = []  # [[node, global AABB], ...] town pieces that may block the orbiting camera
 
 func _ready() -> void:
 	Engine.time_scale = 1.0
@@ -76,6 +85,8 @@ func _ready() -> void:
 		dist = 50.0 + side * 14.0
 	else:
 		_spawn_structure(Vector3.ZERO)
+		for p in structures[0].pieces:
+			Town.tag(p, "A02")
 	crane = Crane.new()
 	crane.position = Vector3(19.0, 0.0, -1.5)
 	crane.luff = deg_to_rad(68.0)
@@ -84,7 +95,9 @@ func _ready() -> void:
 	_engine = sfx.make_loop("crane_diesel_idle", crane.upper, -14.0)
 	sfx.make_loop("ambience_wind_loop", self, -24.0)
 	_new_ball()
-	if demo_len > 0.0:
+	Town.tag(crane, "A03")
+	Town.tag(crane.ball, "A03")
+	if mode == "demo" and demo_len > 0.0:
 		# first frame already moving: ball starts pulled back on its rope, swinging toward the building
 		var h := crane.hook_position()
 		var b := crane.ball
@@ -105,6 +118,8 @@ func _ready() -> void:
 		target = Vector3(3.0, 9.5, 0.0)
 	add_child(cam)
 	_build_hud()
+	if mode == "build":
+		_build_setup()
 	if clean:
 		hud.visible = false
 		help.visible = false
@@ -140,6 +155,14 @@ func _parse_args() -> void:
 			get_tree().create_timer(float(a.get_slice("=", 1)), true, false, true).timeout.connect(get_tree().quit)
 		elif a.begins_with("--out="):
 			bench_out = a.get_slice("=", 1)
+		elif a.begins_with("--build-part="):
+			build_part = a.get_slice("=", 1)
+		elif a.begins_with("--build-title="):
+			build_title = a.get_slice("=", 1)
+	if "--build-demo" in OS.get_cmdline_user_args():
+		mode = "build"
+		if demo_len <= 0.0:
+			demo_len = 19.5
 
 func _spawn_structure(pos: Vector3) -> Structure:
 	var s := Structure.new()
@@ -380,6 +403,15 @@ func _process(dt: float) -> void:
 		_loop_demo_process()
 	elif mode == "demo":
 		yaw = deg_to_rad(26.0 + t * 1.6)
+	elif mode == "build":
+		if _f0 < 0:
+			_f0 = Engine.get_process_frames()
+			_us0 = Time.get_ticks_usec()
+		if Engine.get_write_movie_path() != "":
+			rt = (Engine.get_process_frames() - _f0) / 60.0
+		else:
+			rt = (Time.get_ticks_usec() - _us0) / 1_000_000.0
+		_build_process()
 	var off := Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.global_position = target + off
 	cam.look_at(target)
@@ -466,6 +498,9 @@ func _update_hud(_dt: float) -> void:
 	var active := 0
 	for s in structures:
 		active += s.moving_count()
+	if mode == "build":
+		hud.text = ("%s\n" % build_title.to_upper() if build_title != "" else "") + "TOWN PIECES  %d" % _build_shown
+		return
 	if hud_mode == "links":
 		hud.text = "LINKS BROKEN  %d / %d" % [_shown_broken if _rewinding else broken, total]
 		return
@@ -610,6 +645,121 @@ func _demo_step() -> void:
 	if _once("newball", 11.0):
 		release_or_new_ball()
 
+# ---------------------------------------------------------------- build recording
+# The town so far stands still while one ROADMAP item's pieces drop into place, floor by floor,
+# as the camera makes one full circle. At the end the new part quickly un-builds (a rewind), so
+# the last frame matches frame 1 and the clip loops. Physics is off: nothing moves by itself.
+
+const BUILD_DUR := 0.55        # seconds one piece takes to fall into place
+
+func build_pieces(part: String) -> Array:
+	return get_tree().get_nodes_in_group("build_piece").filter(func(n): return n.get_meta("build_part", "") == part)
+
+func _build_setup() -> void:
+	PhysicsServer3D.set_active(false)
+	set_physics_process(false)
+	crane.set_physics_process(false)
+	for st in structures:
+		st.set_physics_process(false)
+	_build_town = get_tree().get_nodes_in_group("build_piece").size()
+	var nodes := build_pieces(build_part)
+	var center := Vector3.ZERO
+	for n in nodes:
+		center += n.global_position
+	center /= maxf(1.0, nodes.size())
+	# assembly order: bottom to top, then around the centre (each floor grows like a ring)
+	nodes.sort_custom(func(a, b):
+		var ka: float = snappedf(a.global_position.y, 1.5) * 100.0 + fposmod(atan2(a.global_position.z - center.z, a.global_position.x - center.x), TAU)
+		var kb: float = snappedf(b.global_position.y, 1.5) * 100.0 + fposmod(atan2(b.global_position.z - center.z, b.global_position.x - center.x), TAU)
+		return ka < kb)
+	var ext := 0.0
+	var top := 0.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for i in nodes.size():
+		var n: Node3D = nodes[i]
+		n.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		if n is RigidBody3D:
+			n.freeze = true
+		var x := float(i) / maxf(1.0, nodes.size() - 1)
+		var axis := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)).normalized()
+		_build.append([n, n.global_transform, pow(x, 0.92), rng.randf_range(7.0, 12.0), axis])
+		ext = maxf(ext, Vector2(n.global_position.x - center.x, n.global_position.z - center.z).length())
+		top = maxf(top, n.global_position.y)
+	# frame the new part; the camera circles it once
+	target = Vector3(center.x, clampf(top * 0.45, 3.0, 12.0), center.z)
+	dist = clampf(maxf(ext * 2.4, top * 1.9) + 14.0, 28.0, 70.0)
+	pitch = deg_to_rad(-24.0)
+	_build_yaw0 = deg_to_rad(34.0)
+	for n in get_tree().get_nodes_in_group("build_piece"):
+		if n.get_meta("build_part", "") == build_part or not n is Node3D:
+			continue
+		var mis: Array = ([n] if n is MeshInstance3D else []) + n.get_children().filter(func(c): return c is MeshInstance3D)
+		if not mis.is_empty():
+			_build_others.append([n, mis[0].global_transform * mis[0].get_aabb()])
+	_build_apply(0.0)
+
+## Build clock 0..1 at real time `at`: hold, assemble, hold, quick un-build, hold on frame 1.
+func build_clock(at: float) -> float:
+	var t0 := 2.0
+	var t1 := demo_len * 0.74
+	var r1 := demo_len - 3.0 / 60.0
+	var r0 := r1 - 1.0
+	if at < t0:
+		return 0.0
+	if at < t1:
+		return (at - t0) / (t1 - t0)
+	if at < r0:
+		return 1.0
+	if at < r1:
+		var u := (at - r0) / (r1 - r0)
+		return 1.0 - u * u * (3.0 - 2.0 * u)
+	return 0.0
+
+func _build_apply(b: float) -> void:
+	var d := BUILD_DUR / maxf(0.1, demo_len * 0.74 - 2.0)   # one piece's share of the clock
+	var placed := 0
+	var landed := Vector3.INF
+	for e in _build:
+		var n: Node3D = e[0]
+		var start: float = e[2] * (1.0 - d)
+		var u := 1.0 if b >= 1.0 else clampf((b - start) / d, 0.0, 1.0)
+		if u <= 0.0:
+			n.visible = false
+			continue
+		n.visible = true
+		var prev_u := clampf((_build_prev - start) / d, 0.0, 1.0)
+		if u >= 1.0:
+			placed += 1
+			if prev_u < 1.0 and b > _build_prev:
+				landed = n.global_position
+		# ease-out with a small overshoot: the piece drops, lands, settles
+		var c1 := 1.3
+		var k := 1.0 + (c1 + 1.0) * pow(u - 1.0, 3) + c1 * pow(u - 1.0, 2)
+		var fin: Transform3D = e[1]
+		var xf := fin
+		xf.origin += Vector3(0, e[3], 0) * (1.0 - k)
+		xf.basis = Basis(e[4], (1.0 - minf(k, 1.0)) * 1.2) * fin.basis
+		n.global_transform = xf
+	if landed != Vector3.INF:
+		sfx.play("debris_fall", landed, -16.0, 1.25, 0.07, 0.15)
+	if b < _build_prev and _build_prev >= 1.0:
+		sfx.play("heavy_whoosh", target, 0.0, 1.7, 0.0, 0.0)
+	_build_prev = b
+	_build_shown = _build_town - _build.size() + placed
+
+func _build_process() -> void:
+	var r1 := demo_len - 3.0 / 60.0
+	yaw = _build_yaw0 + TAU * clampf(rt / r1, 0.0, 1.0)
+	# hide town pieces the camera passes through or right next to (they would fill the frame)
+	var eye := target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
+	for o in _build_others:
+		var bb: AABB = o[1].grow(5.0)
+		o[0].visible = not (eye.x > bb.position.x and eye.x < bb.end.x and eye.z > bb.position.z and eye.z < bb.end.z)
+	_build_apply(build_clock(rt))
+	if rt >= demo_len - 0.5 / 60.0:
+		get_tree().quit()
+
 # ---------------------------------------------------------------- bench
 
 func _bench_step() -> void:
@@ -644,6 +794,12 @@ func _bench_finish() -> void:
 
 func _exit_tree() -> void:
 	if stats_out == "" or structures.is_empty():
+		return
+	if mode == "build":
+		var bf := FileAccess.open(stats_out, FileAccess.WRITE)
+		bf.store_string(JSON.stringify({"seconds": snappedf(rt, 0.01), "part": build_part,
+			"pieces_added": _build.size(), "town_pieces": _build_town}, "  "))
+		bf.close()
 		return
 	var s := structures[0]
 	var f := FileAccess.open(stats_out, FileAccess.WRITE)

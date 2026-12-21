@@ -4,6 +4,12 @@
 發佈流程（README「每次更新的發佈流程」）：寫這一段 → 改 `project.godot` 的 `config/version` → commit → `git tag v<版本>` → `zsh tools/record_release.sh <版本>`。
 `record_release.sh` 會把這一段放進 `media/releases/<版本>/release.json`，shorts-pilot 拿來寫開發日誌。
 
+## 0.3.1 — 2026-12-21 — Roadmap & build clips
+- ROADMAP.md: the town gets built one small item a day (Phase A: shops, gas station, water tower, bridge, park ...), then each area gets its own destruction (Phase B: score, car crush, chain reactions, missions).
+- Every piece of the town is tagged with the roadmap item that added it.
+- New build recording: today's part drops into the town piece by piece, floor by floor, while the camera circles once, then rewinds so the clip loops.
+- **Best moment:** the glass tower rises out of the empty lawn, 266 blocks dropping into place floor by floor.
+
 ## 0.3.0 — 2026-12-21 — Glass
 - Breakable windows: all 140 panes shatter when hit, blasted, torn off or jolted by a landing floor. Shiny glass slivers spray out, bounce and glitter on the street; the frame is left dark with jagged glass teeth, and each pane plays its own glass-break sound.
 - **Best moment:** the wrecking ball punches the wall and a sparkling waterfall of glass pours down onto the street.

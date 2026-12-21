@@ -11,6 +11,13 @@ const C_TRUNK := Color(0.45, 0.32, 0.22)
 const C_LEAF := Color(0.30, 0.64, 0.30)
 const C_LEAF2 := Color(0.38, 0.72, 0.34)
 
+## Every visible piece of the town is tagged with the ROADMAP.md item that added it
+## (group "build_piece", meta "build_part" = "A01" ...). The build recording
+## (main.gd --build-demo) animates one item's pieces into place and counts all of them.
+static func tag(n: Node, part: String) -> void:
+	n.set_meta("build_part", part)
+	n.add_to_group("build_piece")
+
 func _ready() -> void:
 	_sky_and_sun()
 	_ground()
@@ -93,6 +100,7 @@ func _ground() -> void:
 			MeshUtil.add_box(st, Vector3(-6 + i * 1.6, 0.02, 10.5), Vector3(0.8, 0.04, 3.0), C_LINE)
 			MeshUtil.add_box(st, Vector3(-11.0, 0.02, -5 + i * 1.4), Vector3(3.0, 0.04, 0.7), C_LINE))
 	add_child(deco)
+	tag(deco, "A01")
 
 func _props() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -126,6 +134,7 @@ func _tree(p: Vector3, s: float) -> void:
 	mi.scale = Vector3.ONE * s
 	mi.rotation.y = p.x
 	add_child(mi)
+	tag(mi, "A04")
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
@@ -157,6 +166,7 @@ func _car(p: Vector3, yaw: float, col: Color) -> void:
 	car.position = p
 	car.rotation.y = yaw
 	add_child(car)
+	tag(car, "A04")
 
 func _block(p: Vector3, size: Vector3) -> void:
 	var body := StaticBody3D.new()
@@ -177,6 +187,7 @@ func _block(p: Vector3, size: Vector3) -> void:
 	body.add_child(mi)
 	body.position = p
 	add_child(body)
+	tag(body, "A05")
 
 func _cloud(p: Vector3, rng: RandomNumberGenerator) -> void:
 	var mat := StandardMaterial3D.new()

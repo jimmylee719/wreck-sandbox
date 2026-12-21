@@ -44,4 +44,24 @@ func _initialize() -> void:
 	m2.add_trauma(1.0)
 	await create_timer(1.0, true, false, true).timeout
 	check("camera shake settles", m2.trauma == 0.0, "trauma=%.2f" % m2.trauma)
+	# build recording: every town piece belongs to a ROADMAP item; the tower assembles and loops
+	var road := FileAccess.get_file_as_string("res://ROADMAP.md")
+	var parts := {}
+	for n in m2.get_tree().get_nodes_in_group("build_piece"):
+		parts[n.get_meta("build_part", "")] = parts.get(n.get_meta("build_part", ""), 0) + 1
+	var unknown: Array = parts.keys().filter(func(k): return not ("] %s " % k) in road)
+	check("town pieces are tagged with ROADMAP items", unknown.is_empty() and parts.get("A02", 0) == 266, "parts=%s unknown=%s" % [parts, unknown])
+	m2.demo_len = 19.5
+	m2.build_part = "A02"
+	m2._build_setup()
+	var bld: Array = m2._build
+	m2._build_apply(0.0)
+	var hidden0 := bld.all(func(e): return not e[0].visible)
+	for k in 50:
+		m2._build_apply(k / 49.0)
+	var home := bld.all(func(e): return e[0].visible and e[0].global_transform.origin.distance_to(e[1].origin) < 0.001)
+	check("build: tower pieces drop in and land in place", hidden0 and home and m2._build_shown == m2._build_town, "pieces=%d shown=%d/%d" % [bld.size(), m2._build_shown, m2._build_town])
+	var c_end: float = m2.build_clock(19.5 - 1.0 / 60.0)
+	check("build: clock loops (nothing built on the first and last frame)", m2.build_clock(0.0) == 0.0 and c_end == 0.0 and m2.build_clock(12.0) > 0.5, "end=%.3f" % c_end)
+	PhysicsServer3D.set_active(true)
 	quit(1 if fails > 0 else 0)
