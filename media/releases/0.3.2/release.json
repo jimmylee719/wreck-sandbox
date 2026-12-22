@@ -1,8 +1,8 @@
 {
   "game": "Wreck Sandbox",
   "version": "0.3.2",
-  "commit": "5a9778f",
-  "changelog": "## 0.3.2 — 2026-12-22 — Island\n- The flat grid is gone: the town now stands on an island. 480 new pieces: a ring of sand that slopes into the water, lawns on every block, and turquoise sea with gentle waves, breakers and a foam line, out to the horizon.\n- The build recording pulls back to show the whole island while the sand drops in and the water rises ring by ring.\n- Crane now works its wrecking ball like a real crawler crane: the fake \"pump\" force is gone, the ball is a true pendulum, and the operator swings it sideways by slewing in rhythm with it (Shift = auto-swing), with eased, speed-limited slew/luff/hoist.\n- A boom anti-collision limiter keeps the boom and head at least 1.5 m from every building; in the demo the crane swings clear before the blast. The ball is heavier (70 kg) and its rope sags when slack.\n- Fixed: pavements no longer run across the streets, and no building or tree stands on a street any more.\n- **Best moment:** the bare town floats on an empty grid, then the beach closes around it and the ocean wells up to the horizon.",
+  "commit": "368c382",
+  "changelog": "## 0.3.2 — 2026-12-22 — Island\n- The flat grid is gone: the town now stands on an island. 480 new pieces: a ring of sand that slopes into the water, lawns on every block, and turquoise sea with gentle waves, breakers and a foam line, out to the horizon.\n- The build recording pulls back to show the whole island while the sand drops in and the water rises ring by ring.\n- Crane now works its wrecking ball like a real crawler crane: the fake \"pump\" force is gone, the ball is a true pendulum, and the operator swings it sideways by slewing in rhythm with it (Shift = auto-swing), with eased, speed-limited slew/luff/hoist.\n- A boom anti-collision limiter keeps the boom and head at least 1.5 m from every building; in the demo the crane swings clear before the blast. The ball is heavier (70 kg) and its rope sags when slack.\n- Fixed: pavements no longer run across the streets, and no building or tree stands on a street any more.\n- Polish made after the v0.3.2 tag (in the recordings): TNT is a rolling fireball that cools from white-hot to soot instead of flat yellow spheres; the collapse demo throws a third heavy ball and gives the tower time to fall all the way down; lawns grow out of the ground instead of dropping through buildings.\n- **Best moment:** the bare town floats on an empty grid, then the beach closes around it and the ocean wells up to the horizon.",
   "tests": {
     "passed": 33,
     "failed": 0
@@ -15,18 +15,18 @@
     "video_seconds": 19.52,
     "audio": true,
     "file": "short.mp4",
-    "loop_psnr_db": "64.056961",
+    "loop_psnr_db": "65.241341",
     "stats": {
       "blocks": 266,
       "broken_by_kind": {
-        "column": 63,
-        "slab": 194,
-        "wall": 362
+        "column": 75,
+        "slab": 230,
+        "wall": 456
       },
-      "links_broken": 619,
+      "links_broken": 761,
       "links_total": 863,
       "max_moving_bodies": 266,
-      "seconds": 18.61
+      "seconds": 18.52
     }
   },
   "wide": {
@@ -40,14 +40,14 @@
     "stats": {
       "blocks": 266,
       "broken_by_kind": {
-        "column": 62,
-        "slab": 185,
-        "wall": 367
+        "column": 75,
+        "slab": 224,
+        "wall": 404
       },
-      "links_broken": 614,
+      "links_broken": 703,
       "links_total": 863,
-      "max_moving_bodies": 266,
-      "seconds": 29.11
+      "max_moving_bodies": 265,
+      "seconds": 29.02
     }
   },
   "build": {
@@ -58,7 +58,7 @@
     "video_seconds": 19.52,
     "audio": true,
     "file": "build.mp4",
-    "loop_psnr_db": "54.678561",
+    "loop_psnr_db": "54.717278",
     "title": "Ocean and coastline",
     "part": "A06",
     "pieces_added": 480,
@@ -69,6 +69,6 @@
     "shot_28.6s.png",
     "shot_8s.png"
   ],
-  "build_timeline": "0-2 s town so far, camera circling -> 2-14.4 s today's part drops in piece by piece, bottom to top -> holds finished -> last 1 s quick un-build back to frame 1 (camera makes exactly one full circle)",
-  "short_timeline": "0 s ball already swinging -> wall hits -> heavy balls ~8 s and ~10.7 s -> TNT 15 s -> blast 16.2 s -> building topples 16.5-18.9 s -> 0.6 s rewind back to frame 0"
+  "build_timeline": "first frame town so far -> 0.35-14.8 s today's part drops in piece by piece, bottom to top -> holds finished -> last 1 s quick un-build back to frame 1 (camera makes exactly one full circle)",
+  "short_timeline": "0 s ball already swinging -> wall hits -> heavy balls ~5, ~8.5 and ~11.5 s -> TNT 13.9 s -> blast 15.1 s -> building topples 15.4-18.9 s -> 0.6 s rewind back to frame 0"
 }

@@ -1,13 +1,13 @@
 PASS  idle: nothing breaks  pieces=266 links=863
 PASS  idle: every window whole  windows=140 broken=0
-PASS  ball hit: walls broke  broken=[2, 12, 39]
+PASS  ball hit: walls broke  broken=[2, 3, 33]
 PASS  ball hit: columns mostly hold  col broken=2
 PASS  ball hit: building still standing  h=20.99
-PASS  ball hit: windows near the hit shatter outward  broken=11 signals=11 outward=true
-PASS  ball hit: broken windows show an empty frame  holes=11
+PASS  ball hit: windows near the hit shatter outward  broken=10 signals=10 outward=true
+PASS  ball hit: broken windows show an empty frame  holes=10
 PASS  rewind: broken windows can be put back  windows_broken=0
-PASS  ground floor gone: top slab fell  top slab y=1.95 (was 20.99) broken=851
-PASS  side blast: building toppled  top slab y=5.24 broken=776 moving=205
+PASS  ground floor gone: top slab fell  top slab y=4.78 (was 20.99) broken=800
+PASS  side blast: building toppled  top slab y=6.25 broken=800 moving=204
 PASS  crane holds a ball  
 PASS  ball hangs at rope length  d=9.50 rope=9.50
 PASS  space lets go  
