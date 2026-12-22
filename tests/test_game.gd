@@ -44,6 +44,36 @@ func _initialize() -> void:
 	m2.add_trauma(1.0)
 	await create_timer(1.0, true, false, true).timeout
 	check("camera shake settles", m2.trauma == 0.0, "trauma=%.2f" % m2.trauma)
+	# crane: the ball is a plain pendulum (no energy from nowhere) and the boom never hits a building
+	var cr: Crane = m2.crane
+	m2.mode = "test"     # no keyboard: the test drives the crane
+	var bb: WreckBall = cr.ball
+	var hk := cr.hook_position()
+	bb.global_position = hk + (Vector3(0, -1, 0).rotated(Vector3.BACK, 0.3)) * cr.rope   # 0.3 rad out, away from the wall
+	bb.linear_velocity = Vector3.ZERO
+	bb.sleeping = false
+	await physics_frame
+	var e0 := _swing_energy(bb, cr)
+	var e_max := e0
+	var v_max := 0.0
+	for i in 180:
+		await physics_frame
+		e_max = maxf(e_max, _swing_energy(bb, cr))
+		v_max = maxf(v_max, bb.linear_velocity.length())
+	check("crane: ball swings as a pendulum, gains no energy by itself", e_max <= e0 * 1.03 and v_max > 2.0, "E0=%.1f max=%.1f v_max=%.1f" % [e0, e_max, v_max])
+	var tower: AABB = m2.structures[0].crane_obstacle_aabb()
+	var gap0 := _boom_gap(cr, tower)
+	cr.in_slew = -1.0   # swing the boom toward the tower...
+	cr.in_luff = -1.0   # ...and lower it as far as it goes
+	var min_gap := INF
+	for i in 480:
+		await physics_frame
+		min_gap = minf(min_gap, _boom_gap(cr, tower))
+	cr.in_slew = 0.0
+	cr.in_luff = 0.0
+	check("crane: boom stops short of the tower (slew in + boom down)", min_gap >= Crane.CLEARANCE - 0.05 and min_gap < gap0,
+		"gap %.2f -> min %.2f (limit %.1f) luff=%.1f deg" % [gap0, min_gap, Crane.CLEARANCE, rad_to_deg(cr.luff)])
+	check("crane: motions ramp, top slew speed is crawler-crane slow", absf(cr._slew_v) <= Crane.SLEW_MAX + 0.001 and Crane.SLEW_MAX <= 0.35)
 	# build recording: every town piece belongs to a ROADMAP item; the tower assembles and loops
 	var road := FileAccess.get_file_as_string("res://ROADMAP.md")
 	var parts := {}
@@ -66,4 +96,37 @@ func _initialize() -> void:
 	var c_end: float = m2.build_clock(19.5 - 1.0 / 60.0)
 	check("build: clock loops (nothing built on the first and last frame)", m2.build_clock(0.0) == 0.0 and c_end == 0.0 and m2.build_clock(12.0) > 0.5, "end=%.3f" % c_end)
 	PhysicsServer3D.set_active(true)
+	# release demo: the ball breaks the wall early by swinging, and the boom keeps clear the whole time
+	m2.queue_free()
+	for i in 3: await physics_frame
+	var d: Node = load("res://main.tscn").instantiate()
+	d.mode = "demo"
+	d.demo_len = 19.5
+	root.add_child(d)
+	var first_break := -1.0
+	var demo_gap := INF
+	while d.rt < 8.0:
+		await physics_frame
+		var st: Structure = d.structures[0]
+		if first_break < 0.0 and st.broken_count > 0:
+			first_break = d.rt
+		for p in st.pieces:
+			if is_instance_valid(p):
+				demo_gap = minf(demo_gap, _boom_gap(d.crane, AABB(p.global_position - p.half, p.half * 2.0)))
+	check("demo: swinging ball breaks the wall within 2.5 s", first_break > 0.0 and first_break < 2.5, "first break at %.2f s" % first_break)
+	check("demo: boom never comes near the tower", demo_gap >= Crane.CLEARANCE - 0.05, "min gap %.2f m" % demo_gap)
+	d.queue_free()
+	for i in 3: await physics_frame
 	quit(1 if fails > 0 else 0)
+
+## Pendulum energy per kg, relative to the hook (the hook is still here).
+func _swing_energy(b: WreckBall, cr: Crane) -> float:
+	return 0.5 * b.linear_velocity.length_squared() + 9.8 * (b.global_position.y - (cr.hook_position().y - cr.rope))
+
+## Gap between the boom surface (lattice + head) and a box, measured here, not by the crane's own limiter.
+func _boom_gap(cr: Crane, box: AABB) -> float:
+	var g := INF
+	var pts := cr.boom_points(cr.slew, cr.luff)
+	for i in pts.size():
+		g = minf(g, Crane.point_aabb_dist(pts[i], box) - (Crane.TIP_R if i >= pts.size() - 2 else Crane.BOOM_R))
+	return g

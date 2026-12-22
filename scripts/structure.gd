@@ -87,10 +87,33 @@ var _topple := {}              # storey -> Vector3 lean direction
 var _phys_mat: PhysicsMaterial
 
 func _ready() -> void:
+	add_to_group("crane_obstacle")
 	_phys_mat = PhysicsMaterial.new()
 	_phys_mat.friction = 0.8
 	_phys_mat.bounce = 0.05
 	build()
+
+var _obs_aabb := AABB()
+var _obs_frame := -100
+
+## World box around the blocks still standing (for the crane's boom limiter). Refreshed every 10 ticks.
+func crane_obstacle_aabb() -> AABB:
+	var f := Engine.get_physics_frames()
+	if f - _obs_frame >= 10 or _obs_frame < 0:
+		_obs_frame = f
+		var first := true
+		for p in pieces:
+			if not is_instance_valid(p) or p.released:
+				continue
+			var a := AABB(p.global_position - p.half, p.half * 2.0)
+			if first:
+				_obs_aabb = a
+				first = false
+			else:
+				_obs_aabb = _obs_aabb.merge(a)
+		if first:
+			_obs_aabb = AABB()
+	return _obs_aabb
 
 # ---------------------------------------------------------------- building
 

@@ -186,6 +186,8 @@ func _block(p: Vector3, size: Vector3) -> void:
 			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 1.6, 0), Vector3(size.x * 0.7, 1.1, size.z + 0.06), Color(0.45, 0.66, 0.86)))
 	body.add_child(mi)
 	body.position = p
+	body.add_to_group("crane_obstacle")
+	body.set_meta("crane_aabb", AABB(p - Vector3(size.x * 0.5, 0, size.z * 0.5), size))
 	add_child(body)
 	tag(body, "A05")
 

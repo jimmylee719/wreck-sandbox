@@ -4,9 +4,11 @@ extends Node3D
 ##   --build-demo --build-part=A02 [--build-title=...] --demo-length=19.5   town assembling (loops)
 ## Example: godot --path . -- --bench=4 --seconds=12 --out=/tmp/bench.json
 
-const BALL_MASS := 40.0
+const BALL_MASS := 70.0     # crane ball: a real wrecking ball outweighs the wall it hits many times over
 const HEAVY_MASS := 25.0
 const MAX_FREE_BALLS := 12
+const CRANE_POS := Vector3(9.0, 0.0, -22.0)   # 1.3 m clear of the parked car in front of it
+const CRANE_REACH := 21.0      # crane centre -> hook, horizontal: the hook hangs abreast of the +x wall (z = -1)
 
 var structures: Array[Structure] = []
 var crane: Crane
@@ -88,9 +90,12 @@ func _ready() -> void:
 		for p in structures[0].pieces:
 			Town.tag(p, "A02")
 	crane = Crane.new()
-	crane.position = Vector3(19.0, 0.0, -1.5)
-	crane.luff = deg_to_rad(68.0)
-	crane.rope = 12.0
+	# parked behind and to the right of the tower, boom alongside its +x wall: slewing swings the ball
+	# sideways into that wall (the usual way a crawler crane works a wrecking ball)
+	crane.position = CRANE_POS
+	crane.slew = PI
+	crane.luff = acos((CRANE_REACH - 1.6) / crane.boom_len)
+	crane.rope = 9.5
 	add_child(crane)
 	_engine = sfx.make_loop("crane_diesel_idle", crane.upper, -14.0)
 	sfx.make_loop("ambience_wind_loop", self, -24.0)
@@ -101,8 +106,9 @@ func _ready() -> void:
 		# first frame already moving: ball starts pulled back on its rope, swinging toward the building
 		var h := crane.hook_position()
 		var b := crane.ball
-		b.global_position = h + Vector3(sin(0.55), -cos(0.55), 0) * crane.rope
-		b.linear_velocity = Vector3(-3.0, -1.0, 0)
+		var a0 := 0.95
+		b.global_position = h + Vector3(sin(a0), -cos(a0), 0) * crane.rope
+		b.linear_velocity = Vector3(-cos(a0), -sin(a0), 0) * 3.0   # tangent: already swinging toward the wall
 		_rec_nodes.append_array(structures[0].pieces)
 		_rec_nodes.append(b)
 		for c in town.get_children():
@@ -366,7 +372,7 @@ func _physics_process(dt: float) -> void:
 		crane.in_slew = _key(KEY_A) - _key(KEY_D)
 		crane.in_luff = _key(KEY_W) - _key(KEY_S)
 		crane.in_hoist = _key(KEY_E) - _key(KEY_Q)
-		crane.pump = _key(KEY_SHIFT)
+		crane.swing = _key(KEY_SHIFT)
 	elif mode == "demo" and demo_len > 0.0:
 		_loop_demo_physics()
 	elif mode == "demo":
@@ -440,7 +446,7 @@ func _process(dt: float) -> void:
 
 func _crane_audio() -> void:
 	if _engine:
-		var work := clampf(absf(crane._slew_v) * 2.0 + absf(crane._luff_v) * 2.5 + absf(crane.in_hoist) * 0.5, 0.0, 1.0)
+		var work := clampf(absf(crane._slew_v) * 4.0 + absf(crane._luff_v) * 8.0 + absf(crane._hoist_v) * 0.3, 0.0, 1.0)
 		_engine.volume_db = lerpf(_engine.volume_db, -14.0 + work * 9.0, 0.08)
 		_engine.pitch_scale = lerpf(_engine.pitch_scale, 0.92 + work * 0.25, 0.08)
 	var b := crane.ball
@@ -473,7 +479,7 @@ func _build_hud() -> void:
 	hs.outline_color = Color(0.1, 0.15, 0.25, 0.8)
 	help = Label.new()
 	help.label_settings = hs
-	help.text = "CRANE  A/D turn · W/S boom up/down · Q/E rope up/down · hold SHIFT to swing harder · SPACE let go / new ball\nMOUSE  left click throw heavy ball · right click plant TNT · middle-drag (or Alt+drag) orbit · wheel zoom · arrows orbit\nR or Ctrl+Z reset · K camera shake 100/50/0% · M mute · H hide help"
+	help.text = "CRANE  A/D turn · W/S boom up/down · Q/E rope up/down · hold SHIFT to swing the ball (slews in time with it) · SPACE let go / new ball\nMOUSE  left click throw heavy ball · right click plant TNT · middle-drag (or Alt+drag) orbit · wheel zoom · arrows orbit\nR or Ctrl+Z reset · K camera shake 100/50/0% · M mute · H hide help"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_left = 24
@@ -530,15 +536,16 @@ func _loop_demo_physics() -> void:
 		return
 	var ev := _loop_events()
 	crane.in_slew = 0.0
+	crane.in_luff = 0.0
 	crane.in_hoist = 0.0
-	# keep the ball swinging into the building: 3.2 s cycle of boom out / boom in (+pump)
-	var ph := fmod(rt + 1.6, 3.2)
-	if rt < ev.tnt:
-		crane.in_luff = 1.0 if ph < 1.4 else -1.0
-		crane.pump = 0.0 if ph < 1.4 else 1.0
+	if rt < ev.tnt - 4.5:
+		# operator keeps the ball swinging into the wall: small slews in time with the pendulum
+		crane.swing = 1.0
 	else:
-		crane.in_luff = 0.0
-		crane.pump = 0.0
+		# then swings the boom clear (away from the wall and up) before the charges go off
+		crane.swing = 0.0
+		crane.in_slew = clampf((PI + 0.75 - crane.slew) * 2.0, -0.6, 0.6)   # unhurried, so the ball doesn't fly about
+		crane.in_luff = clampf((deg_to_rad(60.0) - crane.luff) * 4.0, -1.0, 1.0)
 	if _once("throw1", ev.throw1):
 		throw_heavy(Vector3(-1, 15, 1), Vector3(-30, 26, 25))
 	if _once("throw2", ev.throw2):
@@ -614,23 +621,11 @@ func _once(key: String, at: float) -> bool:
 	return false
 
 func _demo_step() -> void:
-	# swing 1: pull the boom back, then lunge it toward the building
+	# swing the ball into the wall by slewing in time with it, then let go of it
 	crane.in_luff = 0.0
 	crane.in_slew = 0.0
 	crane.in_hoist = 0.0
-	crane.pump = 0.0
-	if t < 1.0:
-		crane.in_luff = 1.0
-	elif t < 2.6:
-		crane.in_luff = -1.0
-	elif t < 3.6:
-		crane.in_luff = 1.0
-	elif t < 5.2:
-		crane.in_luff = -1.0
-		crane.in_hoist = 1.0
-		crane.pump = 1.0
-	elif t < 6.2:
-		crane.pump = 1.0
+	crane.swing = 1.0 if t < 6.0 else 0.0
 	if _once("let_go", 6.4):
 		release_or_new_ball()
 	if _once("tnt", 8.6):

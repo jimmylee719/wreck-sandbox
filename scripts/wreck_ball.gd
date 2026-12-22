@@ -11,7 +11,6 @@ var attached := false
 var hook := Vector3.ZERO
 var hook_vel := Vector3.ZERO
 var rope_len := 9.0
-var pump := 0.0          # 0..1, adds energy along the swing (player holds Shift)
 var _prev_v := Vector3.ZERO
 var _cool := 0.0
 
@@ -82,20 +81,18 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if smashed_through:
 		state.linear_velocity = _prev_v * 0.8
 	if attached:
-		var d := state.transform.origin - hook
-		var dist := d.length()
-		if dist > rope_len and dist > 0.001:
-			var n := d / dist
-			var t := state.transform
-			t.origin = hook + n * rope_len
-			state.transform = t
-			var rel := state.linear_velocity - hook_vel
-			var vr := rel.dot(n)
-			if vr > 0.0:
-				state.linear_velocity -= n * vr
-		if pump > 0.0:
-			var h := state.linear_velocity
-			h.y = 0.0
-			if h.length() > 0.4:
-				state.apply_central_force(h.normalized() * mass * 7.0 * pump)
+		# the rope only pulls (a max-length constraint) and nothing else pushes: a true pendulum
+		_tie(state, hook, hook_vel, rope_len)
 	_prev_v = state.linear_velocity
+
+func _tie(state: PhysicsDirectBodyState3D, anchor: Vector3, anchor_vel: Vector3, length: float) -> void:
+	var d := state.transform.origin - anchor
+	var dist := d.length()
+	if dist > length and dist > 0.001:
+		var n := d / dist
+		var t := state.transform
+		t.origin = anchor + n * length
+		state.transform = t
+		var vr := (state.linear_velocity - anchor_vel).dot(n)
+		if vr > 0.0:
+			state.linear_velocity -= n * vr
