@@ -18,6 +18,10 @@ static func tag(n: Node, part: String) -> void:
 	n.set_meta("build_part", part)
 	n.add_to_group("build_piece")
 
+var island: Island
+var floor_mi: MeshInstance3D
+var sun: DirectionalLight3D
+
 func _ready() -> void:
 	_sky_and_sun()
 	_ground()
@@ -57,7 +61,7 @@ func _sky_and_sun() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -38, 0)
 	sun.light_energy = 1.7
 	sun.light_color = Color(1.0, 0.97, 0.92)
@@ -67,47 +71,109 @@ func _sky_and_sun() -> void:
 	sun.directional_shadow_max_distance = 140.0
 	add_child(sun)
 
+## Street grid: two streets each way. Everything between them is lawn, pavement or the tower's plot.
+const ROAD_X := [8.5, 19.0]     # |x| range of the two north-south streets
+const ROAD_Z := [7.0, 18.5]     # |z| range of the two east-west streets
+const WALK := 6.0               # pavement width on the outer side of a street
+
+static func is_road(p: Vector3) -> bool:
+	return (absf(p.x) > ROAD_X[0] and absf(p.x) < ROAD_X[1]) or (absf(p.z) > ROAD_Z[0] and absf(p.z) < ROAD_Z[1])
+
+static func is_lawn(p: Vector3) -> bool:
+	var ax := absf(p.x)
+	var az := absf(p.z)
+	if is_road(p) or (ax < ROAD_X[0] and az < ROAD_Z[0]):
+		return false
+	return not ((ax > ROAD_X[1] and ax < ROAD_X[1] + WALK) or (az > ROAD_Z[1] and az < ROAD_Z[1] + WALK))
+
 func _ground() -> void:
+	# the empty blueprint floor the island is built on; the sea covers it (A06)
+	var sh := ShaderMaterial.new()
+	sh.shader = load("res://scripts/ground.gdshader")
+	floor_mi = MeshInstance3D.new()
+	var fm := PlaneMesh.new()
+	fm.size = Vector2(6000, 6000)
+	fm.material = sh
+	floor_mi.mesh = fm
+	floor_mi.position.y = Island.SEABED_Y
+	add_child(floor_mi)
+	# flat land: a box for the town (steady for the physics); the beach around it is in island.gd
 	var ground := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(400, 2, 400)
+	bs.size = Vector3(100, 4, 100)
 	cs.shape = bs
 	ground.add_child(cs)
-	ground.position.y = -1.0
+	ground.position.y = -2.0
 	add_child(ground)
-	var mi := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(400, 400)
-	var sh := ShaderMaterial.new()
-	sh.shader = load("res://scripts/ground.gdshader")
-	pm.material = sh
-	mi.mesh = pm
-	ground.add_child(mi)
-	mi.position.y = 1.0
-	# plot, sidewalks, road markings (visual only, a few cm high)
+	# asphalt slab in the island's outline, with a side wall down to the floor
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# one big square in the middle and a ring around it (a fan of thin triangles is slow to draw)
+	var q := 48.0
+	st.set_normal(Vector3.UP)
+	for v in [Vector3(-q, 0, -q), Vector3(q, 0, -q), Vector3(q, 0, q), Vector3(-q, 0, -q), Vector3(q, 0, q), Vector3(-q, 0, q)]:
+		st.add_vertex(v)
+	var n := 120     # divisible by 8, so the square's corners are ring points
+	for i in n:
+		var a0 := float(i) / n * TAU
+		var a1 := float(i + 1) / n * TAU
+		var p0 := Vector3(cos(a0), 0, sin(a0)) * (Island.coast(a0) - 1.5)
+		var p1 := Vector3(cos(a1), 0, sin(a1)) * (Island.coast(a1) - 1.5)
+		var dn := Vector3(0, Island.SEABED_Y, 0)
+		st.set_normal(Vector3.UP)
+		var s0 := Vector3(cos(a0), 0, sin(a0)) * (q / maxf(absf(cos(a0)), absf(sin(a0))))
+		var s1 := Vector3(cos(a1), 0, sin(a1)) * (q / maxf(absf(cos(a1)), absf(sin(a1))))
+		for v in [s0, p0, p1, s0, p1, s1]:
+			st.add_vertex(v)
+		st.set_normal((p0 + p1).normalized())
+		for v in [p0, p0 + dn, p1, p1, p0 + dn, p1 + dn]:
+			st.add_vertex(v)
+	var slab_mat := ShaderMaterial.new()
+	slab_mat.shader = sh.shader
+	slab_mat.set_shader_parameter("base_col", Color(0.21, 0.24, 0.30))
+	slab_mat.set_shader_parameter("line_amount", 0.25)
+	st.set_material(slab_mat)
+	var slab := MeshInstance3D.new()
+	slab.mesh = st.commit()
+	slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(slab)
+	# plot, pavements, road markings (visual only, a few cm high)
 	var deco := MeshInstance3D.new()
-	deco.mesh = MeshUtil.cached("town_ground", func(st: SurfaceTool):
-		MeshUtil.add_box(st, Vector3(0, 0.03, 0), Vector3(17, 0.06, 14), C_WALK)
-		MeshUtil.add_box(st, Vector3(0, 0.05, 0), Vector3(15, 0.06, 12), C_LAWN)
-		for side in [-1, 1]:
-			MeshUtil.add_box(st, Vector3(side * 13.5, 0.02, 0), Vector3(0.25, 0.04, 120), C_YLINE)
-			MeshUtil.add_box(st, Vector3(0, 0.02, side * 13.0), Vector3(120, 0.04, 0.25), C_YLINE)
-			MeshUtil.add_box(st, Vector3(side * 22, 0.03, 0), Vector3(6, 0.06, 120), C_WALK)
-			MeshUtil.add_box(st, Vector3(0, 0.03, side * 21.5), Vector3(120, 0.06, 6), C_WALK)
-		# zebra crossings
-		for i in 8:
-			MeshUtil.add_box(st, Vector3(-6 + i * 1.6, 0.02, 10.5), Vector3(0.8, 0.04, 3.0), C_LINE)
-			MeshUtil.add_box(st, Vector3(-11.0, 0.02, -5 + i * 1.4), Vector3(3.0, 0.04, 0.7), C_LINE))
+	deco.mesh = MeshUtil.cached("town_ground", func(st2: SurfaceTool):
+		MeshUtil.add_box(st2, Vector3(0, 0.03, 0), Vector3(17, 0.06, 14), C_WALK)
+		MeshUtil.add_box(st2, Vector3(0, 0.05, 0), Vector3(15, 0.06, 12), C_LAWN)
+		var wx: float = ROAD_X[1] + WALK * 0.5
+		var wz: float = ROAD_Z[1] + WALK * 0.5
+		var end := 58.0
+		for sx in [-1, 1]:
+			# pavements stop at the kerb: the streets run through
+			MeshUtil.add_box(st2, Vector3(sx * wx, 0.03, 0), Vector3(WALK, 0.06, ROAD_Z[0] * 2.0), C_WALK)
+			MeshUtil.add_box(st2, Vector3(0, 0.03, sx * wz), Vector3(ROAD_X[0] * 2.0, 0.06, WALK), C_WALK)
+			for sz in [-1, 1]:
+				MeshUtil.add_box(st2, Vector3(sx * wx, 0.03, sz * (ROAD_Z[1] + end) * 0.5), Vector3(WALK, 0.06, end - ROAD_Z[1]), C_WALK)
+				var x0: float = ROAD_X[1] + WALK
+				MeshUtil.add_box(st2, Vector3(sx * (x0 + end) * 0.5, 0.03, sz * wz), Vector3(end - x0, 0.06, WALK), C_WALK)
+				# centre lines, with a gap at every crossing
+				MeshUtil.add_box(st2, Vector3(sx * 13.75, 0.02, sz * (ROAD_Z[1] + end) * 0.5), Vector3(0.25, 0.04, end - ROAD_Z[1]), C_YLINE)
+				MeshUtil.add_box(st2, Vector3(sx * (ROAD_X[1] + end) * 0.5, 0.02, sz * 12.75), Vector3(end - ROAD_X[1], 0.04, 0.25), C_YLINE)
+			MeshUtil.add_box(st2, Vector3(sx * 13.75, 0.02, 0), Vector3(0.25, 0.04, ROAD_Z[0] * 2.0), C_YLINE)
+			MeshUtil.add_box(st2, Vector3(0, 0.02, sx * 12.75), Vector3(ROAD_X[0] * 2.0, 0.04, 0.25), C_YLINE)
+		# zebra crossings, kerb to kerb
+		for i in 7:
+			MeshUtil.add_box(st2, Vector3(-6.4, 0.025, 7.9 + i * 1.62), Vector3(3.0, 0.05, 0.8), C_LINE)
+			MeshUtil.add_box(st2, Vector3(-9.35 - i * 1.48, 0.025, -4.8), Vector3(0.75, 0.05, 3.0), C_LINE))
 	add_child(deco)
 	tag(deco, "A01")
+	island = Island.new()
+	add_child(island)
 
 func _props() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var spots := [Vector3(-6.5, 0, 5.2), Vector3(6.4, 0, 5.4), Vector3(-6.6, 0, -5.3), Vector3(-21, 0, 8),
-		Vector3(-21, 0, -6), Vector3(22, 0, -14), Vector3(-8, 0, 21), Vector3(6, 0, 22), Vector3(-21, 0, 20),
-		Vector3(21, 0, 22), Vector3(-30, 0, -22), Vector3(14, 0, -22)]
+	var spots := [Vector3(-6.5, 0, 5.2), Vector3(6.4, 0, 5.4), Vector3(-6.6, 0, -5.3), Vector3(-21, 0, 5),
+		Vector3(-21, 0, -6), Vector3(22, 0, -4), Vector3(-7, 0, 21), Vector3(6, 0, 22), Vector3(-21, 0, 20),
+		Vector3(21, 0, 22), Vector3(-30, 0, -22), Vector3(24, 0, -22)]
 	for p in spots:
 		_tree(p, rng.randf_range(0.8, 1.25))
 	var cars := [[Vector3(-16.5, 0, 4), 0.0, Color(0.30, 0.70, 0.45)], [Vector3(-9, 0, 16.5), PI * 0.5, Color(0.86, 0.32, 0.3)],
@@ -116,13 +182,16 @@ func _props() -> void:
 	for c in cars:
 		_car(c[0], c[1], c[2])
 	# distant blocks (decor, not destructible)
-	var blocks := [[Vector3(-36, 0, -10), Vector3(9, 9, 10)], [Vector3(-34, 0, 16), Vector3(8, 6, 9)],
-		[Vector3(2, 0, -38), Vector3(12, 12, 8)], [Vector3(-18, 0, -36), Vector3(8, 6, 8)],
+	var blocks := [[Vector3(-36, 0, 0), Vector3(9, 9, 10)], [Vector3(-34, 0, 31), Vector3(8, 6, 9)],
+		[Vector3(2, 0, -38), Vector3(12, 12, 8)], [Vector3(-31, 0, -34), Vector3(8, 6, 8)],
 		[Vector3(36, 0, -34), Vector3(9, 15, 9)], [Vector3(34, 0, 32), Vector3(9, 6, 9)]]
 	for b in blocks:
 		_block(b[0], b[1])
-	for i in 7:
-		_cloud(Vector3(rng.randf_range(-70, 50), rng.randf_range(38, 52), rng.randf_range(-80, -20)), rng)
+	# clouds stand far out over the sea, all the way round
+	for i in 14:
+		var a := (i + rng.randf_range(-0.3, 0.3)) / 14.0 * TAU
+		var r := rng.randf_range(420, 560)
+		_cloud(Vector3(cos(a) * r, rng.randf_range(75, 150), sin(a) * r), rng, rng.randf_range(4.5, 7.5))
 
 func _tree(p: Vector3, s: float) -> void:
 	var mi := MeshInstance3D.new()
@@ -191,12 +260,14 @@ func _block(p: Vector3, size: Vector3) -> void:
 	add_child(body)
 	tag(body, "A05")
 
-func _cloud(p: Vector3, rng: RandomNumberGenerator) -> void:
+func _cloud(p: Vector3, rng: RandomNumberGenerator, size: float) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(1, 1, 1)
 	mat.roughness = 1.0
 	var root := Node3D.new()
 	root.position = p
+	root.scale = Vector3.ONE * size
+	root.rotation.y = -atan2(p.z, p.x) + PI * 0.5
 	for i in 5:
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()

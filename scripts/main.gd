@@ -11,6 +11,7 @@ const CRANE_POS := Vector3(9.0, 0.0, -22.0)   # 1.3 m clear of the parked car in
 const CRANE_REACH := 21.0      # crane centre -> hook, horizontal: the hook hangs abreast of the +x wall (z = -1)
 
 var structures: Array[Structure] = []
+var town: Town
 var crane: Crane
 var fx: Fx
 var cam: Camera3D
@@ -65,13 +66,17 @@ var _build_prev := 0.0
 var _build_town := 0           # every tagged piece in the town (today's included)
 var _build_shown := 0
 var _build_yaw0 := 0.0
+var _build_dist := [50.0, 50.0]   # camera distance at the loop point / with everything built
 var _build_others: Array = []  # [[node, global AABB], ...] town pieces that may block the orbiting camera
 
 func _ready() -> void:
 	Engine.time_scale = 1.0
 	_parse_args()
-	var town := Town.new()
+	town = Town.new()
 	add_child(town)
+	if mode != "build":
+		town.island.merge()
+		town.floor_mi.visible = false   # under the sea
 	fx = Fx.new()
 	add_child(fx)
 	sfx = Sfx.new()
@@ -116,7 +121,8 @@ func _ready() -> void:
 				_rec_nodes.append(c)   # parked cars get knocked around too
 	cam = Camera3D.new()
 	cam.fov = 50.0
-	cam.far = 600.0
+	cam.near = 0.3
+	cam.far = 4000.0     # the sea runs to the horizon
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if vertical:
 		cam.keep_aspect = Camera3D.KEEP_WIDTH
@@ -418,6 +424,7 @@ func _process(dt: float) -> void:
 		else:
 			rt = (Time.get_ticks_usec() - _us0) / 1_000_000.0
 		_build_process()
+	town.island.set_clock(rt if demo_len > 0.0 else t)
 	var off := Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.global_position = target + off
 	cam.look_at(target)
@@ -664,6 +671,8 @@ func _build_setup() -> void:
 	center /= maxf(1.0, nodes.size())
 	# assembly order: bottom to top, then around the centre (each floor grows like a ring)
 	nodes.sort_custom(func(a, b):
+		if a.has_meta("build_order") and b.has_meta("build_order"):
+			return a.get_meta("build_order") < b.get_meta("build_order")
 		var ka: float = snappedf(a.global_position.y, 1.5) * 100.0 + fposmod(atan2(a.global_position.z - center.z, a.global_position.x - center.x), TAU)
 		var kb: float = snappedf(b.global_position.y, 1.5) * 100.0 + fposmod(atan2(b.global_position.z - center.z, b.global_position.x - center.x), TAU)
 		return ka < kb)
@@ -678,7 +687,7 @@ func _build_setup() -> void:
 			n.freeze = true
 		var x := float(i) / maxf(1.0, nodes.size() - 1)
 		var axis := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)).normalized()
-		_build.append([n, n.global_transform, pow(x, 0.92), rng.randf_range(7.0, 12.0), axis])
+		_build.append([n, n.global_transform, pow(x, 0.92), n.get_meta("build_drop", rng.randf_range(7.0, 12.0)), axis, n.get_meta("build_spin", 1.2)])
 		ext = maxf(ext, Vector2(n.global_position.x - center.x, n.global_position.z - center.z).length())
 		top = maxf(top, n.global_position.y)
 	# frame the new part; the camera circles it once
@@ -686,6 +695,13 @@ func _build_setup() -> void:
 	dist = clampf(maxf(ext * 2.4, top * 1.9) + 14.0, 28.0, 70.0)
 	pitch = deg_to_rad(-24.0)
 	_build_yaw0 = deg_to_rad(34.0)
+	_build_dist = [dist, dist]
+	if build_part == "A06":
+		# the whole island has to fit: start over the town, pull back as the sea spreads, come back in
+		target = Vector3(0, 0, 0)
+		pitch = deg_to_rad(-31.0)
+		_build_dist = [95.0, 178.0]
+		town.sun.directional_shadow_max_distance = 330.0
 	for n in get_tree().get_nodes_in_group("build_piece"):
 		if n.get_meta("build_part", "") == build_part or not n is Node3D:
 			continue
@@ -736,7 +752,7 @@ func _build_apply(b: float) -> void:
 		var fin: Transform3D = e[1]
 		var xf := fin
 		xf.origin += Vector3(0, e[3], 0) * (1.0 - k)
-		xf.basis = Basis(e[4], (1.0 - minf(k, 1.0)) * 1.2) * fin.basis
+		xf.basis = Basis(e[4], (1.0 - minf(k, 1.0)) * e[5]) * fin.basis
 		n.global_transform = xf
 	if landed != Vector3.INF:
 		sfx.play("debris_fall", landed, -16.0, 1.25, 0.07, 0.15)
@@ -748,6 +764,7 @@ func _build_apply(b: float) -> void:
 func _build_process() -> void:
 	var r1 := demo_len - 3.0 / 60.0
 	yaw = _build_yaw0 + TAU * clampf(rt / r1, 0.0, 1.0)
+	dist = lerpf(_build_dist[0], _build_dist[1], smoothstep(0.5, demo_len * 0.6, rt) * (1.0 - smoothstep(r1 - 3.2, r1, rt)))
 	# hide town pieces the camera passes through or right next to (they would fill the frame)
 	var eye := target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	for o in _build_others:

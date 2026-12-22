@@ -22,6 +22,9 @@ Rules for the daily build:
   Pipes and cables are made of segments with joints, so Phase B can break them.
 - **Phase B (Wreck)** adds destruction gameplay to areas that are already built. B items add no
   new island pieces, so on those days `build.mp4` replays the newest Phase A item.
+- Ground tiles and other flat pieces can steer the build clip with the metas `build_order`, `build_drop`
+  (negative = rises) and `build_spin` (see `scripts/island.gd`). Use `Town.is_road()` / `Town.is_lawn()` /
+  `Island.on_land()` to keep new things off the streets and out of the sea.
 - Everything is modelled in GDScript (no downloaded models). Sounds or textures from the local AI studio
   go in `assets/REQUESTS.md` / `assets/PROVENANCE.md`.
 - Anything that looks fake on screen (objects passing through each other, motion that ignores physics)
@@ -35,7 +38,7 @@ Rules for the daily build:
 - [x] A03 Crawler crane — a yellow lattice crane on tracks with a wrecking ball on a steel rope (v0.1.0)
 - [x] A04 Street trees and parked cars — 12 low-poly trees and 5 parked cars along the streets (v0.1.0)
 - [x] A05 Background blocks — six plain apartment blocks around the edge (placeholders, replaced in A15) (v0.1.0)
-- [ ] A06 Ocean and coastline — the flat grid becomes an island: a ring of sand around the town and turquoise water with gentle waves out to the horizon
+- [x] A06 Ocean and coastline — the flat grid becomes an island: a ring of sand around the town and turquoise water with gentle waves out to the horizon (v0.3.2)
 - [ ] A07 Palm trees and beach — palms along the beach, sun umbrellas, a lifeguard tower and a wooden boardwalk
 - [ ] A08 Coastal road and street lamps — a road around the island's edge joining the two streets, lamp posts that glow, traffic lights at the crossing
 - [ ] A09 Water mains — X-ray view (X key) shows blue water pipes under every street, joined at valves, fed by a pumping station by the shore

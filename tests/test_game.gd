@@ -81,6 +81,37 @@ func _initialize() -> void:
 		parts[n.get_meta("build_part", "")] = parts.get(n.get_meta("build_part", ""), 0) + 1
 	var unknown: Array = parts.keys().filter(func(k): return not ("] %s " % k) in road)
 	check("town pieces are tagged with ROADMAP items", unknown.is_empty() and parts.get("A02", 0) == 266, "parts=%s unknown=%s" % [parts, unknown])
+	# island (A06): land where the town stands, sea around it, nothing built on a street
+	check("island: ocean and coastline pieces exist", parts.get("A06", 0) >= 400, "A06=%d" % parts.get("A06", 0))
+	var sp: PhysicsDirectSpaceState3D = m2.get_world_3d().direct_space_state
+	var holes := 0
+	var under := 0
+	for i in 72:
+		var a := (i + 0.37) / 72.0 * TAU
+		var dir := Vector3(cos(a), 0, sin(a))
+		for r in [30.0, 45.0, 49.9, 50.3, 58.0, Island.coast(a) - 0.5, Island.coast(a) + 0.5]:
+			var hit := sp.intersect_ray(PhysicsRayQueryParameters3D.create(dir * r + Vector3(0, 60, 0), dir * r + Vector3(0, -20, 0)))
+			if not hit or hit.position.y < -0.05:
+				holes += 1
+		var sea: Vector3 = dir * (Island.coast(a) + 25.0)
+		var h2 := sp.intersect_ray(PhysicsRayQueryParameters3D.create(sea + Vector3(0, 60, 0), sea + Vector3(0, -20, 0)))
+		if h2 and h2.position.y < Island.SEA_Y - 0.5 and Island.beach_y(25.0) < Island.SEA_Y:
+			under += 1
+	check("island: solid ground to the coast, sea floor under water", holes == 0 and under == 72, "holes=%d underwater=%d/72" % [holes, under])
+	var on_street := []
+	for n in m2.get_tree().get_nodes_in_group("crane_obstacle"):
+		if n.has_meta("crane_aabb"):
+			var box: AABB = n.get_meta("crane_aabb")
+			for c in 25:
+				var q := box.position + Vector3(box.size.x * (c % 5) / 4.0, 0, box.size.z * int(c / 5.0) / 4.0)
+				if Town.is_road(q) or not Island.on_land(q):
+					on_street.append(q)
+	for n in m2.town.get_children():
+		if n is MeshInstance3D and n.get_meta("build_part", "") == "A04" and Town.is_road(n.position):
+			on_street.append(n.position)
+	var merged: int = m2.town.island.get_children().filter(func(c): return c is MeshInstance3D and c.visible).size()
+	check("island: drawn as a few merged meshes while playing", merged <= 4, "visible meshes=%d" % merged)
+	check("no building or tree stands on a street or in the sea", on_street.is_empty(), str(on_street.slice(0, 3)))
 	m2.demo_len = 19.5
 	m2.build_part = "A02"
 	m2._build_setup()
