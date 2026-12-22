@@ -10,6 +10,7 @@
 - Crane now works its wrecking ball like a real crawler crane: the fake "pump" force is gone, the ball is a true pendulum, and the operator swings it sideways by slewing in rhythm with it (Shift = auto-swing), with eased, speed-limited slew/luff/hoist.
 - A boom anti-collision limiter keeps the boom and head at least 1.5 m from every building; in the demo the crane swings clear before the blast. The ball is heavier (70 kg) and its rope sags when slack.
 - Fixed: pavements no longer run across the streets, and no building or tree stands on a street any more.
+- Polish made after the v0.3.2 tag (in the recordings): TNT is a rolling fireball that cools from white-hot to soot instead of flat yellow spheres; the collapse demo throws a third heavy ball and gives the tower time to fall all the way down; lawns grow out of the ground instead of dropping through buildings.
 - **Best moment:** the bare town floats on an empty grid, then the beach closes around it and the ocean wells up to the horizon.
 
 ## 0.3.1 — 2026-12-21 — Roadmap & build clips

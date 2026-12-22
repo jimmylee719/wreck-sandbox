@@ -126,7 +126,7 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if vertical:
 		cam.keep_aspect = Camera3D.KEEP_WIDTH
-		dist = 44.0
+		dist = 40.0
 		target = Vector3(3.0, 9.5, 0.0)
 	add_child(cam)
 	_build_hud()
@@ -526,7 +526,7 @@ func _update_hud(_dt: float) -> void:
 # ---------------------------------------------------------------- demo (scripted showcase for recording)
 
 # ---------------------------------------------------------------- loopable release demo
-# Timeline is relative to the end: the climax (blast + topple) fills the last ~3 s, then a
+# Timeline is relative to the end: the climax (blast + topple) fills the last ~4 s, then a
 # 0.6 s rewind (the game's Ctrl+Z, played backwards) returns every block to frame 0.
 
 var _shown_broken := 0
@@ -536,7 +536,7 @@ const REWIND := 0.6
 
 func _loop_events() -> Dictionary:
 	var e := demo_len - REWIND
-	return {"blast": e - 2.7, "tnt": e - 3.9, "throw1": demo_len * 0.42, "throw2": demo_len * 0.55}
+	return {"blast": e - 3.8, "tnt": e - 5.0, "throw1": demo_len * 0.25, "throw2": demo_len * 0.43, "throw3": demo_len * 0.59}
 
 func _loop_demo_physics() -> void:
 	if _rewinding:
@@ -557,6 +557,8 @@ func _loop_demo_physics() -> void:
 		throw_heavy(Vector3(-1, 15, 1), Vector3(-30, 26, 25))
 	if _once("throw2", ev.throw2):
 		throw_heavy(Vector3(-2, 9, -1), Vector3(-28, 20, -22))
+	if _once("throw3", ev.throw3):
+		throw_heavy(Vector3(-1, 12, 3), Vector3(-26, 22, 28))
 	if _once("tnt", ev.tnt):
 		var st := structures[0]
 		for c in st.columns_by_storey[0]:
@@ -652,6 +654,8 @@ func _demo_step() -> void:
 # as the camera makes one full circle. At the end the new part quickly un-builds (a rewind), so
 # the last frame matches frame 1 and the clip loops. Physics is off: nothing moves by itself.
 
+const BUILD_START := 0.35      # the first piece falls right after the loop point
+const BUILD_END := 0.76        # share of the clip when the last piece lands
 const BUILD_DUR := 0.55        # seconds one piece takes to fall into place
 
 func build_pieces(part: String) -> Array:
@@ -680,14 +684,17 @@ func _build_setup() -> void:
 	var top := 0.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
+	var first := 0     # pieces with the same build_order move together
 	for i in nodes.size():
 		var n: Node3D = nodes[i]
+		if i == 0 or not n.has_meta("build_order") or n.get_meta("build_order") != nodes[first].get_meta("build_order", INF):
+			first = i
 		n.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		if n is RigidBody3D:
 			n.freeze = true
-		var x := float(i) / maxf(1.0, nodes.size() - 1)
+		var x := float(first) / maxf(1.0, nodes.size() - 1)
 		var axis := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)).normalized()
-		_build.append([n, n.global_transform, pow(x, 0.92), n.get_meta("build_drop", rng.randf_range(7.0, 12.0)), axis, n.get_meta("build_spin", 1.2)])
+		_build.append([n, n.global_transform, pow(x, 0.92), n.get_meta("build_drop", rng.randf_range(7.0, 12.0)), axis, n.get_meta("build_spin", 1.2), n.get_meta("build_grow", false)])
 		ext = maxf(ext, Vector2(n.global_position.x - center.x, n.global_position.z - center.z).length())
 		top = maxf(top, n.global_position.y)
 	# frame the new part; the camera circles it once
@@ -714,8 +721,8 @@ func _build_setup() -> void:
 
 ## Build clock 0..1 at real time `at`: hold, assemble, hold, quick un-build, hold on frame 1.
 func build_clock(at: float) -> float:
-	var t0 := 2.0
-	var t1 := demo_len * 0.74
+	var t0 := BUILD_START
+	var t1 := demo_len * BUILD_END
 	var r1 := demo_len - 3.0 / 60.0
 	var r0 := r1 - 1.0
 	if at < t0:
@@ -730,7 +737,7 @@ func build_clock(at: float) -> float:
 	return 0.0
 
 func _build_apply(b: float) -> void:
-	var d := BUILD_DUR / maxf(0.1, demo_len * 0.74 - 2.0)   # one piece's share of the clock
+	var d := BUILD_DUR / maxf(0.1, demo_len * BUILD_END - BUILD_START)   # one piece's share of the clock
 	var placed := 0
 	var landed := Vector3.INF
 	for e in _build:
@@ -753,6 +760,8 @@ func _build_apply(b: float) -> void:
 		var xf := fin
 		xf.origin += Vector3(0, e[3], 0) * (1.0 - k)
 		xf.basis = Basis(e[4], (1.0 - minf(k, 1.0)) * e[5]) * fin.basis
+		if e[6]:
+			xf.basis = xf.basis.scaled(Vector3(maxf(k, 0.02), 1.0, maxf(k, 0.02)))
 		n.global_transform = xf
 	if landed != Vector3.INF:
 		sfx.play("debris_fall", landed, -16.0, 1.25, 0.07, 0.15)

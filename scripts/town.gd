@@ -132,7 +132,7 @@ func _ground() -> void:
 	var slab_mat := ShaderMaterial.new()
 	slab_mat.shader = sh.shader
 	slab_mat.set_shader_parameter("base_col", Color(0.21, 0.24, 0.30))
-	slab_mat.set_shader_parameter("line_amount", 0.25)
+	slab_mat.set_shader_parameter("line_amount", 0.08)
 	st.set_material(slab_mat)
 	var slab := MeshInstance3D.new()
 	slab.mesh = st.commit()
@@ -177,7 +177,7 @@ func _props() -> void:
 	for p in spots:
 		_tree(p, rng.randf_range(0.8, 1.25))
 	var cars := [[Vector3(-16.5, 0, 4), 0.0, Color(0.30, 0.70, 0.45)], [Vector3(-9, 0, 16.5), PI * 0.5, Color(0.86, 0.32, 0.3)],
-		[Vector3(9, 0, -16.5), -PI * 0.5, Color(0.25, 0.6, 0.75)], [Vector3(-16.5, 0, -14), PI, Color(0.95, 0.85, 0.85)],
+		[Vector3(5, 0, -15.0), -PI * 0.5, Color(0.25, 0.6, 0.75)], [Vector3(-16.5, 0, -14), PI, Color(0.95, 0.85, 0.85)],
 		[Vector3(16.5, 0, 16), 0.0, Color(0.3, 0.68, 0.5)]]
 	for c in cars:
 		_car(c[0], c[1], c[2])

@@ -89,8 +89,8 @@ rel = {"game": "Wreck Sandbox", "version": ver, "commit": sha,
                      pieces_added=(load("stats_build.json") or {}).get("pieces_added"),
                      town_pieces=(load("stats_build.json") or {}).get("town_pieces")),
        "shots": sorted(f for f in os.listdir(out) if f.startswith("shot_")),
-       "build_timeline": "0-2 s town so far, camera circling -> 2-14.4 s today's part drops in piece by piece, bottom to top -> holds finished -> last 1 s quick un-build back to frame 1 (camera makes exactly one full circle)",
-       "short_timeline": "0 s ball already swinging -> wall hits -> heavy balls ~8 s and ~10.7 s -> TNT 15 s -> blast 16.2 s -> building topples 16.5-18.9 s -> 0.6 s rewind back to frame 0"}
+       "build_timeline": "first frame town so far -> 0.35-14.8 s today's part drops in piece by piece, bottom to top -> holds finished -> last 1 s quick un-build back to frame 1 (camera makes exactly one full circle)",
+       "short_timeline": "0 s ball already swinging -> wall hits -> heavy balls ~5, ~8.5 and ~11.5 s -> TNT 13.9 s -> blast 15.1 s -> building topples 15.4-18.9 s -> 0.6 s rewind back to frame 0"}
 json.dump(rel, open(os.path.join(out, "release.json"), "w"), ensure_ascii=False, indent=2)
 print(json.dumps({k: rel[k] for k in ("version", "tests")}, ensure_ascii=False))
 for k in ("short", "wide", "build"):

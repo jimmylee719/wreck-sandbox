@@ -4,7 +4,6 @@ extends Node3D
 
 const MAX_PUFFS := 40
 var _dust_mat: StandardMaterial3D
-var _fire_mat: StandardMaterial3D
 var _puff_mesh: SphereMesh
 var _chip_mesh: BoxMesh
 var _chip_mat: StandardMaterial3D
@@ -20,12 +19,6 @@ func _ready() -> void:
 	_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_dust_mat.roughness = 1.0
 	_dust_mat.vertex_color_use_as_albedo = true
-	_fire_mat = StandardMaterial3D.new()
-	_fire_mat.albedo_color = Color(1.0, 0.62, 0.2)
-	_fire_mat.emission_enabled = true
-	_fire_mat.emission = Color(1.0, 0.5, 0.1)
-	_fire_mat.emission_energy_multiplier = 4.0
-	_fire_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_chip_mesh = BoxMesh.new()
 	_chip_mesh.size = Vector3(0.18, 0.12, 0.14)
 	_chip_mat = StandardMaterial3D.new()
@@ -202,31 +195,43 @@ func glass(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power
 			p.queue_free())
 
 func explosion(pos: Vector3, radius: float) -> void:
-	var ball := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 1.0
-	sm.height = 2.0
-	sm.material = _fire_mat
-	ball.mesh = sm
-	ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ball)
-	ball.global_position = pos
-	ball.scale = Vector3.ONE * 0.3
+	# a cluster of rolling lobes, each cooling from white-hot to soot
+	var tw := create_tween().set_parallel()
+	for i in 6:
+		var lobe := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		sm.radial_segments = 28
+		sm.rings = 16
+		var fire := ShaderMaterial.new()
+		fire.shader = load("res://scripts/fireball.gdshader")
+		fire.set_shader_parameter("seed", i * 2.37)
+		sm.material = fire
+		lobe.mesh = sm
+		lobe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(lobe)
+		lobe.set_meta("blast", tw.get_instance_id())
+		lobe.global_position = pos
+		lobe.scale = Vector3.ONE * 0.3
+		var a := i / 6.0 * TAU + randf_range(-0.3, 0.3)
+		var out := Vector3(cos(a) * 0.65, randf_range(0.2, 0.9), sin(a) * 0.65) * radius
+		var life := randf_range(0.5, 0.75)
+		tw.tween_property(lobe, "global_position", pos + out, life).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		tw.tween_property(lobe, "scale", Vector3.ONE * radius * randf_range(0.42, 0.62), life).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+		tw.tween_method(func(v: float): fire.set_shader_parameter("age", v), 0.0, 1.15, life)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.6, 0.25)
 	light.light_energy = 12.0
 	light.omni_range = radius * 4.0
 	add_child(light)
+	light.set_meta("blast", tw.get_instance_id())
 	light.global_position = pos + Vector3.UP
-	var tw := create_tween().set_parallel()
-	tw.tween_property(ball, "scale", Vector3.ONE * radius * 0.9, 0.18).set_ease(Tween.EASE_OUT)
 	tw.tween_property(light, "light_energy", 0.0, 0.45)
-	tw.chain().tween_property(ball, "scale", Vector3.ONE * 0.01, 0.15)
 	tw.chain().tween_callback(func():
-		if is_instance_valid(ball):
-			ball.queue_free()
-		if is_instance_valid(light):
-			light.queue_free())
+		for c in get_children():
+			if is_instance_valid(c) and c.has_meta("blast") and c.get_meta("blast") == tw.get_instance_id():
+				c.queue_free())
 	puff(pos, radius * 0.7, 14, true)
 
 func clear() -> void:

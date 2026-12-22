@@ -118,8 +118,8 @@ func _sea() -> void:
 		for k in SECTORS:
 			var s := _sector(k, d0, d1, 8 if d1 < 300.0 else 5, 6, flat, white)
 			s[0].set_material(water_mat)
-			# water wells up from the empty floor, ring after ring
-			_piece(s[0].commit(), s[1], 5.0 + r + float(k) / SECTORS, SEABED_Y - SEA_Y - 0.6, 0.0)
+			# water wells up from the empty floor, ring after ring (the wide outer rings in one go)
+			_piece(s[0].commit(), s[1], 5.0 + r + (float(k) / SECTORS if r < 3 else 0.0), SEABED_Y - SEA_Y - 0.6, 0.0)
 
 ## Lawn tiles on every town block that isn't street, pavement or the plot. The shader trims the coast.
 func _grass() -> void:
@@ -147,7 +147,9 @@ func _grass() -> void:
 			pm.size = Vector2(xs[i + 1] - xs[i], zs[j + 1] - zs[j])
 			var far := c + Vector3(signf(c.x) * pm.size.x, 0, signf(c.z) * pm.size.y) * 0.5
 			pm.material = inland if far.length() + 3.0 < coast(atan2(far.z, far.x)) else grass_mat
-			_piece(pm, c, 3.0 + fposmod(atan2(c.z, c.x), TAU) / TAU, 9.0, 0.7)
+			_piece(pm, c, 3.0 + fposmod(atan2(c.z, c.x), TAU) / TAU, 0.0, 0.0)
+			# grows out of the ground: a tile falling from above would cut through the buildings
+			get_child(-1).set_meta("build_grow", true)
 
 ## Tileable value noise, 64 cells across (looked up by the shaders instead of computed per pixel).
 static var _noise_tex: ImageTexture
