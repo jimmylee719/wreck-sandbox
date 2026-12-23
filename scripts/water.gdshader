@@ -1,4 +1,5 @@
 shader_type spatial;
+render_mode specular_disabled;   // the sun's highlight blew out to white blobs on the shallows; the sky still reflects
 // Lagoon to deep ocean. UV.x = metres outside the coast (see island.gd). Every wave makes a whole
 // number of cycles in one loop, so phase 1.0 looks exactly like phase 0.0.
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;

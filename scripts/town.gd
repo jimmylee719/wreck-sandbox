@@ -67,7 +67,6 @@ func _sky_and_sun() -> void:
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -38, 0)
 	sun.light_energy = 1.35
-	sun.light_specular = 0.3   # no blown-out glare on the shallow water
 	sun.light_color = Color(1.0, 0.97, 0.92)
 	sun.shadow_enabled = true
 	sun.light_angular_distance = 1.2   # soft penumbra
