@@ -81,6 +81,46 @@ func _initialize() -> void:
 		parts[n.get_meta("build_part", "")] = parts.get(n.get_meta("build_part", ""), 0) + 1
 	var unknown: Array = parts.keys().filter(func(k): return not ("] %s " % k) in road)
 	check("town pieces are tagged with ROADMAP items", unknown.is_empty() and parts.get("A02", 0) == 266, "parts=%s unknown=%s" % [parts, unknown])
+	# light: every face of a box-built mesh is wound clockwise seen from outside, so its normal isn't turned around
+	var turned := 0
+	for mesh in [MeshUtil.box_mesh(Vector3(1, 2, 3), Color.WHITE), Beach._canopy(0, Color.RED)] + Beach.palm_parts(0).map(func(q): return q[0]):
+		var arr: Array = mesh.surface_get_arrays(0)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		for k in range(0, vs.size(), 3):
+			if (vs[k + 1] - vs[k]).cross(vs[k + 2] - vs[k]).dot(ns[k]) > 1e-6:
+				turned += 1
+	check("light: no face of a box, palm or umbrella is lit from behind", turned == 0, "turned faces=%d" % turned)
+	# beach (A07)
+	var beach: Beach = m2.town.beach
+	check("beach: palms, boardwalk, umbrellas and tower exist", parts.get("A07", 0) >= 800 and beach.palms.size() >= 40, "A07=%d palms=%d" % [parts.get("A07", 0), beach.palms.size()])
+	var bad := []
+	for p in beach.palms:
+		var q: Vector3 = p.pos
+		if Town.is_road(q) or q.y < Island.SEA_Y + 0.3:
+			bad.append(q)
+		for bl in Town.BLOCKS:
+			if absf(q.x - bl[0].x) < bl[1].x * 0.5 + 1.0 and absf(q.z - bl[0].z) < bl[1].z * 0.5 + 1.0:
+				bad.append(q)
+	check("beach: no palm on a street, in the sea or in a building", bad.is_empty(), str(bad.slice(0, 3)))
+	var loose := beach.get_children().filter(func(c): return c is RigidBody3D)
+	var fell := loose.filter(func(c): return c.global_basis.y.y < 0.95 or c.global_position.y < Island.SEA_Y)
+	check("beach: umbrellas and loungers stand on the sand", loose.size() >= 20 and fell.is_empty(), "loose=%d fallen=%d" % [loose.size(), fell.size()])
+	beach.blast(Vector3.ZERO, 2600.0)
+	var peak := 0.0
+	var away := true
+	for i in 90:
+		await process_frame
+		await physics_frame
+		for p in beach.palms:
+			if p.bend.length() > peak:
+				peak = p.bend.length()
+				away = p.bend.dot(p.pos) > 0.0
+	check("beach: a blast bends the palms away from it", peak > 0.25 and peak <= Beach.SWAY_MAX and away, "peak=%.2f m" % peak)
+	for i in 300:
+		await physics_frame
+	var swing: float = beach.palms.map(func(p): return p.bend.length()).max()
+	check("beach: palms come back upright", swing < 0.1, "left=%.3f m" % swing)
 	# island (A06): land where the town stands, sea around it, nothing built on a street
 	check("island: ocean and coastline pieces exist", parts.get("A06", 0) >= 400, "A06=%d" % parts.get("A06", 0))
 	var sp: PhysicsDirectSpaceState3D = m2.get_world_3d().direct_space_state

@@ -4,6 +4,14 @@
 發佈流程（README「每次更新的發佈流程」）：寫這一段 → 改 `project.godot` 的 `config/version` → commit → `git tag v<版本>` → `zsh tools/record_release.sh <版本>`。
 `record_release.sh` 會把這一段放進 `media/releases/<版本>/release.json`，shorts-pilot 拿來寫開發日誌。
 
+## 0.3.3 — 2026-12-23 — Beach & sunlight
+- 1205 new pieces: 57 palm trees around the coast and along the streets, a wooden boardwalk with a rope rail, sun umbrellas with loungers, surfboards and a yellow lifeguard tower on the main beach.
+- Palms sway in the wind, and a TNT blast bends them: the shock wave reaches the near ones first, then the beach.
+- Umbrellas and loungers are loose, so anything heavy knocks them over.
+- Fixed: half of the faces of every box were lit from the wrong side, so roofs, pavements and sunny walls looked grey. The sun now lights them properly; the Short opens in the old light and sweeps to the new one.
+- The demo charges now sit on the front and middle columns, so the tower comes down towards the camera.
+- **Best moment:** the fixed sunlight sweeps across the grey town and everything turns bright.
+
 ## 0.3.2 — 2026-12-22 — Island
 - The flat grid is gone: the town now stands on an island. 480 new pieces: a ring of sand that slopes into the water, lawns on every block, and turquoise sea with gentle waves, breakers and a foam line, out to the horizon.
 - The build recording pulls back to show the whole island while the sand drops in and the water rises ring by ring.

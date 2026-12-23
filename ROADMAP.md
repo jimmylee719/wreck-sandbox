@@ -39,7 +39,7 @@ Rules for the daily build:
 - [x] A04 Street trees and parked cars — 12 low-poly trees and 5 parked cars along the streets (v0.1.0)
 - [x] A05 Background blocks — six plain apartment blocks around the edge (placeholders, replaced in A15) (v0.1.0)
 - [x] A06 Ocean and coastline — the flat grid becomes an island: a ring of sand around the town and turquoise water with gentle waves out to the horizon (v0.3.2)
-- [ ] A07 Palm trees and beach — palms along the beach, sun umbrellas, a lifeguard tower and a wooden boardwalk
+- [x] A07 Palm trees and beach — palms along the beach, sun umbrellas, a lifeguard tower and a wooden boardwalk (v0.3.3)
 - [ ] A08 Coastal road and street lamps — a road around the island's edge joining the two streets, lamp posts that glow, traffic lights at the crossing
 - [ ] A09 Water mains — X-ray view (X key) shows blue water pipes under every street, joined at valves, fed by a pumping station by the shore
 - [ ] A10 Water tower — four steel legs with cross braces and a round tank, piped into the water mains

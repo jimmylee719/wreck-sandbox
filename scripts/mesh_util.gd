@@ -1,17 +1,13 @@
 class_name MeshUtil
 ## Builds low-poly meshes from coloured boxes merged into one surface (one draw call each).
 
-static var _mat: StandardMaterial3D
+static var _mat: ShaderMaterial
 static var _cache := {}
 
-static func material() -> StandardMaterial3D:
+static func material() -> ShaderMaterial:
 	if _mat == null:
-		_mat = StandardMaterial3D.new()
-		_mat.vertex_color_use_as_albedo = true
-		_mat.vertex_color_is_srgb = true
-		_mat.roughness = 0.85
-		_mat.metallic_specular = 0.2
-		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mat = ShaderMaterial.new()
+		_mat.shader = load("res://scripts/lowpoly.gdshader")
 	return _mat
 
 ## Adds an axis-aligned box (optionally rotated by `b`) centred at `c`.
@@ -29,7 +25,8 @@ static func add_box(st: SurfaceTool, c: Vector3, s: Vector3, col: Color, b := Ba
 			var q := [n * hn - u * hu - v * hv, n * hn + u * hu - v * hv,
 				n * hn + u * hu + v * hv, n * hn - u * hu + v * hv]
 			var nn := (b * n).normalized()
-			for idx in [0, 1, 2, 0, 2, 3]:
+			# clockwise seen from outside: Godot turns the normal of a back face around
+			for idx in ([0, 2, 1, 0, 3, 2] if sgn > 0.0 else [0, 1, 2, 0, 2, 3]):
 				st.set_color(col)
 				st.set_normal(nn)
 				st.add_vertex(c + b * (q[idx] as Vector3))

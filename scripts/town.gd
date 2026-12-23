@@ -3,8 +3,8 @@ extends Node3D
 ## Bright low-poly town around the demolition plot: sky, sun, ground, roads, lawn, trees, cars.
 
 const C_ROAD := Color(0.27, 0.32, 0.42)
-const C_WALK := Color(0.80, 0.83, 0.87)
-const C_LAWN := Color(0.40, 0.74, 0.36)
+const C_WALK := Color(0.58, 0.59, 0.60)
+const C_LAWN := Color(0.36, 0.64, 0.32)
 const C_LINE := Color(0.95, 0.95, 0.93)
 const C_YLINE := Color(0.95, 0.78, 0.2)
 const C_TRUNK := Color(0.45, 0.32, 0.22)
@@ -19,6 +19,7 @@ static func tag(n: Node, part: String) -> void:
 	n.add_to_group("build_piece")
 
 var island: Island
+var beach: Beach
 var floor_mi: MeshInstance3D
 var sun: DirectionalLight3D
 
@@ -26,6 +27,8 @@ func _ready() -> void:
 	_sky_and_sun()
 	_ground()
 	_props()
+	beach = Beach.new()
+	add_child(beach)
 
 func _sky_and_sun() -> void:
 	var env := Environment.new()
@@ -63,7 +66,7 @@ func _sky_and_sun() -> void:
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -38, 0)
-	sun.light_energy = 1.7
+	sun.light_energy = 1.35
 	sun.light_color = Color(1.0, 0.97, 0.92)
 	sun.shadow_enabled = true
 	sun.light_angular_distance = 1.2   # soft penumbra
@@ -168,13 +171,17 @@ func _ground() -> void:
 	island = Island.new()
 	add_child(island)
 
+const TREES := [Vector3(-6.5, 0, 5.2), Vector3(6.4, 0, 5.4), Vector3(-6.6, 0, -5.3), Vector3(-21, 0, 5),
+		Vector3(-21, 0, -6), Vector3(22, 0, -4), Vector3(-7, 0, 21), Vector3(6, 0, 22), Vector3(-21, 0, 20),
+		Vector3(21, 0, 22), Vector3(-30, 0, -22), Vector3(24, 0, -22)]
+const BLOCKS := [[Vector3(-36, 0, 0), Vector3(9, 9, 10)], [Vector3(-34, 0, 31), Vector3(8, 6, 9)],
+		[Vector3(2, 0, -38), Vector3(12, 12, 8)], [Vector3(-31, 0, -34), Vector3(8, 6, 8)],
+		[Vector3(36, 0, -34), Vector3(9, 15, 9)], [Vector3(34, 0, 32), Vector3(9, 6, 9)]]
+
 func _props() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var spots := [Vector3(-6.5, 0, 5.2), Vector3(6.4, 0, 5.4), Vector3(-6.6, 0, -5.3), Vector3(-21, 0, 5),
-		Vector3(-21, 0, -6), Vector3(22, 0, -4), Vector3(-7, 0, 21), Vector3(6, 0, 22), Vector3(-21, 0, 20),
-		Vector3(21, 0, 22), Vector3(-30, 0, -22), Vector3(24, 0, -22)]
-	for p in spots:
+	for p in TREES:
 		_tree(p, rng.randf_range(0.8, 1.25))
 	var cars := [[Vector3(-16.5, 0, 4), 0.0, Color(0.30, 0.70, 0.45)], [Vector3(-9, 0, 16.5), PI * 0.5, Color(0.86, 0.32, 0.3)],
 		[Vector3(5, 0, -15.0), -PI * 0.5, Color(0.25, 0.6, 0.75)], [Vector3(-16.5, 0, -14), PI, Color(0.95, 0.85, 0.85)],
@@ -182,10 +189,7 @@ func _props() -> void:
 	for c in cars:
 		_car(c[0], c[1], c[2])
 	# distant blocks (decor, not destructible)
-	var blocks := [[Vector3(-36, 0, 0), Vector3(9, 9, 10)], [Vector3(-34, 0, 31), Vector3(8, 6, 9)],
-		[Vector3(2, 0, -38), Vector3(12, 12, 8)], [Vector3(-31, 0, -34), Vector3(8, 6, 8)],
-		[Vector3(36, 0, -34), Vector3(9, 15, 9)], [Vector3(34, 0, 32), Vector3(9, 6, 9)]]
-	for b in blocks:
+	for b in BLOCKS:
 		_block(b[0], b[1])
 	# clouds stand far out over the sea, all the way round
 	for i in 14:

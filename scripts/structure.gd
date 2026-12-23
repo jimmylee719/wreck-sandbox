@@ -30,7 +30,7 @@ const DV_MIN := 2.5                       # m/s velocity jump per tick that coun
 const DYN_K := 2.2                        # impact -> damage scale for moving pieces
 const CRUSH_K := 1.2                      # damage a moving piece deals to frozen pieces it hits
 
-const C_WHITE := Color(0.93, 0.94, 0.95)
+const C_WHITE := Color(0.84, 0.83, 0.81)
 const C_STRIPE := Color(0.86, 0.38, 0.22)
 const C_WINDOW := Color(0.36, 0.62, 0.88)
 const C_SILL := Color(0.80, 0.84, 0.88)
@@ -258,7 +258,8 @@ static func _add_jagged(st: SurfaceTool, w: float, h: float, along_x: bool) -> v
 				x += tw + rng.randf_range(0.1, 0.3) * w
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
-	for v in [a, b, c]:
+	var cw := (b - a).cross(c - a).dot(normal) < 0.0     # clockwise from outside, see MeshUtil.add_box
+	for v in ([a, b, c] if cw else [a, c, b]):
 		st.set_color(C_SHARD)
 		st.set_normal(normal)
 		st.add_vertex(v)

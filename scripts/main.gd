@@ -76,6 +76,7 @@ func _ready() -> void:
 	add_child(town)
 	if mode != "build":
 		town.island.merge()
+		town.beach.merge()
 		town.floor_mi.visible = false   # under the sea
 	fx = Fx.new()
 	add_child(fx)
@@ -321,6 +322,7 @@ func detonate(p: Vector3, power: float, radius: float) -> void:
 			var off: Vector3 = b.global_position - p
 			if off.length() < radius * 2.0:
 				b.apply_central_impulse(off.normalized() * power * 0.02)
+	town.beach.blast(p, power)
 	fx.explosion(p, radius)
 	fx.chips(p, Vector3.UP, 24, 11.0)
 	sfx.play("explosion", p, 4.0, 1.0, 0.12)
@@ -412,7 +414,9 @@ func _process(dt: float) -> void:
 		else:
 			rt = (Time.get_ticks_usec() - _us0) / 1_000_000.0
 		yaw = deg_to_rad(34.0 + 10.0 * sin(TAU * rt / demo_len))   # periodic: last frame == first frame
+		dist = 40.0 + 7.0 * smoothstep(3.0, 8.0, rt) * (1.0 - smoothstep(demo_len - 2.2, demo_len - 0.1, rt))
 		_loop_demo_process()
+		_light_sweep()
 	elif mode == "demo":
 		yaw = deg_to_rad(26.0 + t * 1.6)
 	elif mode == "build":
@@ -425,6 +429,7 @@ func _process(dt: float) -> void:
 			rt = (Time.get_ticks_usec() - _us0) / 1_000_000.0
 		_build_process()
 	town.island.set_clock(rt if demo_len > 0.0 else t)
+	town.beach.set_clock(rt if demo_len > 0.0 else t)
 	var off := Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.global_position = target + off
 	cam.look_at(target)
@@ -562,8 +567,8 @@ func _loop_demo_physics() -> void:
 	if _once("tnt", ev.tnt):
 		var st := structures[0]
 		for c in st.columns_by_storey[0]:
-			if c.position.x > 1.0:
-				place_tnt(st.to_global(c.position) + Vector3(0.7, -1.2, 0))
+			if c.position.z > -1.0:     # front and middle columns: the tower comes down towards the camera
+				place_tnt(st.to_global(c.position) + Vector3(0, -1.2, 0.7))
 	# record this tick (state before the step); new balls join the list
 	for b in _free_balls:
 		if is_instance_valid(b) and not _rec_nodes.has(b):
@@ -580,6 +585,7 @@ func _loop_demo_process() -> void:
 	if _rewinding:
 		var u := clampf((rt - e) / (REWIND - 1.0 / 60.0), 0.0, 1.0)
 		u = u * u * (3.0 - 2.0 * u)
+		town.beach.relax(1.0 - u)
 		var idx := int(round((1.0 - u) * (_rec.size() - 1)))
 		var fr: Array = _rec[idx]
 		var tr: Array = fr[0]
@@ -603,6 +609,13 @@ func _loop_demo_process() -> void:
 		trauma = 0.0
 		if rt >= demo_len - 0.5 / 60.0:
 			get_tree().quit()
+
+## The clip opens in the wrong light of 0.3.2; at SWEEP_AT the fixed light sweeps across the town.
+## The rewind runs it back, so the loop stays seamless.
+const SWEEP_AT := 1.9
+func _light_sweep() -> void:
+	var on := smoothstep(SWEEP_AT, SWEEP_AT + 0.9, rt) * (1.0 - smoothstep(demo_len - REWIND, demo_len - 2.0 / 60.0, rt))
+	RenderingServer.global_shader_parameter_set("old_light_edge", lerpf(-90.0, 90.0, on) if on < 1.0 else 1e5)
 
 func _start_rewind() -> void:
 	_rewinding = true
@@ -709,12 +722,19 @@ func _build_setup() -> void:
 		pitch = deg_to_rad(-31.0)
 		_build_dist = [95.0, 178.0]
 		town.sun.directional_shadow_max_distance = 330.0
+	if build_part == "A07":
+		# circle the main beach; the finished beach is shown from the sea, with the town behind it
+		target = Beach.at(deg_to_rad(Beach.BEACH_A), 1.0) + Vector3(0, 2.5, 0)
+		pitch = deg_to_rad(-21.0)
+		_build_dist = [44.0, 58.0]
+		_build_yaw0 = deg_to_rad(279.0)
+		town.sun.directional_shadow_max_distance = 220.0
 	for n in get_tree().get_nodes_in_group("build_piece"):
-		if n.get_meta("build_part", "") == build_part or not n is Node3D:
+		if n.get_meta("build_part", "") in [build_part, "A06"] or not n is Node3D:   # never holes in the island
 			continue
 		var mis: Array = ([n] if n is MeshInstance3D else []) + n.get_children().filter(func(c): return c is MeshInstance3D)
 		if not mis.is_empty():
-			var bb: AABB = mis[0].global_transform * mis[0].get_aabb()
+			var bb: AABB = n.get_meta("hide_box", mis[0].global_transform * mis[0].get_aabb())
 			if maxf(bb.size.x, bb.size.z) < 30.0:   # never hide ground-sized pieces (roads, lawn)
 				_build_others.append([n, bb])
 	_build_apply(0.0)
