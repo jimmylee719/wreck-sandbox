@@ -6,8 +6,8 @@ PASS  ball hit: building still standing  h=20.99
 PASS  ball hit: windows near the hit shatter outward  broken=10 signals=10 outward=true
 PASS  ball hit: broken windows show an empty frame  holes=10
 PASS  rewind: broken windows can be put back  windows_broken=0
-PASS  ground floor gone: top slab fell  top slab y=1.81 (was 20.99) broken=843
-PASS  side blast: building toppled  top slab y=5.57 broken=769 moving=196
+PASS  ground floor gone: top slab fell  top slab y=1.72 (was 20.99) broken=846
+PASS  side blast: building toppled  top slab y=5.51 broken=789 moving=209
 PASS  crane holds a ball  
 PASS  ball hangs at rope length  d=9.50 rope=9.50
 PASS  space lets go  
@@ -35,5 +35,5 @@ PASS  no building or tree stands on a street or in the sea  []
 PASS  build: tower pieces drop in and land in place  pieces=266 shown=1977/1977
 PASS  build: camera never hides the roads  hideable=1230
 PASS  build: clock loops (nothing built on the first and last frame)  end=0.000
-PASS  demo: swinging ball breaks the wall within 2.5 s  first break at 1.53 s
+PASS  demo: swinging ball breaks the wall within 2.5 s  first break at 1.55 s
 PASS  demo: boom never comes near the tower  min gap 1.57 m

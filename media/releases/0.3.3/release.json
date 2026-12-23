@@ -1,7 +1,7 @@
 {
   "game": "Wreck Sandbox",
   "version": "0.3.3",
-  "commit": "85401da",
+  "commit": "085950a",
   "changelog": "## 0.3.3 — 2026-12-23 — Beach & sunlight\n- 1205 new pieces: 57 palm trees around the coast and along the streets, a wooden boardwalk with a rope rail, sun umbrellas with loungers, surfboards and a yellow lifeguard tower on the main beach.\n- Palms sway in the wind, and a TNT blast bends them: the shock wave reaches the near ones first, then the beach.\n- Umbrellas and loungers are loose, so anything heavy knocks them over.\n- Fixed: half of the faces of every box were lit from the wrong side, so roofs, pavements and sunny walls looked grey. The sun now lights them properly; the Short opens in the old light and sweeps to the new one.\n- The demo sets nine charges instead of six and fires them earlier, so the tower comes down floor by floor before the rewind.\n- **Best moment:** the fixed sunlight sweeps across the grey town and everything turns bright.",
   "tests": {
     "passed": 39,
@@ -15,18 +15,18 @@
     "video_seconds": 19.52,
     "audio": true,
     "file": "short.mp4",
-    "loop_psnr_db": "50.624464",
+    "loop_psnr_db": "50.598282",
     "stats": {
       "blocks": 266,
       "broken_by_kind": {
         "column": 84,
-        "slab": 276,
-        "wall": 490
+        "slab": 248,
+        "wall": 447
       },
-      "links_broken": 850,
+      "links_broken": 779,
       "links_total": 863,
       "max_moving_bodies": 266,
-      "seconds": 18.43
+      "seconds": 18.47
     }
   },
   "wide": {
@@ -41,10 +41,10 @@
       "blocks": 266,
       "broken_by_kind": {
         "column": 84,
-        "slab": 264,
-        "wall": 455
+        "slab": 258,
+        "wall": 447
       },
-      "links_broken": 803,
+      "links_broken": 789,
       "links_total": 863,
       "max_moving_bodies": 263,
       "seconds": 28.97
@@ -58,7 +58,7 @@
     "video_seconds": 19.52,
     "audio": true,
     "file": "build.mp4",
-    "loop_psnr_db": "79.814084",
+    "loop_psnr_db": "77.248577",
     "title": "Palm trees and beach",
     "part": "A07",
     "pieces_added": 1205,

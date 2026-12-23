@@ -31,6 +31,11 @@ Rules for the daily build:
   is a bug and gets fixed before new content.
 - One item = one day. If an item turns out bigger, split it into two lines before starting.
 
+## Fix first (looks fake on screen)
+
+- [ ] Rewind: for about 0.25 s the crane rope floats free of the boom and the ball; redraw it from both ends every frame
+- [ ] A palm next to the lifeguard tower touches its roof; move it about a metre
+
 ## Phase A: Build the island
 
 - [x] A01 Ground and roads — the grid floor, two crossing streets with yellow lines, sidewalks, zebra crossings and the lawn plot (v0.1.0)

@@ -2,10 +2,10 @@
   "blocks": 266,
   "broken_by_kind": {
     "column": 84,
-    "slab": 264,
-    "wall": 455
+    "slab": 258,
+    "wall": 447
   },
-  "links_broken": 803,
+  "links_broken": 789,
   "links_total": 863,
   "max_moving_bodies": 263,
   "seconds": 28.97
