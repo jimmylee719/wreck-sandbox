@@ -531,7 +531,7 @@ func _update_hud(_dt: float) -> void:
 # ---------------------------------------------------------------- demo (scripted showcase for recording)
 
 # ---------------------------------------------------------------- loopable release demo
-# Timeline is relative to the end: the climax (blast + topple) fills the last ~4 s, then a
+# Timeline is relative to the end: the climax (blast + collapse) fills the last ~5 s, then a
 # 0.6 s rewind (the game's Ctrl+Z, played backwards) returns every block to frame 0.
 
 var _shown_broken := 0
@@ -541,7 +541,7 @@ const REWIND := 0.6
 
 func _loop_events() -> Dictionary:
 	var e := demo_len - REWIND
-	return {"blast": e - 3.8, "tnt": e - 5.0, "throw1": demo_len * 0.25, "throw2": demo_len * 0.43, "throw3": demo_len * 0.59}
+	return {"blast": e - 4.3, "tnt": e - 5.5, "throw1": demo_len * 0.25, "throw2": demo_len * 0.43, "throw3": demo_len * 0.59}
 
 func _loop_demo_physics() -> void:
 	if _rewinding:
@@ -567,7 +567,7 @@ func _loop_demo_physics() -> void:
 	if _once("tnt", ev.tnt):
 		var st := structures[0]
 		for c in st.columns_by_storey[0]:
-			if c.position.z > -1.0:     # front and middle columns: the tower comes down towards the camera
+			if c.position.x > -2.0:     # 9 of the 12 columns: the tower comes down floor by floor
 				place_tnt(st.to_global(c.position) + Vector3(0, -1.2, 0.7))
 	# record this tick (state before the step); new balls join the list
 	for b in _free_balls:

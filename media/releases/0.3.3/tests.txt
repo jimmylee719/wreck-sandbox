@@ -1,0 +1,39 @@
+PASS  idle: nothing breaks  pieces=266 links=863
+PASS  idle: every window whole  windows=140 broken=0
+PASS  ball hit: walls broke  broken=[2, 12, 39]
+PASS  ball hit: columns mostly hold  col broken=2
+PASS  ball hit: building still standing  h=20.99
+PASS  ball hit: windows near the hit shatter outward  broken=11 signals=11 outward=true
+PASS  ball hit: broken windows show an empty frame  holes=11
+PASS  rewind: broken windows can be put back  windows_broken=0
+PASS  ground floor gone: top slab fell  top slab y=1.07 (was 20.99) broken=857
+PASS  side blast: building toppled  top slab y=6.38 broken=788 moving=189
+PASS  crane holds a ball  
+PASS  ball hangs at rope length  d=9.50 rope=9.50
+PASS  space lets go  
+PASS  space again gives a new ball  
+PASS  TNT breaks links  broken=42
+PASS  TNT blows out windows with flying glass  windows=10 glass_fx=10
+PASS  reset rebuilds the building  
+PASS  all sound banks load  missing=[]
+PASS  overlapping hit-stops restore time  time_scale=1.00
+PASS  camera shake settles  trauma=0.00
+PASS  crane: ball swings as a pendulum, gains no energy by itself  E0=4.2 max=4.2 v_max=2.6
+PASS  crane: boom stops short of the tower (slew in + boom down)  gap 3.26 -> min 1.50 (limit 1.5) luff=36.9 deg
+PASS  crane: motions ramp, top slew speed is crawler-crane slow  
+PASS  town pieces are tagged with ROADMAP items  parts={ "A01": 1, "A06": 480, "A04": 17, "A05": 6, "A07": 1205, "A02": 266, "A03": 2 } unknown=[]
+PASS  light: no face of a box, palm or umbrella is lit from behind  turned faces=0
+PASS  beach: palms, boardwalk, umbrellas and tower exist  A07=1205 palms=57
+PASS  beach: no palm on a street, in the sea or in a building  []
+PASS  beach: umbrellas and loungers stand on the sand  loose=33 fallen=0
+PASS  beach: a blast bends the palms away from it  peak=0.37 m
+PASS  beach: palms come back upright  left=0.000 m
+PASS  island: ocean and coastline pieces exist  A06=480
+PASS  island: solid ground to the coast, sea floor under water  holes=0 underwater=72/72
+PASS  island: drawn as a few merged meshes while playing  visible meshes=4
+PASS  no building or tree stands on a street or in the sea  []
+PASS  build: tower pieces drop in and land in place  pieces=266 shown=1977/1977
+PASS  build: camera never hides the roads  hideable=1230
+PASS  build: clock loops (nothing built on the first and last frame)  end=0.000
+PASS  demo: swinging ball breaks the wall within 2.5 s  first break at 1.54 s
+PASS  demo: boom never comes near the tower  min gap 1.57 m

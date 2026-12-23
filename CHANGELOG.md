@@ -9,7 +9,7 @@
 - Palms sway in the wind, and a TNT blast bends them: the shock wave reaches the near ones first, then the beach.
 - Umbrellas and loungers are loose, so anything heavy knocks them over.
 - Fixed: half of the faces of every box were lit from the wrong side, so roofs, pavements and sunny walls looked grey. The sun now lights them properly; the Short opens in the old light and sweeps to the new one.
-- The demo charges now sit on the front and middle columns, so the tower comes down towards the camera.
+- The demo sets nine charges instead of six and fires them earlier, so the tower comes down floor by floor before the rewind.
 - **Best moment:** the fixed sunlight sweeps across the grey town and everything turns bright.
 
 ## 0.3.2 — 2026-12-22 — Island
