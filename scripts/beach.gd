@@ -167,7 +167,8 @@ func _palm(p: Vector3, rng: RandomNumberGenerator) -> void:
 	var palm := {"pos": p, "xf": root, "variant": v, "seed": rng.randf(), "parts": [], "bend": Vector3.ZERO, "vel": Vector3.ZERO, "kicks": [], "drawn": []}
 	# the main beach's 14 palms are spread over the clip, the others go up behind them meanwhile
 	var n := palms.size()
-	var tree := 2.0 + n * 0.45 if n < 14 else 3.0 + (n - 14) * 0.15
+	# (the middle one goes first, next to the first planks)
+	var tree := 0.05 if n == 4 else (1.6 + n * 0.5 if n < 14 else 3.0 + (n - 14) * 0.15)
 	var box := AABB(p - Vector3(3.5, 0, 3.5), Vector3(7, 11, 7))
 	var parts := palm_parts(v)
 	for i in parts.size():
@@ -309,7 +310,7 @@ func _lifeguard_tower() -> void:
 	l.append([Vector3(0, 1.1, -3.05), Vector3(0.9, 0.1, 3.9), C_WOOD, Basis(Vector3.RIGHT, -0.75)])   # ramp down to the boardwalk side
 	l.append([Vector3(1.25, 5.6, -1.2), Vector3(0.07, 1.8, 0.07), C_POST])        # flag
 	l.append([Vector3(0.78, 6.2, -1.2), Vector3(0.9, 0.55, 0.04), red])
-	_box(l, base, 4.0)
+	_box(l, base, 6.6)
 	_solid(base * Transform3D(Basis.IDENTITY, Vector3(0, 2.45, 0.35)), Vector3(3.2, 0.16, 3.9))
 	_solid(base * Transform3D(Basis.IDENTITY, Vector3(0, 3.6, -0.55)), Vector3(2.5, 2.1, 1.95))
 	for sx in [-1.2, 1.2]:

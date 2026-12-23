@@ -517,7 +517,7 @@ func _update_hud(_dt: float) -> void:
 	for s in structures:
 		active += s.moving_count()
 	if mode == "build":
-		hud.text = ("%s\n" % build_title.to_upper() if build_title != "" else "") + "TOWN PIECES  %d" % _build_shown
+		hud.text = "TOWN PIECES  %d" % _build_shown
 		return
 	if hud_mode == "links":
 		hud.text = "LINKS BROKEN  %d / %d" % [_shown_broken if _rewinding else broken, total]
@@ -541,7 +541,7 @@ const REWIND := 0.6
 
 func _loop_events() -> Dictionary:
 	var e := demo_len - REWIND
-	return {"blast": e - 4.3, "tnt": e - 5.5, "throw1": demo_len * 0.25, "throw2": demo_len * 0.43, "throw3": demo_len * 0.59}
+	return {"blast": e - 5.2, "tnt": e - 6.4, "throw1": demo_len * 0.205, "throw2": demo_len * 0.36, "throw3": demo_len * 0.515}
 
 func _loop_demo_physics() -> void:
 	if _rewinding:
@@ -550,7 +550,7 @@ func _loop_demo_physics() -> void:
 	crane.in_slew = 0.0
 	crane.in_luff = 0.0
 	crane.in_hoist = 0.0
-	if rt < ev.tnt - 4.5:
+	if rt < ev.tnt - 4.0:
 		# operator keeps the ball swinging into the wall: small slews in time with the pendulum
 		crane.swing = 1.0
 	else:
@@ -668,7 +668,7 @@ func _demo_step() -> void:
 # the last frame matches frame 1 and the clip loops. Physics is off: nothing moves by itself.
 
 const BUILD_START := 0.35      # the first piece falls right after the loop point
-const BUILD_END := 0.76        # share of the clip when the last piece lands
+const BUILD_END := 0.82        # share of the clip when the last piece lands
 const BUILD_DUR := 0.55        # seconds one piece takes to fall into place
 
 func build_pieces(part: String) -> Array:
@@ -724,7 +724,7 @@ func _build_setup() -> void:
 		town.sun.directional_shadow_max_distance = 330.0
 	if build_part == "A07":
 		# circle the main beach; the finished beach is shown from the sea, with the town behind it
-		target = Beach.at(deg_to_rad(Beach.BEACH_A), 1.0) + Vector3(0, 2.5, 0)
+		target = Beach.at(deg_to_rad(Beach.BEACH_A), 5.0) + Vector3(0, 2.5, 0)
 		pitch = deg_to_rad(-21.0)
 		_build_dist = [44.0, 58.0]
 		_build_yaw0 = deg_to_rad(279.0)
