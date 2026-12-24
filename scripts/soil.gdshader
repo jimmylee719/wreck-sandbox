@@ -5,6 +5,7 @@ uniform vec4 burn[16];           // craters: xyz centre, w radius (soot)
 uniform float block = 68.0;      // distance between two streets
 uniform vec2 parks[4];           // middle of each park
 uniform sampler2D power_tex : filter_nearest, repeat_disable;      // one pixel per block: has it electricity?
+uniform vec4 cut = vec4(0.0);     // the part of the street taken off to look below: half width, z from, z to
 global uniform float night;
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -104,6 +105,7 @@ void vertex() {
 }
 
 void fragment() {
+	if (abs(wpos.x) < cut.x && wpos.z > cut.y && wpos.z < cut.z) { discard; }
 	float n = vnoise(wpos * 0.45) * 0.6 + vnoise(wpos * 1.7) * 0.4;
 	vec2 q = streets(wpos.xz);
 	float near = min(q.x, q.y);

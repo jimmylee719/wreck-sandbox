@@ -38,6 +38,7 @@ const TEAL := Color(0.10, 0.55, 0.60)
 const YELLOW := Color(0.98, 0.78, 0.20)
 const CORAL := Color(0.92, 0.44, 0.32)
 const STEEL := Color(0.45, 0.47, 0.50)
+const GLASS := Color(0.64, 0.82, 0.87)
 
 class Pillar:
 	var s := 0.0
@@ -67,6 +68,8 @@ class Station:
 	var boards: Array[Label3D] = []
 	var signs: Array[Label3D] = []
 	var light: OmniLight3D
+	var leaves: Array = []       # doors in the screen: [node, way it slides]
+	var line: Node3D             # the network it belongs to: this one or the metro
 	func whole() -> bool:
 		return segs.all(func(g): return g.body != null)
 	func usable() -> bool:
@@ -80,11 +83,50 @@ class Station:
 		if not street:
 			out.append(spot(Vector3(-4.0, 0, 10.0)))
 			out.append(spot(Vector3(5.0, 0, 19.0)))
-		out.append(spot(Vector3(7.15, 0, 16.4)))
-		out.append(spot(Vector3(7.15, TOP + 1.0, 2.0)))
-		out.append(spot(Vector3(7.15, TOP + 1.0, 1.1)))
-		out.append(spot(Vector3(5.4, TOP + 1.0, 1.1)))
+		out.append_array(_steps(6.75))
 		return out
+	func _steps(x0: float) -> Array[Vector3]:
+		return [spot(Vector3(7.15, 0, 18.7)), spot(Vector3(7.15, 0, 17.0)), spot(Vector3(x0, 0, 16.4)), spot(Vector3(x0, TOP + 1.0, 2.0)),
+			spot(Vector3(x0, TOP + 1.0, 1.1)), spot(Vector3(5.4, TOP + 1.0, 1.1))] as Array[Vector3]
+	func way_out() -> Array[Vector3]:      # up on the escalator, down the stairs
+		var out := _steps(7.55)
+		out.reverse()
+		if not street:
+			out.append(spot(Vector3(5.0, 0, 19.0)))
+			out.append(spot(Vector3(-4.0, 0, 10.0)))
+		return out
+	## The way out for somebody who is already on the way, at `p`.
+	func escape(p: Vector3) -> Array[Vector3]:
+		var way := way_out()
+		var best := 0
+		for i in way.size() - 1:
+			if way[i].distance_to(p) + way[i + 1].distance_to(p) - way[i].distance_to(way[i + 1]) < way[best].distance_to(p) + way[best + 1].distance_to(p) - way[best].distance_to(way[best + 1]):
+				best = i
+		return way.slice(best + 1)
+	func place() -> Vector3:     # somewhere to wait
+		return spot(Vector3(randf_range(3.2, 5.2), TOP + 1.0, randf_range(-15.0, 15.0)))
+	func door_near(p: Vector3) -> Array[Vector3]:      # the last steps into the train
+		var z := (x.affine_inverse() * p).z
+		var door := INF
+		for i in CARS:
+			for k: float in [-3.0, 3.0]:
+				var a := (i - 1) * (CAR_L + GAP) + k
+				if absf(a - z) < absf(door - z):
+					door = a
+		return [spot(Vector3(2.9, TOP + 1.0, door + randf_range(-0.4, 0.4))), spot(Vector3(1.0, TOP + 1.0, door))] as Array[Vector3]
+	func from_train() -> Array[Vector3]:      # the first steps out of it
+		var door := (randi_range(0, 2) - 1) * (CAR_L + GAP) + (3.0 if randf() < 0.5 else -3.0)
+		return [spot(Vector3(1.1, TOP + 1.0, door)), spot(Vector3(randf_range(3.4, 5.0), TOP + 1.0, door))] as Array[Vector3]
+	func to_train() -> Vector3:
+		return -x.basis.x
+	func at_street(y: float) -> bool:
+		return y < 0.4
+	func fallen(p: Vector3) -> bool:      # has the floor gone from under somebody there?
+		return (stair == null) if p.y < TOP + 0.9 else not whole()
+	func far(p: Vector3) -> float:
+		return x.origin.distance_to(p)
+	func room() -> int:          # so many may turn up out of nowhere
+		return 12
 class Train:
 	var index := 0
 	var cars: Array[RigidBody3D] = []
@@ -184,7 +226,7 @@ static func blocked(x: float, z: float, margin := 0.0) -> bool:
 		for s in plan_pillars():
 			_solid.append([at(s).affine_inverse(), Vector2(0.8, 0.8)])
 		for s in plan_stops():
-			_solid.append([(at(s) * Transform3D(Basis.IDENTITY, Vector3(7.15, 0, 8.2))).affine_inverse(), Vector2(0.85, 8.2)])
+			_solid.append([(at(s) * Transform3D(Basis.IDENTITY, Vector3(7.15, 0, 8.6))).affine_inverse(), Vector2(0.95, 10.1)])
 	if absf(absf(x) - X) > 12.0 and absf(z) < City.EDGE:
 		return false
 	for a in _solid:
@@ -201,7 +243,7 @@ static func sidestep(p: Vector3, own: float) -> Vector3:
 		return p
 	for zc: float in [102.0, -102.0]:      # the stairs come down against the direction of travel
 		var z := (p.z - zc) * side
-		var w := smoothstep(-4.0, 0.0, z) * (1.0 - smoothstep(16.6, 20.5, z))
+		var w := smoothstep(-6.0, -2.0, z) * (1.0 - smoothstep(18.8, 22.5, z))
 		if w > 0.0:
 			p.x = side * (X + maxf(off, lerpf(5.5, 8.3 + own, w)))
 	return p
@@ -211,6 +253,7 @@ func setup() -> void:
 	var stops := plan_stops()
 	for k in stops.size():
 		var st := Station.new()
+		st.line = self
 		st.name = NAMES[k]
 		st.index = k
 		st.s = stops[k]
@@ -246,7 +289,7 @@ func setup() -> void:
 			g.parts = [_deck_part(long, g.st != null)]
 			if g.st:
 				var z := g.st.s - mid
-				g.parts.append(_platform_part(long, z > 0.0 and z < 5.0))
+				g.parts.append(_platform_part(long, z > 0.0 and z < 5.0, snappedf(z, 0.01)))
 				g.parts.append(_roof_part(long))
 			g.body = _assemble(g.parts.map(func(q): return [q, Transform3D.IDENTITY]), g.x, true)
 			g.body.set_meta("rail", g)
@@ -310,19 +353,47 @@ static func _deck_part(long: float, station: bool) -> Array:
 		for k in 5:
 			MeshUtil.add_box(st, Vector3(0, 0.05, (k - 2) * long / 5.0), Vector3(2.2, 0.12, 0.35), Color(0.36, 0.33, 0.31))), boxes, 30.0]
 
-static func _platform_part(long: float, gate: bool) -> Array:
+## `at`: how far behind the middle of the station this piece is.
+static func _platform_part(long: float, gate: bool, at: float) -> Array:
 	var boxes := [[Vector3(4.4, 0.35, long), Vector3(4.2, 0.825, 0)]]
+	var glass := []              # the screen along the edge, with a gap at every door of the train
+	var from := -long * 0.5
+	for i in CARS:
+		for k: float in [-3.0, 3.0]:
+			var door := (i - 1) * (CAR_L + GAP) + k - at
+			if door > -long * 0.5 - 0.9 and door < long * 0.5 + 0.9:
+				if door - 0.9 - from > 0.05:
+					glass.append([Vector3(0.1, 1.35, door - 0.9 - from), Vector3(2.1, 1.675, (door - 0.9 + from) * 0.5)])
+				from = door + 0.9
+	if long * 0.5 - from > 0.05:
+		glass.append([Vector3(0.1, 1.35, long * 0.5 - from), Vector3(2.1, 1.675, (long * 0.5 + from) * 0.5)])
+	boxes.append_array(glass)
 	if not gate:
 		boxes.append([Vector3(0.12, 1.1, long), Vector3(6.34, 1.55, 0)])
-	return [MeshUtil.cached("rail_platform_%.2f_%s" % [long, gate], func(st: SurfaceTool):
+	return [MeshUtil.cached("rail_platform_%.2f_%s_%.1f" % [long, gate, at], func(st: SurfaceTool):
+		for q in glass:
+			MeshUtil.add_box(st, q[1], Vector3(0.05, 1.2, q[0].z), GLASS)
+			MeshUtil.add_box(st, q[1] + Vector3(0, -0.52, 0), Vector3(0.1, 0.3, q[0].z), TEAL)
+			MeshUtil.add_box(st, q[1] + Vector3(0, 0.64, 0), Vector3(0.12, 0.08, q[0].z), STEEL.lightened(0.4))
+			for w: float in [-0.5, 0.5]:
+				MeshUtil.add_box(st, q[1] + Vector3(0, 0, w * (q[0].z - 0.08)), Vector3(0.14, 1.35, 0.08), STEEL.lightened(0.4))
+		for k in roundi(long / 0.36):      # paving one can feel
+			for d: float in [-0.1, 0.1]:
+				MeshUtil.add_box(st, Vector3(2.62 + d, 1.04, (k + 0.5) * 0.36 - long * 0.5), Vector3(0.08, 0.03, 0.08), YELLOW.darkened(0.2))
 		MeshUtil.add_box(st, Vector3(4.2, 0.825, 0), Vector3(4.4, 0.35, long), CONC)
-		MeshUtil.add_box(st, Vector3(2.35, 1.01, 0), Vector3(0.45, 0.04, long), YELLOW)
+		MeshUtil.add_box(st, Vector3(2.62, 1.01, 0), Vector3(0.42, 0.04, long), YELLOW)
 		MeshUtil.add_box(st, Vector3(4.0, 0.2, 0), Vector3(3.6, 0.9, 0.5), CONC_DARK)      # bracket
 		if not gate:
 			for y: float in [1.35, 1.75, 2.1]:
 				MeshUtil.add_box(st, Vector3(6.34, y, 0), Vector3(0.07, 0.07, long), TEAL)
 			for k in 3:
 				MeshUtil.add_box(st, Vector3(6.34, 1.55, (k - 1) * long / 3.0), Vector3(0.09, 1.1, 0.09), TEAL)
+			if absf(at) > 9.0:       # map of the line
+				MeshUtil.add_box(st, Vector3(6.2, 2.3, 1.95), Vector3(0.12, 1.5, 1.4), Color(0.95, 0.95, 0.92))
+				MeshUtil.add_box(st, Vector3(6.13, 2.35, 1.95), Vector3(0.02, 0.8, 1.0), TEAL)
+				MeshUtil.add_box(st, Vector3(6.12, 2.35, 1.95), Vector3(0.02, 0.66, 0.86), Color(0.95, 0.95, 0.92))
+				for q in [[0.38, 0.0], [-0.38, 0.0], [0.0, 0.48], [0.0, -0.48], [0.38, 0.4], [-0.38, -0.4]]:
+					MeshUtil.add_box(st, Vector3(6.1, 2.35 + q[0], 1.95 + q[1]), Vector3(0.02, 0.13, 0.13), CORAL)
 			MeshUtil.add_box(st, Vector3(5.9, 1.45, 0), Vector3(0.5, 0.1, 2.2), Color(0.72, 0.50, 0.30))
 			MeshUtil.add_box(st, Vector3(5.9, 1.2, 0), Vector3(0.3, 0.4, 1.8), STEEL)), boxes, 14.0]
 
@@ -345,16 +416,44 @@ static func _stair_part() -> Array:
 	return [MeshUtil.cached("rail_stair", func(st: SurfaceTool):
 		MeshUtil.add_box(st, Vector3(7.15, 0.85, 1.15), Vector3(1.6, 0.3, 1.9), CONC)
 		MeshUtil.add_box(st, mid + tilt * Vector3(0, -0.32, 0), Vector3(1.3, 0.3, slope), CONC_DARK, tilt)
-		for k in 30:
-			MeshUtil.add_box(st, Vector3(7.15, 1.0 - (k + 0.5) * h / 30.0 - 0.1, 2.0 + (k + 0.5) * long / 30.0), Vector3(1.6, 0.2, long / 30.0 + 0.06), CONC)
-		for x: float in [6.36, 7.94]:
+		for k in 40:             # an escalator up and stairs down
+			var at := Vector3(7.55, 1.0 - (k + 0.5) * h / 40.0 - 0.1, 2.0 + (k + 0.5) * long / 40.0)
+			MeshUtil.add_box(st, at, Vector3(0.8, 0.2, long / 40.0 + 0.06), CONC)
+			MeshUtil.add_box(st, at + Vector3(-0.8, 0, 0), Vector3(0.8, 0.2, long / 40.0 + 0.06), Color(0.27, 0.29, 0.32))
+			MeshUtil.add_box(st, at + Vector3(-0.8, 0.09, long / 80.0), Vector3(0.7, 0.04, 0.04), YELLOW)
+		for x: float in [6.42, 7.12]:
+			MeshUtil.add_box(st, Vector3(x, mid.y, mid.z) + tilt * Vector3(0, 0.36, 0), Vector3(0.05, 0.8, slope), GLASS, tilt)
+			MeshUtil.add_box(st, Vector3(x, mid.y, mid.z) + tilt * Vector3(0, 0.8, 0), Vector3(0.12, 0.1, slope), Color(0.14, 0.15, 0.17), tilt)
+		# ticket gates at the foot, under a small roof
+		for x: float in [6.32, 7.15, 7.98]:
+			MeshUtil.add_box(st, Vector3(x, -7.5, 17.75), Vector3(0.2, 1.0, 1.3), STEEL.lightened(0.45))
+			MeshUtil.add_box(st, Vector3(x, -6.97, 17.75), Vector3(0.22, 0.06, 1.34), Color(0.14, 0.15, 0.17))
+			MeshUtil.add_box(st, Vector3(x, -6.92, 18.1), Vector3(0.14, 0.04, 0.3), Color(0.25, 0.70, 0.95, 0.0))
+		for x: float in [6.52, 6.95, 7.35, 7.78]:
+			MeshUtil.add_box(st, Vector3(x, -7.35, 17.7), Vector3(0.18, 0.5, 0.05), CORAL)
+		for x: float in [6.32, 7.98]:
+			MeshUtil.add_box(st, Vector3(x, -6.7, 17.1), Vector3(0.12, 2.6, 0.12), STEEL)
+		MeshUtil.add_box(st, Vector3(7.15, -5.35, 17.6), Vector3(2.0, 0.14, 2.4), CORAL)
+		MeshUtil.add_box(st, Vector3(7.15, -5.62, 18.7), Vector3(1.9, 0.42, 0.14), TEAL)
+		# the lift, a glass shaft next to the platform
+		for x: float in [6.44, 7.86]:
+			for z: float in [-1.5, -0.08]:
+				MeshUtil.add_box(st, Vector3(x, -2.0, z), Vector3(0.14, 12.0, 0.14), STEEL)
+		for y: float in [-5.0, -2.0, 1.0, 3.9]:
+			MeshUtil.add_box(st, Vector3(7.15, y, -0.79), Vector3(1.6, 0.14, 1.6), STEEL)
+		for x: float in [6.44, 7.86]:
+			MeshUtil.add_box(st, Vector3(x, -1.9, -0.79), Vector3(0.05, 11.6, 1.3), GLASS)
+		MeshUtil.add_box(st, Vector3(7.15, -1.9, -1.5), Vector3(1.3, 11.6, 0.05), GLASS)
+		MeshUtil.add_box(st, Vector3(7.15, -6.75, -0.79), Vector3(1.2, 2.3, 1.2), Color(0.98, 0.92, 0.74, 0.25))      # the cabin
+		MeshUtil.add_box(st, Vector3(7.15, 4.15, -0.79), Vector3(1.9, 0.3, 1.9), CORAL)
+		for x: float in [7.94]:
 			MeshUtil.add_box(st, Vector3(x, mid.y, mid.z) + tilt * Vector3(0, 0.85, 0), Vector3(0.08, 0.09, slope), TEAL, tilt)
 			for k in 7:
 				MeshUtil.add_box(st, Vector3(x, 1.5 - (k + 0.4) * h / 7.0, 2.0 + (k + 0.4) * long / 7.0), Vector3(0.07, 1.0, 0.07), TEAL)
 		MeshUtil.add_box(st, Vector3(7.94, 1.95, 1.15), Vector3(0.08, 0.09, 1.9), TEAL)
 		MeshUtil.add_box(st, Vector3(7.15, 1.95, 0.24), Vector3(1.6, 0.09, 0.08), TEAL)
 		MeshUtil.add_box(st, Vector3(7.15, -3.6, 1.1), Vector3(0.4, 8.7, 0.4), CONC_DARK)),
-		[[Vector3(1.6, 0.35, slope), Transform3D(tilt, mid + tilt * Vector3(0, -0.2, 0))], [Vector3(1.6, 0.3, 1.9), Vector3(7.15, 0.85, 1.15)]], 16.0]
+		[[Vector3(1.6, 0.35, slope), Transform3D(tilt, mid + tilt * Vector3(0, -0.2, 0))], [Vector3(1.6, 0.3, 1.9), Vector3(7.15, 0.85, 1.15)], [Vector3(1.6, 12.0, 1.6), Vector3(7.15, -2.0, -0.79)], [Vector3(2.0, 0.4, 2.4), Vector3(7.15, -5.4, 17.6)]], 18.0]
 
 func _furnish(st: Station) -> void:
 	st.stair = _assemble([[_stair_part(), Transform3D.IDENTITY]], st.x, true)
@@ -383,6 +482,15 @@ func _furnish(st: Station) -> void:
 			l = label.call(Vector3(4.2, 3.75, z + (0.08 if f == 0 else -0.08)), 0.0 if f == 0 else PI, 0.34, Color(1.0, 0.74, 0.25))
 			l.line_spacing = -14.0
 			st.boards.append(l)
+	for w: float in [-1.0, 1.0]:
+		var leaf := MeshInstance3D.new()
+		leaf.mesh = MeshUtil.cached("rail_leaf_%d" % w, func(t: SurfaceTool):
+			for i in CARS:
+				for k: float in [-3.0, 3.0]:
+					MeshUtil.add_box(t, Vector3(2.16, 1.65, (i - 1) * (CAR_L + GAP) + k + w * 0.45), Vector3(0.05, 1.2, 0.88), GLASS.lightened(0.3)))
+		add_child(leaf)
+		leaf.transform = st.x
+		st.leaves.append([leaf, w])
 	st.light = OmniLight3D.new()
 	st.light.light_color = Color(1.0, 0.86, 0.62)
 	st.light.light_energy = 3.0
@@ -634,6 +742,8 @@ func _drive(t: Train, dt: float) -> void:
 			t.open = move_toward(t.open, want, dt / 0.8)
 			for d in t.doors:
 				d[0].position.z = d[1] + d[2] * 0.8 * t.open
+			for l in stations[t.next].leaves:
+				l[0].transform = stations[t.next].x * Transform3D(Basis.IDENTITY, Vector3(0, 0, l[1] * 0.85 * t.open))
 			if t.open == 1.0 and st.train != t and service:
 				st.train = t
 				opened.emit(t, st)
@@ -912,5 +1022,8 @@ func set_power(half: int, on: bool) -> void:
 func show_night(n: float) -> void:
 	if _tick % 20 == 0:
 		_boards(n)
+		for st in stations:
+			for l in st.leaves:
+				l[0].visible = st.whole()
 		for t in trains:
 			t.beam.visible = n > 0.4 and t.on and t.running

@@ -3,6 +3,7 @@ class_name MeshUtil
 
 static var _mat: ShaderMaterial
 static var _dark: ShaderMaterial
+static var _indoor: ShaderMaterial
 static var _cache := {}
 
 static func material() -> ShaderMaterial:
@@ -10,6 +11,14 @@ static func material() -> ShaderMaterial:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://scripts/lowpoly.gdshader")
 	return _mat
+
+## Underground: the lamps burn by day too.
+static func indoor_material() -> ShaderMaterial:
+	if _indoor == null:
+		_indoor = ShaderMaterial.new()
+		_indoor.shader = load("res://scripts/lowpoly.gdshader")
+		_indoor.set_shader_parameter("indoor", 1.0)
+	return _indoor
 
 ## The same without electricity: no window glows at night.
 static func dark_material() -> ShaderMaterial:

@@ -166,7 +166,7 @@ static func _door(b: Building) -> void:
 			var cost := absf(u) + gap * 2.0 + float((b.seed + face) % 4) * 0.4
 			if cost >= best or street_trees.any(func(t): return Geometry2D.get_closest_point_to_segment(Vector2(t.x, t.z), Vector2(at.x, at.z), Vector2(at.x + o.x * 4.0, at.z + o.z * 4.0)).distance_to(Vector2(t.x, t.z)) < 0.85):
 				continue
-			if Railway.blocked(at.x + o.x * 1.5, at.z + o.z * 1.5, 0.7) or Railway.blocked(at.x + o.x * 3.1, at.z + o.z * 3.1, 0.7):
+			if Railway.blocked(at.x + o.x * 1.5, at.z + o.z * 1.5, 0.7) or Railway.blocked(at.x + o.x * 3.1, at.z + o.z * 3.1, 0.7) or Metro.blocked(at.x + o.x * 1.5, at.z + o.z * 1.5, 0.6):
 				continue
 			best = cost
 			b.out = o
@@ -182,7 +182,7 @@ static func doorstep(b: Building) -> Vector3:
 static func _under_line(p: Vector3, room: float) -> bool:
 	if maxf(absf(p.x), absf(p.z)) > EDGE + WALK and absf(p.x) < Railway.X + 14.0 and absf(absf(p.z) - EDGE - Railway.CURVE) < room + 3.0:
 		return true
-	return Railway.blocked(p.x, p.z, room)
+	return Railway.blocked(p.x, p.z, room) or Metro.blocked(p.x, p.z, room)
 
 static func _add(b: Building, rng: RandomNumberGenerator) -> void:
 	b.block = block_of(b.pos.x, b.pos.z)

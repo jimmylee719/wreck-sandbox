@@ -13,7 +13,8 @@ const PAVE := 7.3                # middle of the pavement, from the middle of th
 const NEAR := 105.0              # they live this close to where the player looks
 const GONE := 105.0              # from the blast: far enough to be out of the story
 const TOTAL := 190               # at the busiest time of day
-const RIDERS := 34               # of these start out on the trains
+const RIDERS := 56               # so many start out on the trains
+const UNDER := 85                # and so many more are kept for the metro station one can look into
 
 enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD }
 
@@ -42,11 +43,13 @@ class Person:
 	var dest := -1               # number of the building they are going to
 	var gate: Railway.Station    # ... or first to this station
 	func on_ground() -> bool:
-		return state not in [4, 7, 10] and floor_y < 2.0
+		return state not in [4, 7, 10] and floor_y < 2.0 and floor_y > -1.5
 
 var life: CityLife
 var buildings: Buildings
 var railway: Railway
+var metro: Metro
+var stations: Array[Railway.Station] = []      # of both
 var wanted := TOTAL              # so many are out at this time of day
 var out := 0                     # and so many are
 var entered := 0                 # have gone in at a door / come out of one
@@ -63,8 +66,12 @@ var _ray := PhysicsRayQueryParameters3D.new()
 
 func setup() -> void:
 	_mesh = _build()
+	stations.append_array(railway.stations)
+	stations.append_array(metro.stops)
+	var trains: Array[Railway.Train] = railway.trains.duplicate()
+	trains.append_array(metro.trains)
 	_count()
-	for i in TOTAL:
+	for i in TOTAL + UNDER:
 		var p := Person.new()
 		p.node = MeshInstance3D.new()
 		p.node.mesh = _mesh
@@ -79,10 +86,13 @@ func setup() -> void:
 		p.phase = randf() * TAU
 		list.append(p)
 		if i < RIDERS:
-			_hide_in(p, railway.trains[i % railway.trains.size()])
-		elif not (out < wanted and _arrive(p, 0.0)):
+			_hide_in(p, trains[i % trains.size()])
+		elif out < wanted and _arrive(p, 0.0):
+			out += 1
+		else:
 			_leave(p)
 	railway.opened.connect(_exchange)
+	metro.opened.connect(_exchange)
 	railway.derailed.connect(_spill)
 
 static func _build() -> ArrayMesh:
@@ -123,7 +133,7 @@ static func _arms(corner: Vector3) -> Array:
 
 ## Comes into the picture on some pavement, at least `far` metres from where the player looks.
 func _arrive(p: Person, far: float) -> bool:
-	if railway.service and randf() < 0.05 + 0.12 * life.busy(CityLife.RAIL) and _wait_somewhere(p, far):
+	if (railway.service or metro.service) and randf() < 0.05 + 0.12 * life.busy(CityLife.RAIL) and _wait_somewhere(p, far):
 		return true
 	if far > 0.0 and randf() < 0.8:
 		return _come_out(p)
@@ -139,7 +149,7 @@ func _arrive(p: Person, far: float) -> bool:
 	p.pos = p.corner.lerp(p.goal, randf()) + p.off
 	if p.pos.distance_to(focus) < far:
 		return false
-	p.pos = Railway.sidestep(p.pos, (p.off.x + 0.55) * 0.6)
+	p.pos = Metro.sidestep(Railway.sidestep(p.pos, (p.off.x + 0.55) * 0.6))
 	p.floor_y = 0.0
 	p.crossing = false
 	p.state = WALK
@@ -159,7 +169,58 @@ func _stands(b: int) -> bool:
 
 func _count() -> void:
 	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()))
-	out = list.reduce(func(n, p): return n + (0 if p.state in [AWAY, ABOARD] else 1), 0)
+	out = list.reduce(func(n, p): return n + (0 if p.state in [AWAY, ABOARD] or p.floor_y < -3.0 else 1), 0)
+
+## Nobody sees the people in a closed station, so there are none. Once one can look in, they have been there all along.
+func fill(h: Metro.Hall) -> void:
+	if h.breached or h.stops.is_empty() or not metro.service:
+		return
+	var below := list.reduce(func(n, p): return n + (1 if p.st is Metro.Stop and p.state != ABOARD and (p.st as Metro.Stop).hall == h and p.floor_y < -3.0 else 0), 0) as int
+	var want := int(UNDER * clampf(0.25 + life.crowd() * 0.7, 0.0, 0.9))
+	for p in list:
+		if below >= want:
+			return
+		if p.state != AWAY:
+			continue
+		below += 1
+		var s: Metro.Stop = h.stops.pick_random()
+		p.st = s
+		p.hurry = false
+		p.crossing = false
+		p.dest = -1
+		p.gate = null
+		p.time = 0.0
+		var u := randf()
+		if u < 0.40:             # at a counter
+			p.route = s.way_shop()
+			_be_at(p, p.route[-1])
+			_done_shopping(p)
+		elif u < 0.65 and s.on:  # waiting
+			_be_at(p, s.place())
+			p.aim = "wait"
+			p.state = PLATFORM
+			p.dir = s.to_train()
+		else:                    # on the way somewhere
+			var way := s.way_out() if u < 0.8 else s.way_up()
+			p.aim = "out" if u < 0.8 else "wait"
+			var i := randi_range(2, way.size() - 3)
+			_be_at(p, way[i].lerp(way[i + 1], randf()))
+			p.route = way.slice(i + 1)
+			p.route.append(s.gate() if u < 0.8 else s.place())
+			p.state = ROUTE
+
+func _be_at(p: Person, at: Vector3) -> void:
+	p.pos = Vector3(at.x, 0, at.z)
+	p.floor_y = at.y
+	p.node.visible = true
+	p.node.position = at
+	p.node.reset_physics_interpolation()
+
+## The station is closed over again: they go on without being drawn.
+func forget(h: Metro.Hall) -> void:
+	for p in list:
+		if p.st is Metro.Stop and (p.st as Metro.Stop).hall == h and p.floor_y < -1.0 and p.state in [ROUTE, PLATFORM]:
+			_leave(p)
 
 ## Comes out of a front door near the player and sets off.
 func _come_out(p: Person) -> bool:
@@ -195,8 +256,8 @@ func _come_out(p: Person) -> bool:
 
 func _nearest_gate(q: Vector3) -> Railway.Station:
 	var best: Railway.Station
-	for st in railway.stations:
-		if st.usable() and (best == null or st.gate().distance_to(q) < best.gate().distance_to(q)):
+	for st in stations:
+		if st.usable() and st.on and not st.line.broken and (best == null or st.gate().distance_to(q) < best.gate().distance_to(q)):
 			best = st
 	return best
 
@@ -271,10 +332,13 @@ func _physics_process(dt: float) -> void:
 	_was = _was.lerp(focus, 0.02)
 	if _tick % 30 == 0:
 		_count()
-		for st in railway.stations:
+		for h in metro.halls:
+			if h.shown:
+				fill(h)
+		for st in stations:
 			st.waiting = 0
 		for p in list:
-			if p.st and (p.state == PLATFORM or (p.state == ROUTE and p.aim == "wait")):
+			if p.st and (p.state == PLATFORM or (p.state == ROUTE and p.aim in ["wait", "shop"])):
 				p.st.waiting += 1
 	for i in list.size():
 		var p := list[i]
@@ -303,7 +367,7 @@ func _physics_process(dt: float) -> void:
 						_show(p, 0.0, 0.0)
 						continue
 				_step(p, v, dt, 0.55, 0.0)
-				p.pos = Railway.sidestep(p.pos, (p.off.x + 0.55) * 0.6)
+				p.pos = Metro.sidestep(Railway.sidestep(p.pos, (p.off.x + 0.55) * 0.6))
 				if think and not p.crossing:
 					_consider(p)
 					if out > wanted * 1.15 + 3.0 and randf() < 0.012:      # it is getting late: in at the next door
@@ -367,7 +431,7 @@ func _physics_process(dt: float) -> void:
 					else:
 						p.time = -randf_range(0.2, 1.5)
 			ABOARD:
-				if think and not railway.service and p.train.standing:
+				if think and not (metro if p.train is Subway.Train else railway).service and p.train.standing:
 					_leave(p)    # last stop
 
 func _step(p: Person, v: float, dt: float, swing: float, arms: float) -> void:
@@ -406,7 +470,7 @@ func _ground(p: Person, at: Vector3) -> int:
 	return 0
 
 func _inside(at: Vector3) -> bool:
-	return City.building_at(at.x, at.z, 0.45) != null or Railway.blocked(at.x, at.z, 0.1)
+	return City.building_at(at.x, at.z, 0.45) != null or Railway.blocked(at.x, at.z, 0.1) or Metro.blocked(at.x, at.z, 0.1)
 
 ## Picks the free direction closest to `want`. Returns false when the person was knocked over.
 func _steer(p: Person, want: Vector3) -> bool:
@@ -547,19 +611,23 @@ func _hide_in(p: Person, t: Railway.Train) -> void:
 
 ## Passing the stairs of a station: some go up.
 func _consider(p: Person) -> void:
-	for st in railway.stations:
+	for st in stations:
 		if (st == p.asked and p.gate != st) or p.pos.distance_squared_to(st.gate()) > 2.6:
 			continue
 		p.asked = st
 		var go := p.gate == st or randf() < 0.25
 		if p.gate == st:
 			p.gate = null
-		if go and railway.service and st.usable() and st.on and not railway.broken and st.waiting < 24:
+		if go and st.line.service and st.usable() and st.on and not st.line.broken and st.waiting < 24:
 			st.waiting += 1
 			p.st = st
-			p.aim = "wait"
-			p.route = st.way_up()
-			p.route.append(_place_on(st))
+			if st is Metro.Stop and randf() < 0.4:
+				p.aim = "shop"
+				p.route = st.way_shop()
+			else:
+				p.aim = "wait"
+				p.route = st.way_up()
+				p.route.append(st.place())
 			p.state = ROUTE
 			p.hurry = false
 			p.time = 0.0
@@ -582,12 +650,22 @@ func _go_in(p: Person) -> void:
 
 ## Turns up on a platform, already waiting.
 func _wait_somewhere(p: Person, far: float) -> bool:
-	for st in railway.stations:
-		var d := st.x.origin.distance_to(focus)
-		if d < NEAR and d > far and st.usable() and st.on and not railway.broken and st.waiting < 12:
+	var mine := stations.duplicate()
+	mine.shuffle()
+	for st: Railway.Station in mine:
+		var d := st.far(focus)
+		if d < NEAR and d > far and st.usable() and st.on and not st.line.broken and st.waiting < st.room():
 			st.waiting += 1
-			var at := _place_on(st)
 			p.st = st
+			if st is Metro.Stop and randf() < 0.5:      # at a counter in the underground street
+				var way: Array[Vector3] = st.way_shop()
+				p.route = way
+				p.hurry = false
+				p.crossing = false
+				_be_at(p, way[-1])
+				_done_shopping(p)
+				return true
+			var at := st.place()
 			p.aim = "wait"
 			p.hurry = false
 			p.time = 0.0
@@ -595,15 +673,12 @@ func _wait_somewhere(p: Person, far: float) -> bool:
 			p.state = PLATFORM
 			p.pos = Vector3(at.x, 0, at.z)
 			p.floor_y = at.y
-			p.dir = -st.x.basis.x
+			p.dir = st.to_train()
 			p.node.visible = true
 			p.node.position = at
 			p.node.reset_physics_interpolation()
 			return true
 	return false
-
-func _place_on(st: Railway.Station) -> Vector3:
-	return st.spot(Vector3(randf_range(3.2, 5.2), Railway.TOP + 1.0, randf_range(-15.0, 15.0)))
 
 ## Walks from place to place. Heights in between follow the line, so stairs work by themselves.
 func _follow(p: Person, dt: float, think: bool) -> void:
@@ -634,17 +709,32 @@ func _follow(p: Person, dt: float, think: bool) -> void:
 
 ## The platform or the stairs are gone from under them.
 func _drops(p: Person) -> bool:
-	if p.floor_y < 0.4 or p.st == null:
+	if p.st == null or p.st.at_street(p.floor_y):
 		return false
-	var stairs := p.floor_y < Railway.TOP + 0.9
-	if (stairs and p.st.stair == null) or (not stairs and not p.st.whole()):
+	if p.st.fallen(Vector3(p.pos.x, p.floor_y, p.pos.z)):
 		p.fear = p.pos
 		_throw(p, Vector3.ZERO)
 		return true
 	return false
 
+## Stands at a counter for a while, then goes back up (or on to the train).
+func _done_shopping(p: Person) -> void:
+	p.time = -randf_range(4.0, 25.0)
+	p.dir = Vector3(signf(p.pos.x), 0, randf_range(-0.3, 0.3)).normalized()
+	p.state = ROUTE
+	p.aim = "out"
+	var way: Array[Vector3] = p.st.way_shop()
+	var here := Vector3(p.pos.x, p.floor_y, p.pos.z)
+	p.route = way.slice(0, 6)
+	p.route.append(Vector3(signf(p.pos.x) * 2.4, here.y, here.z))
+	p.route.reverse()
+	p.route.append(p.st.gate())
+	_show(p, 0.0, 0.0)
+
 func _done(p: Person) -> void:
 	match p.aim:
+		"shop":
+			_done_shopping(p)
 		"wait":
 			p.state = PLATFORM
 		"board":
@@ -654,7 +744,7 @@ func _done(p: Person) -> void:
 				_hide_in(p, p.train)
 			else:                # just missed it
 				p.aim = "wait"
-				p.route = [_place_on(p.st)] as Array[Vector3]
+				p.route = [p.st.place()] as Array[Vector3]
 		"in":
 			entered += 1
 			_leave(p)
@@ -683,33 +773,28 @@ func _done(p: Person) -> void:
 func _on_platform(p: Person) -> void:
 	if _drops(p):
 		return
-	p.dir = p.dir.slerp(-p.st.x.basis.x, 0.2).normalized() if p.dir.dot(p.st.x.basis.x) < 0.95 else p.st.x.basis.z
+	var to := p.st.to_train()
+	p.dir = p.dir.slerp(to, 0.2).normalized() if p.dir.dot(to) > -0.95 else p.st.x.basis.z
 	if not p.st.usable():
+		if p.st is Metro.Stop and p.time > 3.0 + p.speed * 3.0:
+			_go_down(p)
 		return
-	if (railway.broken or not railway.service) and p.time > 12.0 + p.speed * 6.0:      # no train will come
+	if (p.st.line.broken or not p.st.line.service) and p.time > 12.0 + p.speed * 6.0:      # no train will come
 		_go_down(p)
 		return
 	var t := p.st.train
 	if t and list.reduce(func(n, o): return n + (1 if o.state == ABOARD and o.train == t else 0), 0) + t.boarding < Railway.SEATS:
-		var z := (p.st.x.affine_inverse() * p.pos).z
-		var door := INF
-		for i in Railway.CARS:
-			for k: float in [-3.0, 3.0]:
-				var at := (i - 1) * (Railway.CAR_L + Railway.GAP) + k
-				if absf(at - z) < absf(door - z):
-					door = at
 		p.train = t
 		t.boarding += 1
 		p.aim = "board"
 		p.state = ROUTE
 		p.time = 0.0
-		p.route = [p.st.spot(Vector3(2.7, Railway.TOP + 1.0, door + randf_range(-0.4, 0.4))), p.st.spot(Vector3(1.0, Railway.TOP + 1.0, door))] as Array[Vector3]
+		p.route = p.st.door_near(p.pos)
 
 func _go_down(p: Person) -> void:
 	p.aim = "out"
 	p.state = ROUTE
-	p.route = p.st.way_up()
-	p.route.reverse()
+	p.route = p.st.way_out()
 	p.route.append(p.st.gate())
 	p.time = 0.0
 
@@ -718,21 +803,22 @@ func _flee_platform(p: Person) -> void:
 	if p.hurry or not p.st.usable():
 		return
 	p.hurry = true
-	if p.floor_y < 0.2:
+	if p.st.at_street(p.floor_y):
 		p.state = REACT
 		p.aim = ""
 		p.hurry = false
-	elif p.state == PLATFORM or p.floor_y > Railway.TOP + 0.9:
+	elif p.state == PLATFORM:
 		_go_down(p)
-	else:                        # on the stairs: turn round if need be
+	else:                        # on the way: turn round if need be
 		p.aim = "out"
-		p.route = [p.st.spot(Vector3(7.15, 0, 16.4)), p.st.gate()] as Array[Vector3]
+		p.route = p.st.escape(Vector3(p.pos.x, p.floor_y, p.pos.z))
+		p.route.append(p.st.gate())
 	if randf() < 0.1:
 		scream.emit(p.pos)
 
 ## Doors open. Those whose stop it is get out; far from the player that is only bookkeeping.
 func _exchange(t: Railway.Train, st: Railway.Station) -> void:
-	var near := st.x.origin.distance_to(focus) < NEAR + 15.0 and st.usable()
+	var near := st.far(focus) < NEAR + 15.0 and st.usable()
 	var on := 0
 	for p in list:
 		if p.state != ABOARD or p.train != t:
@@ -744,15 +830,15 @@ func _exchange(t: Railway.Train, st: Railway.Station) -> void:
 			p.state = AWAY
 			p.time = -randf_range(0.0, 10.0)
 			continue
-		var door := (randi_range(0, 2) - 1) * (Railway.CAR_L + Railway.GAP) + (3.0 if randf() < 0.5 else -3.0)
-		var from := st.spot(Vector3(1.1, Railway.TOP + 1.0, door))
+		var way := st.from_train()
+		var from := way[0]
 		p.st = st
 		p.hurry = false
 		_go_down(p)
-		p.route.push_front(st.spot(Vector3(randf_range(3.4, 5.0), Railway.TOP + 1.0, door)))
+		p.route.push_front(way[1])
 		p.pos = Vector3(from.x, 0, from.z)
 		p.floor_y = from.y
-		p.dir = st.x.basis.x
+		p.dir = -st.to_train()
 		p.time = -randf_range(0.1, 3.0)
 	if not near:
 		for p in list:

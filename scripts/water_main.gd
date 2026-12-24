@@ -77,6 +77,12 @@ func _build(i: int) -> void:
 	b.rotation.z = PI * 0.5
 	segs[i] = b
 
+## Draws the middle of it, for somebody who looks under the street.
+func reveal(half: float) -> void:
+	for i in segs.size():
+		if segs[i] is int and absf(_x(i)) < half:
+			_build(i)
+
 static func _pipe_mesh(flange: bool) -> ArrayMesh:
 	return MeshUtil.cached("pipe_%s" % flange, func(st: SurfaceTool):
 		_tube(st, -SEG * 0.5, SEG * 0.5, R, C_PIPE)
@@ -143,7 +149,7 @@ func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[Ri
 				_tunnel_pool = true
 				for p in pools:      # the holes drain into the tunnel
 					p.top = -INF
-				_pool(Vector3(0, 0, 0), Vector2(Subway.INNER_W, 120), Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
+				_pool(Vector3(0, 0, 0), Vector2(16.4, 120), Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
 			if absf(c.x) < r + 3.0:
 				_pool(c, Vector2(r, r) * 2.3, Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
 		elif hit:

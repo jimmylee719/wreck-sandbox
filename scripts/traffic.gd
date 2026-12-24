@@ -55,6 +55,7 @@ var lens: MultiMesh              # the one lamp that is lit on every signal
 var _at := {}                    # crossing -> cars heading for it, renewed every tick
 var _slots := {}                 # crossing -> its place in the wave of green lights
 var clock := 0.0
+var cut := Vector4.ZERO          # part of the street that is taken off (Metro.cut)
 var headlights := false:
 	set(on):
 		if on != headlights:
@@ -147,7 +148,7 @@ func _show_lights() -> void:
 		if now == s.shown:
 			continue
 		s.shown = now
-		if now < 0:
+		if now < 0 or (absf(s.item.at.x) < cut.x and s.item.at.z > cut.y and s.item.at.z < cut.z):
 			lens.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -90, 0)))
 		else:
 			lens.set_instance_transform(i, Scenery.xform(s.item) * Transform3D(Basis.IDENTITY, Vector3(-3.5, 4.78 + now * 0.52, 0.14)))

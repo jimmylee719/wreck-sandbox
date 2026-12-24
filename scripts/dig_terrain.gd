@@ -23,7 +23,7 @@ var mat: ShaderMaterial
 var last_job_ms := 0.0
 var last_apply_ms := 0.0
 var store := {}                  # chunk -> samples, only where somebody has dug
-static var voids: Array[AABB] = []      # hollow from the start (the subway tunnel)
+static var voids := {}           # chunk -> hollow boxes from the start (tunnels, stations)
 static var _solid_chunk := PackedFloat32Array()      # what most chunks look like before the first hole
 var _dug := {}                   # chunk -> [MeshInstance3D, CollisionShape3D]
 var _regions := {}               # Vector2i -> [MeshInstance3D, StaticBody3D]
@@ -34,7 +34,19 @@ var _noise := FastNoiseLite.new()
 var _burns: Array[Vector4] = []
 
 func setup(hollow: Array[AABB]) -> void:
-	voids = hollow
+	voids = {}
+	var open := {}               # chunks where such a box opens the surface
+	for b in hollow:
+		var lo := chunk_of(b.position.x - 3.0, b.position.z - 3.0)
+		var hi := chunk_of(b.end.x + 3.0, b.end.z + 3.0)
+		for cx in range(lo.x, hi.x + 1):
+			for cz in range(lo.y, hi.y + 1):
+				var c := Vector2i(cx, cz)
+				if not voids.has(c):
+					voids[c] = []
+				voids[c].append(b)
+				if b.end.y > 0.0:
+					open[c] = true
 	_noise.seed = 11
 	_noise.frequency = 0.16
 	mat = ShaderMaterial.new()
@@ -47,6 +59,8 @@ func setup(hollow: Array[AABB]) -> void:
 	for j in NY:
 		for n in CHUNK * CHUNK:
 			_solid_chunk[CHUNK * CHUNK * j + n] = -float(j + Y0)
+	for c in open:
+		_apply(c, mesh_chunk({}, c))
 	for rx in ceili(W / float(REGION)):
 		for rz in ceili(W / float(REGION)):
 			_draw_region(Vector2i(rx, rz))
@@ -67,7 +81,7 @@ static func chunk_of(x: float, z: float) -> Vector2i:
 static func _virgin(p: Vector3) -> bool:
 	if p.y >= City.height(p.x, p.z) - 0.001:
 		return false
-	for b in voids:
+	for b: AABB in voids.get(chunk_of(roundf(p.x), roundf(p.z)), []):
 		if b.has_point(p):
 			return false
 	return true
@@ -226,9 +240,7 @@ static func _fresh_chunk(c: Vector2i) -> PackedFloat32Array:
 				var h := City.height(x0 + i, z0 + k)
 				for j in NY:
 					f[i + CHUNK * (k + CHUNK * j)] += h
-	for b in voids:
-		if b.position.x > x0 + CHUNK + 2 or b.end.x < x0 - 2 or b.position.z > z0 + CHUNK + 2 or b.end.z < z0 - 2:
-			continue
+	for b: AABB in voids.get(c, []):
 		var m := b.get_center()
 		var h := b.size * 0.5
 		for j in NY:

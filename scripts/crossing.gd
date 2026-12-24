@@ -9,7 +9,8 @@ const NAMES := ["small bomb", "big bomb", "bunker buster"]
 const BARK := Color(0.42, 0.30, 0.20)
 
 var terrain: DigTerrain
-var subway: Subway
+var metro: Metro
+var utilities: Utilities
 var water: WaterMain                   # under the middle street
 var waters: Array[WaterMain] = []      # one per east-west street
 var grid: PowerGrid
@@ -61,6 +62,7 @@ var _drops: Array = []
 var _shots: Array = []
 var _stats := false
 var _clean := false
+var _peel := 0                   # layers of the street taken off to look inside
 var _quit_at := INF
 var _frames := 0
 var _slowest: Array = []
@@ -81,14 +83,20 @@ func _ready() -> void:
 	_night_to = city.night()
 	terrain = DigTerrain.new()
 	add_child(terrain)
-	terrain.setup([Subway.void_box()] as Array[AABB])
+	terrain.setup(Metro.plan_voids())
 	terrain.carved.connect(_on_carved)
 	_dark.fill(Color.WHITE)
 	_dark_tex = ImageTexture.create_from_image(_dark)
 	terrain.mat.set_shader_parameter("power_tex", _dark_tex)
 	_ocean()
-	subway = Subway.new()
-	add_child(subway)
+	metro = Metro.new()
+	metro.ground = terrain.mat
+	metro.peel = _peel
+	add_child(metro)
+	metro.setup()
+	utilities = Utilities.new()
+	add_child(utilities)
+	utilities.ignited.connect(func(p: Vector3): sfx.play("explosion", p, -4.0, 1.5, 0.4))
 	for k in range(-City.R, City.R + 1):
 		var w := WaterMain.new()
 		w.position.z = k * City.BLOCK
@@ -141,6 +149,7 @@ func _ready() -> void:
 	people.life = city
 	people.buildings = buildings
 	people.railway = railway
+	people.metro = metro
 	people.terrain = terrain
 	people.traffic = traffic
 	add_child(people)
@@ -175,7 +184,15 @@ func _ready() -> void:
 	grid.spark.connect(func(p: Vector3): sfx.play("spark_zap", p, -6.0, 1.0, 0.12, 0.2))
 	grid.went_dark.connect(func(p: Vector3, _w: String): sfx.play("power_down", p, -8.0, 0.8, 2.0, 0.05))
 	set_night(_night_to)
-	subway.derailed.connect(func(p: Vector3, _s: float):
+	metro.collapsed.connect(func(p: Vector3):
+		sfx.play("collapse_rumble", p, 1.0, 1.0, 0.4)
+		fx.puff(p + Vector3(0, 2, 0), 3.0, 16)
+		add_trauma(0.3))
+	metro.closed.connect(func(h: Metro.Hall): people.forget(h))
+	metro.opened.connect(func(_t: Railway.Train, s: Metro.Stop):
+		if s.hall.shown and s.far(target) < 90.0:
+			sfx.play("door_chime", Vector3(0, Metro.PLATFORM + 2.0, s.hall.z), -8.0, 1.12, 1.0, 0.0))
+	metro.derailed.connect(func(p: Vector3, _s: float):
 		sfx.play("collapse_rumble", p, 2.0, 1.25, 0.5)
 		add_trauma(0.3))
 	for w in waters:
@@ -183,18 +200,18 @@ func _ready() -> void:
 			if _jet_sound == null:
 				_jet_sound = sfx.make_loop("water_jet_loop", self, 0.0) as AudioStreamPlayer3D
 			_jet_sound.position = p)
-	for tr in subway.trains:
+	for tr in metro.trains:
 		var ps := AudioStreamPlayer3D.new()
 		ps.stream = sfx.clip("train_pass")
 		ps.unit_size = 24.0
 		tr.cars[1].add_child(ps)
 		_train_sounds.append(ps)
-	subway.passing.connect(func(k: int):
-		_train_sounds[k].volume_db = -3.0 if subway.open_near(target, 40.0) else -13.0      # muffled while it is underground
+	metro.passing.connect(func(k: int):
+		_train_sounds[k].volume_db = -3.0 if metro.open_near(target, 20.0) else -13.0      # muffled while it is underground
 		_train_sounds[k].play())
-	subway.derailed.connect(func(_p: Vector3, _s: float):
-		for k in subway.trains.size():
-			if not subway.trains[k].running:
+	metro.derailed.connect(func(_p: Vector3, _s: float):
+		for k in metro.trains.size():
+			if not metro.trains[k].running:
 				_train_sounds[k].stop())
 	cam = Camera3D.new()
 	cam.fov = 50.0
@@ -203,6 +220,8 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	_build_hud()
+	if _peel > 0:
+		look_below(_peel)
 
 func _parse_args() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -226,6 +245,8 @@ func _parse_args() -> void:
 			city.hour = float(v)
 		elif a.begins_with("--day="):
 			city.day = int(v)
+		elif a.begins_with("--peel="):
+			_peel = int(v)
 		elif a == "--clean":
 			_clean = true
 		elif a == "--stats":
@@ -346,6 +367,8 @@ func _street_things() -> Array:
 			st.append_from(part[0], 0, Transform3D(Basis.IDENTITY, part[1]))
 		scenery.add_mesh("palm%d" % v, st.commit(), wind)
 	for l in City.lamps:
+		if Metro.blocked(l[0].x, l[0].z, 0.4):
+			continue
 		var item := scenery.add("lamp", "lamp", l[0], l[1])
 		var li := SpotLight3D.new()
 		li.transform = Scenery.xform(item) * Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(1.7, 6.2, 0))
@@ -378,6 +401,8 @@ func _street_things() -> Array:
 	var i := 0
 	for p in City.street_trees + City.park_trees:
 		i += 1
+		if Metro.blocked(p.x, p.z, 0.8):
+			continue
 		scenery.add("tree", "tree%d" % (i % 3), p, i * 1.3)
 	for p in City.palms:
 		i += 1
@@ -637,6 +662,7 @@ func _wire_up() -> void:
 					traffic.dark[at] = true)
 	grid.connect_load("railway", Vector3(Railway.X, 8, 0), "cross", func(on: bool): railway.set_power(0, on))
 	grid.connect_load("railway", Vector3(-Railway.X, 8, 0), "feed", func(on: bool): railway.set_power(1, on))
+	grid.connect_load("metro", Vector3(0, -5, 6), "cross", func(on: bool): metro.set_power(on))
 	for side in ["north", "east", "south"]:      # only to ask whether the electricity still gets there
 		grid.connect_load(side, Vector3.ZERO, side, func(_on: bool): pass)
 
@@ -720,11 +746,15 @@ func _on_carved(c: Vector3, r: float) -> void:
 	scenery.ensure(c, r * 2.6 + 14.0)
 	buildings.ensure(c, r)
 	traffic.blast(c, r)
+	for h in metro.halls:        # a bomb that opens a station finds it full of people
+		if r * DigTerrain.DEPTH - c.y > -Metro.ROOF - 0.5 and absf(c.x) < r + 6.0 and c.z > h.z - 30.0 - r and c.z < h.z + 60.0 + r:
+			people.fill(h)
 	people.blast(c, r)
 	railway.blast(c, r, terrain.solid_at)
-	_loose.append_array(subway.blast(c, r))
+	_loose.append_array(metro.blast(c, r))
+	_loose.append_array(utilities.blast(c, r, terrain.solid_at))
 	for w in waters:
-		_loose.append_array(w.blast(c, r, subway.open_near(c, 45.0), terrain.solid_at))
+		_loose.append_array(w.blast(c, r, metro.open_near(c, 5.0), terrain.solid_at))
 	_loose.append_array(grid.blast(c, r, terrain.solid_at))
 	while _loose.size() > 150:
 		var old: RigidBody3D = _loose.pop_front()
@@ -788,6 +818,39 @@ func _on_carved(c: Vector3, r: float) -> void:
 	if _stats:
 		print("blast r=%.0f  tunnel+pipe %.1f  towers %.1f  cars+trees %.1f  rubble %.1f ms" % [r, cost[0] / 1000.0, cost[1] / 1000.0, cost[2] / 1000.0, cost[3] / 1000.0])
 
+## Takes the street (1), the roof of the station (2) and the ticket hall (3) off the nearest metro station.
+func look_below(n: int) -> void:
+	metro.peel = n
+	metro.look(target, scenery, utilities)
+	var cut := metro.cut()
+	terrain.mat.set_shader_parameter("cut", cut)
+	utilities.visible = n < 2
+	grid.visible = n < 2
+	if n > 0:
+		grid.reveal(Vector3(0, 0, (cut.y + cut.z) * 0.5), (cut.z - cut.y) * 0.5, 9.0)
+	traffic.cut = cut
+	for s in traffic.signals:
+		s.shown = -2
+	for w in waters:
+		w.visible = n < 2 or w.position.z < cut.y or w.position.z > cut.z
+		if n > 0 and w.position.z > cut.y and w.position.z < cut.z:
+			w.reveal(11.0)
+	_show_lamps()
+
+## Cars and people that go by over the hole one looks into are not drawn.
+func _clear_street() -> void:
+	var cut := metro.cut()
+	var over := func(p: Vector3, m: float) -> int:
+		return 0 if absf(p.x) < cut.x + m and p.z > cut.y - m and p.z < cut.z + m else 1
+	for p in people.list:
+		p.node.layers = over.call(p.pos, 0.3) if p.floor_y > (Metro.HALL - 1.0 if metro.peel == 3 else -0.5) else 1
+	for c in traffic.cars:
+		if is_instance_valid(c.body):
+			var on: int = over.call(c.body.global_position, 1.5)
+			for m in c.body.get_children():
+				if m is MeshInstance3D:
+					m.layers = on
+
 func add_trauma(a: float) -> void:
 	trauma = minf(1.0, trauma + a)
 
@@ -822,6 +885,8 @@ func _unhandled_input(e: InputEvent) -> void:
 					city.hour = 7.5
 			KEY_T:
 				city.speed = {1.0: 10.0, 10.0: 0.0}.get(city.speed, 1.0)
+			KEY_V:
+				look_below((metro.peel + 1) % 4)
 			KEY_SPACE:
 				slow = not slow
 				if not _stopping:
@@ -856,7 +921,7 @@ func _splashes(dt: float) -> void:
 	if wet.is_empty():
 		return
 	var lists: Array = [props, blast_fx.chunks, _loose, railway.loose]
-	for tr in subway.trains:
+	for tr in metro.trains:
 		lists.append(tr.cars)
 	for tr in railway.trains:
 		lists.append(tr.cars)
@@ -894,6 +959,7 @@ func _process(dt: float) -> void:
 	var real_dt := dt / maxf(Engine.time_scale, 0.0001)
 	_night_to = city.night()
 	railway.service = city.trains_run()
+	metro.service = railway.service
 	_sun()
 	if night != _night_to:
 		set_night(move_toward(night, _night_to, real_dt / 3.0))
@@ -904,7 +970,9 @@ func _process(dt: float) -> void:
 	target.x = clampf(target.x, -350, 350)
 	target.z = clampf(target.z, -350, 350)
 	people.focus = target
-	subway.focus = target
+	metro.focus = target
+	if metro.peel > 0:
+		_clear_street()
 	railway.focus = target
 	railway.show_night(night)
 	sun.directional_shadow_max_distance = clampf(dist * 2.6, 130.0, 750.0)
@@ -959,7 +1027,7 @@ func _build_hud() -> void:
 	hs.outline_color = Color(0.1, 0.15, 0.25, 0.8)
 	help = Label.new()
 	help.label_settings = hs
-	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · N day / night · T faster clock · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
+	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · N day / night · T faster clock · V look under the street · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_left = 24

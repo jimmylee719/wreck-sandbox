@@ -50,10 +50,15 @@ func _initialize() -> void:
 func ground() -> void:
 	var c := await fresh()
 	check("street is flat before any bomb", absf(depth(c, 3, 20)) < 0.05 and absf(depth(c, 25, 1)) < 0.05)
-	check("train runs", c.subway.running and c.subway.cars.size() == Subway.CARS)
-	var z0: float = c.subway.head
+	var line: Subway = c.metro.lines[0]
+	var tr: Subway.Train = line.trains[0]
+	check("train runs", c.metro.running and tr.cars.size() == Subway.CARS)
+	line.reset_train(tr, -75.0)
+	tr.next = 1
+	tr.speed = Subway.SPEED
+	var z0 := tr.head
 	for i in 30: await physics_frame
-	check("train moves along the track", absf(c.subway.head - z0 - Subway.SPEED * 0.5) < 0.5, "moved %.2f m" % (c.subway.head - z0))
+	check("train moves along the track", absf(tr.head - z0 - Subway.SPEED * 0.5) < 0.5, "moved %.2f m" % (tr.head - z0))
 
 	# the player's own way: a left click drops a bomb where the mouse points
 	var e := InputEventMouseButton.new()
@@ -75,7 +80,7 @@ func ground() -> void:
 	check("small bomb digs a hole", d1 < -2.0 and d1 > -5.0, "y=%.2f" % d1)
 	check("bigger bomb digs deeper", d2 < d1 - 1.0, "y=%.2f" % d2)
 	check("ground outside the hole is untouched", absf(depth(c, 14, -26)) < 0.05)
-	check("small hole does not reach the subway", not c.subway.breached and c.subway.running)
+	check("small hole does not reach the subway", not c.metro.breached and c.metro.running)
 
 	# water main
 	check("pipe burst under the bigger bomb", c.water.jets.size() > 0, "jets=%d" % c.water.jets.size())
@@ -84,20 +89,35 @@ func ground() -> void:
 	await process_frame
 	check("water rises in the hole", c.water.pools[0].mesh.position.y > y0, "%.2f -> %.2f" % [y0, c.water.pools[0].mesh.position.y])
 
+	var wreck := RigidBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	wreck.add_child(shape)
+	c.add_child(wreck)
+	c._loose.append(wreck)
+	wreck.position = c.water.pools[0].mesh.global_position + Vector3(0, 9, 0)
+	for i in 120: await physics_frame
+	check("things that fall into the water splash", c.water.splashes > 0, "splashes=%d" % c.water.splashes)
+
 	# subway: broken track derails the train, which does not leave the world
 	c = await fresh()
-	await blow(c, Vector3(0, 0, 4), 11.0)
-	check("big bomb opens the tunnel", c.subway.breached)
-	check("track is gone in the hole", not c.subway.track_ok(4.0) and c.subway.track_ok(35.0))
+	line = c.metro.lines[0]
+	tr = line.trains[0]
+	line.reset_train(tr, -112.0)
+	tr.next = 1
+	tr.speed = Subway.SPEED
+	await blow(c, Vector3(0, 0, -68), 11.0)
+	check("big bomb opens the tunnel", line.breached)
+	check("track is gone in the hole", not line.track_ok(-68.0) and line.track_ok(-100.0))
 	var n := 0
-	while c.subway.running and n < 900:
+	while tr.running and n < 900:
 		n += 1
 		await physics_frame
-	check("train derails at the gap", not c.subway.running, "after %.1f s" % (n / 60.0))
+	check("train derails at the gap", not tr.running, "after %.1f s" % (n / 60.0))
 	for i in 360: await physics_frame
 	var low := INF
 	var fastest := 0.0
-	for t in c.subway.cars:
+	for t in tr.cars:
 		low = minf(low, t.global_position.y)
 		fastest = maxf(fastest, t.linear_velocity.length())
 	check("cars stay in the ground and come to rest", low > -20.0 and fastest < 2.5, "lowest y=%.1f fastest=%.2f" % [low, fastest])
@@ -106,7 +126,6 @@ func ground() -> void:
 	var floating: int = c.props.filter(func(b): return b.freeze and not c.terrain.solid_at(b.global_position + Vector3(0, -1, 0))).size()
 	check("nothing is left standing on air", floating == 0, "floating=%d" % floating)
 
-	check("things that fall into the water splash", c.water.splashes > 0, "splashes=%d" % c.water.splashes)
 	check("train, water jet and splash sounds load", c.sfx.has("train_pass") and c.sfx.has("water_jet_loop") and c.sfx.has("water_splash"))
 
 func street_life() -> void:

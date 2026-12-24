@@ -10,7 +10,7 @@ signal went_dark(pos: Vector3, what: String)
 
 const Y := -1.35
 const SEG := 2.0
-const L := 7.8                   # the cables lie under the middle of the pavements
+const L := 7.1                   # the cables lie under the middle of the pavements
 const END := City.EDGE - L
 const C_CABLE := Color(0.93, 0.45, 0.10)
 
@@ -145,6 +145,12 @@ func _draw(s: Seg) -> void:
 		s.node.position = s.pos
 		s.node.rotation.y = s.yaw
 		s.node.scale.z = s.long
+
+## Draws the cables in a part of town, for somebody who looks under the street.
+func reveal(c: Vector3, r: float, half: float) -> void:
+	for s in segs:
+		if absf(s.pos.x) < half and absf(s.pos.z - c.z) < r:
+			_draw(s)
 
 static func _cable_mesh() -> ArrayMesh:
 	return MeshUtil.cached("cable", func(st: SurfaceTool):
