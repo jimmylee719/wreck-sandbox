@@ -18,7 +18,7 @@
 不開編輯器、直接玩：
 
 ```bash
-/Applications/Godot.app/Contents/MacOS/Godot --path ~/Game/wreck-sandbox
+/Applications/Godot.app/Contents/MacOS/Godot --path ~/AI_Project/wreck-sandbox
 ```
 
 ## 怎麼玩
@@ -68,7 +68,7 @@
 3. 錄影（約 3 分鐘，會開遊戲視窗自動跑，不用手操；跑的時候別同時生成 AI 素材）：
 
    ```bash
-   zsh ~/Game/wreck-sandbox/tools/record_release.sh 0.2.0
+   zsh ~/AI_Project/wreck-sandbox/tools/record_release.sh 0.2.0
    ```
 
    產出在 `media/releases/<版本>/`：
@@ -76,7 +76,7 @@
    - `wide.mp4`：橫式 1920×1080、60 fps、30 秒，給 Steam 預告和 YouTube。
    - `build.mp4`：直式 1080×1920、60 fps、19.5 秒，「今天蓋的東西」一塊塊掉下來組好，鏡頭繞城鎮一整圈，最後 1 秒倒帶拆回去，所以也能無縫循環（同樣量首尾兩格，>40 dB）。今天蓋的是 ROADMAP 裡標著這個版本的 A 項目；沒有的話（例如做 B 項目那天），就重播最新的 A 項目。`release.json` 的 `build` 段記：`part`、`title`、`pieces_added`（今天加的塊數）、`town_pieces`（城鎮總塊數）、`loop_psnr_db`。
    - `shot_*.png`：3 張 1920×1080 截圖（Steam 商店頁）；`contact_*.png`：接觸表，錄完看一次。
-   - `release.json`：版本、commit、這版的 CHANGELOG 段落、測試結果、斷裂數、ffprobe 結果。shorts-pilot 用 `scenes.yaml` 的 `footage:` 指到 `short.mp4` 做開發日誌。
+   - `release.json`：版本、commit、這版的 CHANGELOG 段落、測試結果、斷裂數、ffprobe 結果。
 4. 這版還缺的素材列在 `assets/REQUESTS.md`（貼圖、音效、音樂、Steam 主視覺），一律交 AI 工作室在本機生成；進遊戲的每個檔都記在 `assets/PROVENANCE.md`。
 
 影片檔不進 git（太大），每版的 `release.json`、截圖、接觸表會留在 `media/releases/` 裡。影片音量正規化到 −14 LUFS（遊戲內混音不變）。腳本的操作每次都一樣，但 Jolt 物理是多執行緒，碎塊怎麼飛每次會有些微不同。
@@ -98,7 +98,7 @@ Godot 的 Jolt 關節讀不到受力，所以斷裂判斷是自己寫的，不�
 ## 測試
 
 ```bash
-cd ~/Game/wreck-sandbox
+cd ~/AI_Project/wreck-sandbox
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_structure.gd
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_game.gd
 ```
@@ -124,7 +124,7 @@ cd ~/Game/wreck-sandbox
 自己重跑：
 
 ```bash
-/Applications/Godot.app/Contents/MacOS/Godot --path ~/Game/wreck-sandbox -- --bench=4 --seconds=11 --out=/tmp/bench.json
+/Applications/Godot.app/Contents/MacOS/Godot --path ~/AI_Project/wreck-sandbox -- --bench=4 --seconds=11 --out=/tmp/bench.json
 ```
 
 ## 錄影

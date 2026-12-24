@@ -1,11 +1,14 @@
 # 給 Claude：Wreck Sandbox
 
-Godot 4.7（Jolt 物理）破壞沙盒遊戲，「AI Builds a Game」頻道的遊戲，目標上 Steam。使用者不是工程師：繁體中文、白話、先講結論。
+Godot 4.7（Jolt 物理）破壞沙盒遊戲，目標上 Steam。使用者不是工程師：繁體中文、白話、先講結論。
 
+- **2026-12-24 起是獨立專案**：不再是 YouTube 頻道的素材，也沒有每日自動排程；做什麼、先做哪個，由使用者在這裡決定。
+- **方向待重談**：使用者 2026-12-24 說遊戲一直沒有朝他們想要的方向設計，也沒有爆點。`ROADMAP.md` 是舊的排法（先把整座島蓋完才做破壞），和使用者談定新方向、改寫 ROADMAP 之前，不要照它往下做。
+- **已定的喜好**：主題是破壞；夏威夷風人造島、有高樓；吊車鐵球擺動不自然、物件穿模這類看起來假的東西一律當 bug 先修。
 - **公開 repo**：github.com/jimmylee719/wreck-sandbox（MIT）。信箱、頻道 ID、影片 ID、Cloud 專案 ID、`/Users/` 路徑永遠不進 repo；commit 前 `git grep` 檢查。commit 作者信箱用 GitHub noreply（已設在這個 repo 的 git config）。
 - **不複製 GPL／AGPL 程式碼**；建模、材質、場景用 GDScript 程式產生。需要 AI 生成的素材（音效、音樂、貼圖）一律交本機 AI 工作室（技能 `local-media-studio`），記進 `assets/PROVENANCE.md`；不用雲端生成、不下載別人的素材。
-- **每次出版本**照 README「每次更新的發佈流程」：CHANGELOG 一段 → `config/version` → commit → tag → `zsh tools/record_release.sh <版本>` → 驗收 `media/releases/<版本>/` → `git push && git push --tags`。
-- **每天 13:00 有自動排程**（shorts-pilot 的技能 `.claude/skills/game-daily`）會來做一個小功能、出版本、錄開發日誌。它只在這裡 `git status` 乾淨時動手，所以這裡做到一半的改動，告一段落就 commit，不然當天排程會跳過。
-- 開發日誌片由 `~/AI_Project/shorts-pilot/resources/scenes.yaml` 的 `devlog_v*`（`footage:` 指到 `media/releases/<版本>/short.mp4`）產生；這裡不上傳影片。
+- **每次出版本**照 README「每次更新的發佈流程」：CHANGELOG 一段 → `config/version` → commit → tag → `zsh tools/record_release.sh <版本>` → 驗收 `media/releases/<版本>/` → `git push && git push --tags`。錄完抽幾格看有沒有穿模、浮空、動作不合物理。
+- 效能：`--bench` 跑一次，fps 不能比上一版掉超過 10%。
 - 測試：`/Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_structure.gd`（`test_game.gd` 同樣），全部 PASS 才 commit。
+- 不能刪 `media/releases/` 的 mp4：不在 git 裡，只有這台有；`~/AI_Project/shorts-pilot` 的舊開發日誌片型也還指到它們。
 - 16GB Mac：錄影、跑 bench 前先確認 AI 工作室沒在生成（`curl -s http://127.0.0.1:8791/api/status` 的 `running` 是空的）。

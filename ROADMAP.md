@@ -1,5 +1,7 @@
 # Roadmap
 
+> **On hold (2026-12-24):** the direction is being reconsidered and the daily build has stopped. Agree on the new direction and rewrite this file before building the next item.
+
 One small item per day. The daily build takes the **first unchecked item from the top**, builds it,
 checks it off with the version it shipped in, and records the release media.
 
