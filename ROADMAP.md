@@ -35,6 +35,9 @@ Rules for the daily build:
 
 - [x] Rewind: for about 0.25 s the crane rope floats free of the boom and the ball; redraw it from both ends every frame (v0.3.4)
 - [x] A palm next to the lifeguard tower touches its roof; moved about 6 m along the beach (v0.3.4)
+- [ ] Flying glass looks like bright paper confetti after dark: smaller slivers, darker at night, only a glint
+- [ ] Broken windows are flat black ovals: show a dark room with jagged glass at the edges
+- [ ] Night blast: the light at the foot of the tower outlives the fireball by about 0.4 s; keep some embers burning under it
 
 ## Phase A: Build the island
 
