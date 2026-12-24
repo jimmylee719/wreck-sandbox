@@ -14,9 +14,21 @@ const TOWERS := [      # x, z, bays x, bays z, floors, wall, stripe
 	[15.2, -29.0, 3, 2, 7, Color(0.74, 0.80, 0.84), Color(0.28, 0.40, 0.52)],
 	[-29.5, 15.2, 2, 3, 7, Color(0.82, 0.82, 0.82), Color(0.30, 0.50, 0.46)]]
 
+const TREES := [-27.0, -15.5, 15.5, 36.0]      # along the pavement: clear of the corners
+const BARK := Color(0.42, 0.30, 0.20)
+
 var terrain: DigTerrain
 var subway: Subway
 var water: WaterMain
+var grid: PowerGrid
+var lamps: Array = []                  # [{body, head, light, power, at}]
+var night := 0.0                       # 0 day .. 1 night
+var _night_to := 0.0
+var _sky: ProceduralSkyMaterial
+var _env: Environment
+var _facade: ShaderMaterial
+var _lamp_on := StandardMaterial3D.new()
+var _lamp_off := StandardMaterial3D.new()
 var towers: Array[Structure] = []
 var props: Array[RigidBody3D] = []     # cars, lamps, trees: fixed ones let go when the ground under them goes
 var traffic: Traffic
@@ -76,6 +88,17 @@ func _ready() -> void:
 	add_child(subway)
 	water = WaterMain.new()
 	add_child(water)
+	grid = PowerGrid.new()
+	add_child(grid)
+	grid.setup(func() -> RigidBody3D:
+		var b := _body(6.0, true)
+		_solid(b, Vector3(0.95, 1.5, 1.7), Vector3(0, 0.8, 0))
+		return b)
+	_lamp_off.albedo_color = Color(0.95, 0.93, 0.85)
+	_lamp_on.albedo_color = Color(1.0, 0.86, 0.6)
+	_lamp_on.emission_enabled = true
+	_lamp_on.emission = Color(1.0, 0.78, 0.45)
+	_lamp_on.emission_energy_multiplier = 3.0
 	fx = Fx.new()
 	add_child(fx)
 	for c in fx.get_children():      # glass must be able to fall into the holes
@@ -113,6 +136,10 @@ func _ready() -> void:
 	traffic.screech.connect(func(p: Vector3): sfx.play("tyre_screech", p, -6.0, 1.0, 0.25, 0.12))
 	people.scream.connect(func(p: Vector3): sfx.play("scream", p, -10.0, 1.05, 0.35, 0.22))
 	sfx.make_loop("city_street", self, -20.0)
+	_wire_up()
+	grid.spark.connect(func(p: Vector3): sfx.play("spark_zap", p, -6.0, 1.0, 0.12, 0.2))
+	grid.went_dark.connect(func(p: Vector3, _w: String): sfx.play("power_down", p, -8.0, 0.8, 2.0, 0.05))
+	set_night(_night_to)
 	subway.derailed.connect(func(p: Vector3, _s: float):
 		sfx.play("collapse_rumble", p, 2.0, 1.25, 0.5)
 		add_trauma(0.3))
@@ -152,6 +179,8 @@ func _parse_args() -> void:
 			target = Vector3(p[3], p[4], p[5])
 		elif a.begins_with("--quit-after="):
 			_quit_at = float(v)
+		elif a == "--night":
+			_night_to = 1.0
 		elif a == "--clean":
 			_clean = true
 		elif a == "--stats":
@@ -189,6 +218,8 @@ func _light() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+	_env = env
+	_sky = sm
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-57, -34, 0)
 	sun.light_energy = 1.15
@@ -197,7 +228,6 @@ func _light() -> void:
 	sun.shadow_blur = 1.2
 	sun.directional_shadow_max_distance = 130.0
 	add_child(sun)
-	RenderingServer.global_shader_parameter_set("night", 0.0)
 
 ## The rest of the city: streets and blocks around the site, scenery only.
 func _city() -> void:
@@ -249,6 +279,8 @@ func _city() -> void:
 					MeshUtil.add_box(bt, c + Vector3(rng.randf_range(-2, 2), h + 0.9, rng.randf_range(-2, 2)), Vector3(3.5, 1.8, 3.0), col.darkened(0.25))
 	var fm := ShaderMaterial.new()
 	fm.shader = load("res://scripts/facade.gdshader")
+	fm.set_shader_parameter("power", Vector3.ONE)
+	_facade = fm
 	bt.set_material(fm)
 	var blocks := MeshInstance3D.new()
 	blocks.mesh = bt.commit()
@@ -285,8 +317,8 @@ func _street_things() -> void:
 			_lamp(Vector3(6.2 * sx, 0, 11.0 * (i - 1.5) * 1.9), 0.0 if sx < 0 else PI)
 			if i in [0, 3]:
 				_lamp(Vector3(11.0 * (i - 1.5) * 1.9, 0, 6.2 * sx), -PI * 0.5 if sx > 0 else PI * 0.5)
-			_tree(Vector3(8.2 * sx, 0, 11.0 * (i - 1.5) * 1.9 + 5.0), i + (4 if sx > 0 else 0))
-			_tree(Vector3(11.0 * (i - 1.5) * 1.9 + 5.0, 0, 8.2 * sx), i + (12 if sx > 0 else 8))
+			_tree(Vector3(8.2 * sx, 0, TREES[i]), i + (4 if sx > 0 else 0))
+			_tree(Vector3(TREES[i], 0, 8.2 * sx), i + (12 if sx > 0 else 8))
 
 func _body(mass: float, fixed: bool) -> RigidBody3D:
 	var b := RigidBody3D.new()
@@ -324,12 +356,23 @@ func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
 					MeshUtil.add_box(st, Vector3(x, 0.34, z), Vector3(0.24, 0.26, 0.66), Color(0.09, 0.09, 0.10), Basis(Vector3.RIGHT, a0 * 0.5))
 				MeshUtil.add_box(st, Vector3(x * 1.13, 0.34, z), Vector3(0.05, 0.3, 0.3), Color(0.6, 0.62, 0.64))
 		for x: float in [-0.65, 0.65]:
-			MeshUtil.add_box(st, Vector3(x, 0.68, -2.15), Vector3(0.36, 0.16, 0.06), Color(1.0, 0.97, 0.85))
+			MeshUtil.add_box(st, Vector3(x, 0.68, -2.15), Vector3(0.36, 0.16, 0.06), Color(1.0, 0.97, 0.85, 0.0))      # glows at night
 			MeshUtil.add_box(st, Vector3(x, 0.72, 2.15), Vector3(0.36, 0.14, 0.06), Color(0.75, 0.08, 0.06)))
 	b.add_child(mi)
 	b.position = p
 	b.rotation.y = a
 	b.set_meta("driven", true)
+	var l := SpotLight3D.new()
+	l.name = "Beam"
+	l.position = Vector3(0, 0.75, -2.2)
+	l.rotation.x = -0.16
+	l.light_color = Color(1.0, 0.93, 0.78)
+	l.light_energy = 5.0
+	l.spot_range = 17.0
+	l.spot_angle = 26.0
+	l.light_specular = 0.2
+	l.visible = traffic != null and traffic.headlights
+	b.add_child(l)
 	return b
 
 ## Side outline extruded along x; the top edge can be narrower (w1) than the bottom (w0).
@@ -365,39 +408,175 @@ func _lamp(p: Vector3, a: float) -> void:
 		MeshUtil.add_box(st, Vector3(0, 0.25, 0), Vector3(0.36, 0.5, 0.36), c)
 		MeshUtil.add_box(st, Vector3(0, 3.2, 0), Vector3(0.16, 6.4, 0.16), c)
 		MeshUtil.add_box(st, Vector3(0.9, 6.35, 0), Vector3(1.9, 0.12, 0.12), c)
-		MeshUtil.add_box(st, Vector3(1.7, 6.28, 0), Vector3(0.7, 0.1, 0.28), Color(0.95, 0.93, 0.85))
 		MeshUtil.add_box(st, Vector3(0, -0.6, 0), Vector3(0.5, 1.2, 0.5), Color(0.62, 0.61, 0.59)))   # footing in the ground
 	b.add_child(mi)
 	b.position = p
 	b.rotation.y = a
+	var head := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.7, 0.1, 0.28)
+	head.mesh = bm
+	head.position = Vector3(1.7, 6.28, 0)
+	head.material_override = _lamp_off
+	b.add_child(head)
+	var l := SpotLight3D.new()
+	l.position = Vector3(1.7, 6.2, 0)
+	l.rotation.x = -PI * 0.5
+	l.light_color = Color(1.0, 0.80, 0.52)
+	l.light_energy = 14.0
+	l.spot_range = 15.0
+	l.spot_angle = 60.0
+	l.spot_angle_attenuation = 1.1
+	l.light_specular = 0.3
+	l.visible = false
+	b.add_child(l)
+	lamps.append({"body": b, "head": head, "light": l, "power": true, "at": randf_range(0.45, 0.75)})
+
+## Street lamps burn while it is dark, they have electricity and they still stand.
+func _show_lamps() -> void:
+	for l in lamps:
+		if not is_instance_valid(l.body):
+			continue
+		var on: bool = night > l.at and l.power and l.body.freeze
+		if on != l.light.visible:
+			l.light.visible = on
+			l.head.material_override = _lamp_on if on else _lamp_off
+
+## A root (or a branch of one): a few tapering pieces that dive away from the trunk.
+static func _root(st: SurfaceTool, rng: RandomNumberGenerator, from: Vector3, a: float, dive: float, thick: float, len: float, forks: int) -> void:
+	var at := from
+	var n := 3
+	for i in n:
+		var l := len / n
+		var dir := Vector3(cos(a) * cos(dive), -sin(dive), sin(a) * cos(dive))
+		var w := thick * (1.0 - i * 0.27)
+		var side := dir.cross(Vector3.UP).normalized()
+		MeshUtil.add_box(st, at + dir * l * 0.5, Vector3(w, w, l + w * 0.5), BARK.lightened(0.10 + 0.05 * i), Basis(side, dir.cross(side) * -1.0, -dir).orthonormalized())
+		at += dir * l
+		if forks > 0 and i < n - 1:
+			_root(st, rng, at, a + rng.randf_range(0.5, 1.0) * (1.0 if i % 2 == 0 else -1.0), dive + rng.randf_range(-0.15, 0.5), w * 0.6, len * rng.randf_range(0.4, 0.6), 0)
+		a += rng.randf_range(-0.35, 0.35)
+		dive = clampf(dive + rng.randf_range(-0.05, 0.35), 0.1, 1.35)
 
 func _tree(p: Vector3, i: int) -> void:
-	var b := _body(5.0, true)
+	var b := _body(6.0, true)
+	b.set_meta("tree", true)
 	_solid(b, Vector3(0.4, 3.4, 0.4), Vector3(0, 1.75, 0))
 	_solid(b, Vector3(1.8, 1.6, 1.8), Vector3(0, 4.0, 0))
 	var mi := MeshInstance3D.new()
 	mi.mesh = MeshUtil.cached("tree_roots_%d" % (i % 3), func(st: SurfaceTool):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = i % 3 + 2
-		var bark := Color(0.42, 0.30, 0.20)
-		MeshUtil.add_box(st, Vector3(0, 1.4, 0), Vector3(0.32, 3.0, 0.32), bark)
+		MeshUtil.add_box(st, Vector3(0, 1.4, 0), Vector3(0.32, 3.0, 0.32), BARK)
 		for k in 6:
 			var c: Color = [Color(0.27, 0.52, 0.24), Color(0.34, 0.60, 0.27), Color(0.22, 0.46, 0.22)][k % 3]
 			var o := Vector3(rng.randf_range(-0.75, 0.75), 3.3 + k * 0.32, rng.randf_range(-0.75, 0.75))
 			MeshUtil.add_box(st, o, Vector3.ONE * rng.randf_range(1.2, 1.9), c, Basis.from_euler(Vector3(rng.randf(), rng.randf() * TAU, rng.randf())))
-		# root ball: earth with roots growing out of it (seen when the tree is torn out)
-		MeshUtil.add_box(st, Vector3(0, -0.5, 0), Vector3(1.3, 0.9, 1.3), Color(0.36, 0.24, 0.16), Basis(Vector3.UP, 0.4))
-		for k in 9:
-			var a := k / 9.0 * TAU + rng.randf_range(-0.2, 0.2)
-			var dn := rng.randf_range(0.35, 1.1)
-			var dir := Vector3(cos(a) * cos(dn), -sin(dn), sin(a) * cos(dn))
-			var ln := rng.randf_range(1.3, 2.3)
-			var side := dir.cross(Vector3.UP).normalized()
-			MeshUtil.add_box(st, Vector3(0, -0.25, 0) + dir * ln * 0.5, Vector3(0.13, 0.13, ln), bark.lightened(0.12), Basis(side, dir.cross(side) * -1.0, -dir).orthonormalized()))
+		# the earth the roots hold on to, and the roots themselves: they reach out under the pavement,
+		# so a hole dug next to a tree cuts through them
+		var ring := []
+		for k in 8:
+			var a := k / 8.0 * TAU + rng.randf_range(-0.2, 0.2)
+			ring.append(Vector2(cos(a), sin(a)) * rng.randf_range(0.75, 1.0))
+		var earth := Color(0.36, 0.24, 0.16)
+		BlastFx._prism(st, ring, -0.12, -0.55, earth, 1.08, 0.8)
+		BlastFx._prism(st, ring, -0.55, -1.15, earth.darkened(0.12), 0.5, 1.08)
+		for k in 7:
+			_root(st, rng, Vector3(0, -0.3, 0), k / 7.0 * TAU + rng.randf_range(-0.25, 0.25), rng.randf_range(0.18, 0.6), 0.2, rng.randf_range(2.0, 3.0), 1)
+		_root(st, rng, Vector3(0, -0.8, 0), rng.randf() * TAU, 1.3, 0.18, 1.5, 1))
 	b.add_child(mi)
 	b.position = p
 	b.rotation.y = i * 1.3
-	b.scale = Vector3.ONE
+
+## How well the soil still holds a tree: x = share of its roots in solid ground, and the side that is gone.
+func _root_hold(p: Vector3) -> Array:
+	var held := 0
+	var gone := Vector3.ZERO
+	for k in 8:
+		var o := Vector3(cos(k / 8.0 * TAU), 0, sin(k / 8.0 * TAU)) * 1.7
+		if terrain.solid_at(p + o + Vector3(0, -1.0, 0)):
+			held += 1
+		else:
+			gone += o
+	if not terrain.solid_at(p + Vector3(0, -1.0, 0)):
+		held = 0
+	return [held / 8.0, gone.normalized()]
+
+## The tree comes out with its roots and a ball of earth; clods drop off and a pit stays behind.
+func _uproot(b: RigidBody3D, lean: Vector3) -> void:
+	var at := b.global_position
+	b.freeze = false
+	if terrain.solid_at(at + Vector3(0, -1, 0)):
+		terrain.carve(at + Vector3(0, -0.2, 0), 1.5, true)
+	if lean != Vector3.ZERO:
+		b.angular_velocity = Vector3.UP.cross(lean) * 1.1
+	fx.puff(at + Vector3(0, 0.3, 0), 1.3, 8)
+	for k in 5:
+		var c := blast_fx._chunk(Vector3.ONE * randf_range(0.3, 0.6), 2, false)
+		var a := randf() * TAU
+		c.position = at + Vector3(cos(a) * 1.3, 0.5, sin(a) * 1.3)
+		c.linear_velocity = Vector3(cos(a) * 2.0, randf_range(2.0, 5.0), sin(a) * 2.0)
+	sfx.play("wood_crack", at, -4.0, 1.0, 0.25, 0.12)
+	# the ball of earth starts to bump into things once it is out of its hole
+	get_tree().create_timer(0.6, false, true).timeout.connect(func():
+		if is_instance_valid(b):
+			var cs := CollisionShape3D.new()
+			var sh := SphereShape3D.new()
+			sh.radius = 0.75
+			cs.shape = sh
+			cs.position = Vector3(0, -0.5, 0)
+			b.add_child(cs))
+
+# ---------------------------------------------------------------- electricity, day and night
+
+func _wire_up() -> void:
+	for l in lamps:
+		grid.connect_load("lamp", l.body.position, PowerGrid.district(l.body.position), func(on: bool):
+			l.power = on
+			_show_lamps())
+	for s in towers:
+		var mine := {"on": true}
+		grid.connect_load("tower", s.position, PowerGrid.district(s.position), func(on: bool):
+			if on == mine.on:
+				return
+			mine.on = on
+			for p in s.pieces:
+				if is_instance_valid(p) and p.home and not p.released:
+					_piece_power(p, on))
+		s.piece_released.connect(func(p: Piece):      # a wall that has come off has no electricity
+			if p.home:
+				_piece_power(p, false))
+	grid.connect_load("signals", Vector3(0, 5, 0), "cross", func(on: bool): traffic.powered = on)
+	for k in 3:
+		var side: String = ["north", "east", "south"][k]
+		var at: Vector3 = [Vector3(0, 0, -60), Vector3(60, 0, 0), Vector3(0, 0, 60)][k]
+		grid.connect_load(side, at, side, func(on: bool):
+			var v: Vector3 = _facade.get_shader_parameter("power")
+			v[k] = 1.0 if on else 0.0
+			_facade.set_shader_parameter("power", v))
+
+func _piece_power(p: Piece, on: bool) -> void:
+	for c in p.get_children():
+		if c is MeshInstance3D:
+			c.material_override = null if on else MeshUtil.dark_material()
+
+## 0 day .. 1 night
+func set_night(n: float) -> void:
+	night = n
+	var dusk := 4.0 * n * (1.0 - n)
+	_sky.sky_top_color = Color(0.27, 0.50, 0.84).lerp(Color(0.035, 0.06, 0.16), n)
+	_sky.sky_horizon_color = Color(0.76, 0.84, 0.92).lerp(Color(0.14, 0.20, 0.37), n).lerp(Color(1.0, 0.56, 0.36), dusk * 0.7)
+	_sky.ground_horizon_color = _sky.sky_horizon_color
+	_sky.ground_bottom_color = Color(0.5, 0.52, 0.55).lerp(Color(0.04, 0.06, 0.12), n)
+	_env.fog_light_color = _sky.sky_horizon_color
+	_env.ambient_light_energy = lerpf(0.42, 1.5, n)
+	_env.glow_intensity = lerpf(0.3, 0.7, n)
+	sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(0.50, 0.64, 1.0), n).lerp(Color(1.0, 0.60, 0.36), dusk * 0.8)
+	sun.light_energy = lerpf(1.15, 0.32, n)
+	RenderingServer.global_shader_parameter_set("night", n)
+	blast_fx.set_night(n)
+	_show_lamps()
+	traffic.headlights = n > 0.4
 
 # ---------------------------------------------------------------- bombs
 
@@ -428,7 +607,7 @@ func drop(at: Vector3, i: int) -> void:
 func detonate(p: Vector3, r: float) -> void:
 	bombs += 1
 	terrain.carve(p, r)
-	fx.explosion(p + Vector3.UP * r * 0.15, r * 0.75, 0.0, false)
+	fx.explosion(p + Vector3.UP * r * 0.15, r * 0.75, night, false)
 	blast_fx.ground_blast(p, r)
 	sfx.play("explosion", p, 5.0, 1.1 - r * 0.035, 0.05)
 	if r > 5.0:
@@ -445,6 +624,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 	people.blast(c, r)
 	_loose.append_array(subway.blast(c, r))
 	_loose.append_array(water.blast(c, r, subway.breached, terrain.solid_at))
+	_loose.append_array(grid.blast(c, r, terrain.solid_at))
 	while _loose.size() > 150:
 		var old: RigidBody3D = _loose.pop_front()
 		if is_instance_valid(old):
@@ -474,7 +654,11 @@ func _on_carved(c: Vector3, r: float) -> void:
 		var off := b.global_position - c
 		var d := off.length()
 		var held := terrain.solid_at(b.global_position + Vector3(0, -1.0, 0))
-		if b.freeze and (d < r * 1.25 or not held):
+		if b.freeze and b.has_meta("tree"):
+			var h := _root_hold(b.global_position)
+			if d < r * 1.15 or h[0] < 0.55:
+				_uproot(b, h[1])
+		elif b.freeze and (d < r * 1.25 or not held):
 			b.freeze = false
 			b.position.y += 0.05
 		if b.freeze or d > r * 2.6:
@@ -489,6 +673,8 @@ func _on_carved(c: Vector3, r: float) -> void:
 		if is_instance_valid(b) and b.global_position.distance_to(c) < r * 1.8:
 			b.sleeping = false
 			b.apply_central_impulse((b.global_position - c).normalized() * b.mass * 5.0)
+	grid.refresh()      # a transformer box may have gone over
+	_show_lamps()
 	cost[2] = Time.get_ticks_usec() - t0
 	await get_tree().physics_frame
 	t0 = Time.get_ticks_usec()
@@ -522,6 +708,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_R:
 				Engine.time_scale = 1.0
 				get_tree().reload_current_scene()
+			KEY_N:
+				_night_to = 1.0 - _night_to
 			KEY_SPACE:
 				slow = not slow
 				if not _stopping:
@@ -586,6 +774,8 @@ func _process(dt: float) -> void:
 	if t >= _quit_at:
 		get_tree().quit()
 	var real_dt := dt / maxf(Engine.time_scale, 0.0001)
+	if night != _night_to:
+		set_night(move_toward(night, _night_to, real_dt / 3.0))
 	yaw += (_key(KEY_LEFT) - _key(KEY_RIGHT)) * real_dt * 1.2
 	pitch = clampf(pitch + (_key(KEY_DOWN) - _key(KEY_UP)) * real_dt * 0.8, deg_to_rad(-85), deg_to_rad(-8))
 	var move := Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W)).rotated(Vector3.UP, yaw)
@@ -637,7 +827,7 @@ func _build_hud() -> void:
 	hs.outline_color = Color(0.1, 0.15, 0.25, 0.8)
 	help = Label.new()
 	help.label_settings = hs
-	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
+	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · N day / night · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_left = 24

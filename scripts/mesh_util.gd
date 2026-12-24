@@ -2,6 +2,7 @@ class_name MeshUtil
 ## Builds low-poly meshes from coloured boxes merged into one surface (one draw call each).
 
 static var _mat: ShaderMaterial
+static var _dark: ShaderMaterial
 static var _cache := {}
 
 static func material() -> ShaderMaterial:
@@ -9,6 +10,14 @@ static func material() -> ShaderMaterial:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://scripts/lowpoly.gdshader")
 	return _mat
+
+## The same without electricity: no window glows at night.
+static func dark_material() -> ShaderMaterial:
+	if _dark == null:
+		_dark = ShaderMaterial.new()
+		_dark.shader = load("res://scripts/lowpoly.gdshader")
+		_dark.set_shader_parameter("power", 0.0)
+	return _dark
 
 ## Adds an axis-aligned box (optionally rotated by `b`) centred at `c`.
 static func add_box(st: SurfaceTool, c: Vector3, s: Vector3, col: Color, b := Basis.IDENTITY) -> void:

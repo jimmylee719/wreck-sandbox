@@ -31,6 +31,9 @@ class Car:
 	var nerve := randf_range(3.0, 8.0)
 	var still := 0.0             # seconds spent standing
 	var shocked := 0.0           # seconds the driver stays on the brake
+	var left := false            # will turn left at the crossing
+	var go := false              # and has a gap in the oncoming traffic
+	var back := 0.0              # seconds left of backing away from a dead end
 	var waiting := false         # off the map until its lane is free
 
 var terrain: DigTerrain
@@ -40,6 +43,14 @@ var cars: Array[Car] = []        # driven
 var wrecks: Array[RigidBody3D] = []
 var signals: Array = []          # [{body, axis, lamps}]
 var clock := 0.0
+var headlights := false:
+	set(on):
+		if on != headlights:
+			headlights = on
+			for c in cars:
+				c.body.get_node("Beam").visible = on
+var powered := true              # false: the lights are dark, everybody stops and goes in turn
+var turn_of: Car                 # who may cross while the lights are dark
 var _tick := 0
 var _box := BoxShape3D.new()
 var _lens := {}
@@ -65,14 +76,26 @@ static func right(d: Vector3) -> Vector3:
 
 # ---------------------------------------------------------------- lights
 
-## 0 green, 1 amber, 2 red, for cars driving along `d`.
+## 0 green, 1 amber, 2 red, -1 no electricity, for cars driving along `d`.
 func light(d: Vector3) -> int:
+	if not powered:
+		return -1
 	var half := GREEN + AMBER + CLEAR
 	var u := fposmod(clock - (half if absf(d.x) > 0.5 else 0.0), half * 2.0)
 	return 0 if u < GREEN else (1 if u < GREEN + AMBER else 2)
 
+## Amber: carry on when it is too late to stop gently and the line is reached before the red.
+func _makes_it(c: Car, to_line: float) -> bool:
+	if c.v * c.v / 22.0 > to_line:
+		return true
+	var half := GREEN + AMBER + CLEAR
+	var left := GREEN + AMBER - fposmod(clock - (half if absf(c.dir.x) > 0.5 else 0.0), half * 2.0)
+	return c.v * c.v / 9.0 > to_line and to_line < c.v * (left - 0.05)
+
 ## May someone on foot start across, walking along `d`? Only early in the green that runs their way.
 func walk(d: Vector3) -> bool:
+	if not powered:
+		return turn_of == null
 	var half := GREEN + AMBER + CLEAR
 	return fposmod(clock - (half if absf(d.x) > 0.5 else 0.0), half * 2.0) < 3.5
 
@@ -130,7 +153,7 @@ func _new_car(start: float) -> void:
 		if start > 0.0:
 			start = randf_range(0.0, REACH * 1.9)
 		_place(c)
-		if absf(c.pos.dot(c.dir)) > 15.0 and _lane_free(c, 9.0):
+		if absf(c.pos.dot(c.dir)) > 24.0 and _lane_free(c, 9.0):      # far enough to stop at a red light
 			c.waiting = false
 			c.v = c.vmax * 0.8
 			c.body.reset_physics_interpolation()
@@ -145,10 +168,20 @@ func _park(c: Car) -> void:
 	c.body.reset_physics_interpolation()
 
 func _route(c: Car) -> void:
+	c.left = false
+	c.go = false
+	c.back = 0.0
 	var d: Vector3 = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT].pick_random()
 	var r := right(d)
 	var p := -d * REACH + r * LANE
-	if randf() < 0.25:
+	var way := randf()
+	if way < 0.18:
+		const R := 5.0
+		var l := REACH + LANE - R
+		c.left = true
+		c.path = [{"p": p, "d": d, "len": l}, {"p": p + d * l, "d": d, "len": R * PI * 0.5, "turn": -1.0, "r": R},
+			{"p": r * (LANE - R) + d * LANE, "d": -r, "len": REACH + LANE - R}]
+	elif way < 0.4:
 		const R := 4.0
 		var l := REACH - LANE - R
 		var q := r * (LANE + R) - d * LANE      # where the bend ends
@@ -161,11 +194,13 @@ func _route(c: Car) -> void:
 func _turn_round(c: Car) -> void:
 	var d := c.dir
 	var p := c.pos - right(d) * LANE * 2.0
-	c.path = [{"p": c.pos, "d": d, "len": LANE * PI, "turn": -1.0, "r": LANE}, {"p": p, "d": -d, "len": REACH + d.dot(p)}]
+	c.path = [{"p": c.pos, "d": d, "len": LANE * PI, "turn": -1.0, "r": LANE, "u": true}, {"p": p, "d": -d, "len": REACH + d.dot(p)}]
 	c.s = 0.0
 	c.still = 0.0
 	c.gap = INF
 	c.why = ""
+	c.left = false
+	c.back = 0.0
 
 func _place(c: Car) -> void:
 	var g: Dictionary = c.path[0]
@@ -193,6 +228,8 @@ func _physics_process(dt: float) -> void:
 	clock += dt
 	_tick += 1
 	_show_lights()
+	if not powered:
+		_take_turns(dt)
 	for i in range(cars.size() - 1, -1, -1):
 		var c := cars[i]
 		if c.waiting:
@@ -222,14 +259,59 @@ func _physics_process(dt: float) -> void:
 				continue
 		_drive(c, dt)
 
+## Dark traffic lights: the car that has waited longest at the line goes next.
+func _take_turns(dt: float) -> void:
+	if turn_of:
+		_turn_time += dt
+		if turn_of in cars and not turn_of.waiting and turn_of.pos.dot(turn_of.dir) < 11.0 and turn_of.v + 8.0 > _turn_time:
+			return
+		turn_of = null
+	_turn_time = 0.0
+	var longest := 0.25
+	for c in cars:
+		var to_line := -c.pos.dot(c.dir) - STOP_AT
+		if not c.waiting and c.back <= 0.0 and to_line > -0.5 and to_line < 1.2 and not c.path[0].has("turn") and c.still > longest and c.why not in ["hole", "rubble", "car"]:
+			longest = c.still
+			turn_of = c
+	if turn_of:
+		turn_of.go = true
+
+var _turn_time := 0.0
+
+## Is the oncoming lane free for long enough to turn left across it?
+func _gap(c: Car) -> bool:
+	var coming := []
+	var plug := INF              # an oncoming car that waits to turn left itself holds up everybody behind it
+	for o in cars:
+		if o == c or o.waiting or o.dir.dot(c.dir) > -0.9 or o.pos.dot(right(c.dir)) > 0.0:
+			continue
+		var along := o.pos.dot(c.dir)
+		if along < -5.0:
+			continue
+		if o.left and not o.go and o.v < 1.0 and along > STOP_AT - 0.5 and along < STOP_AT + 1.5:
+			plug = along
+		coming.append([along, o.v])
+	for o in coming:
+		if o[0] < plug and o[0] < maxf(STOP_AT + 9.0, 8.0 + o[1] * 4.4):
+			return false
+	return true
+
 func _drive(c: Car, dt: float) -> void:
+	if c.back > 0.0:
+		_back_off(c, dt)
+		return
 	var gap := c.gap
 	var why := c.why
 	# the stop line
 	var to_line := -c.pos.dot(c.dir) - STOP_AT
 	if not c.path[0].has("turn") and to_line > -0.4 and to_line < 60.0:
 		var l := light(c.dir)
-		if (l == 2 or (l == 1 and c.v * c.v / 9.0 < to_line)) and to_line < gap:
+		if l > 0 and to_line > 0.3:
+			c.go = false
+		elif l == 0 and c.left and not c.go and to_line < 14.0 and (_tick % 6 == 0) and _gap(c):
+			c.go = true
+		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and turn_of != c)
+		if held and to_line < gap:
 			gap = maxf(to_line, 0.0)
 			why = "light"
 	var want := minf(c.vmax, sqrt(2.0 * 4.0 * maxf(gap - 0.3, 0.0)))
@@ -246,8 +328,11 @@ func _drive(c: Car, dt: float) -> void:
 		if why != "light" and randf() < dt * 0.12:
 			honk.emit(c.pos)
 		var patience := 2.5 if why in ["hole", "rubble"] else ((c.nerve if c.jam else 40.0) if why == "car" else INF)
-		if c.still > patience and not c.path[0].has("turn") and absf(c.pos.dot(c.dir)) > 10.0 and _can_turn(c):
-			_turn_round(c)
+		if c.still > patience and not c.path[0].has("turn") and absf(c.pos.dot(c.dir)) > 10.0 and _tick % 12 == 0:
+			if _can_turn(c):
+				_turn_round(c)
+			else:
+				c.back = 6.0
 	elif c.v > 0.5:
 		c.still = 0.0
 	c.s += c.v * dt
@@ -261,6 +346,40 @@ func _drive(c: Car, dt: float) -> void:
 			return
 	_place(c)
 	_move(c)
+
+## No room to turn beside a hole or a heap of rubble: reverse until there is.
+func _back_off(c: Car, dt: float) -> void:
+	c.back -= dt
+	c.v = 0.0
+	if _tick % 6 == 0:
+		if absf(c.pos.dot(c.dir)) > 10.0 and _can_turn(c):
+			_turn_round(c)
+			return
+		c.go = _room_behind(c)
+	if c.go and c.s > 1.0:
+		c.s -= 1.9 * dt
+		_place(c)
+		_move(c)
+	elif c.back < 5.0:
+		c.back = 0.0             # boxed in: wait and try again
+	if c.back <= 0.0:
+		c.go = false
+
+func _room_behind(c: Car) -> bool:
+	if not terrain.solid_at(c.pos - c.dir * 3.6 + Vector3(0, -1, 0)):
+		return false
+	var r := right(c.dir)
+	for o in cars:
+		var rel := o.pos - c.pos
+		var a := -rel.dot(c.dir)
+		if o != c and not o.waiting and a > 0.0 and a < 6.6 and absf(rel.dot(r)) < 2.4:
+			return false
+	for p in people.list:
+		var rel: Vector3 = p.pos - c.pos
+		var a := -rel.dot(c.dir)
+		if a > 0.0 and a < 4.5 and absf(rel.dot(r)) < 1.6 and p.on_ground():
+			return false
+	return _blocker(c, c.pos - c.dir * 3.1 + Vector3(0, 0.95, 0), c.dir, Vector3(1.7, 1.0, 1.2)) == null
 
 func _move(c: Car) -> void:
 	c.body.global_transform = Transform3D(Basis(Vector3.UP, atan2(-c.dir.x, -c.dir.z)), c.pos + Vector3(0, 0.02, 0))
@@ -282,7 +401,7 @@ func _look(c: Car) -> void:
 	c.gap = INF
 	c.why = ""
 	c.jam = false
-	if c.path[0].get("turn", 0.0) < 0.0:      # turning round: that side was clear, never mind what is ahead
+	if c.path[0].has("u"):      # turning round: that side was clear, never mind what is ahead
 		return
 	var sight := 5.0 + c.v * 2.0
 	var r := right(c.dir)
@@ -357,6 +476,7 @@ func _wreck(i: int, vel: Vector3) -> void:
 	cars.remove_at(i)
 	var was := c.body.freeze
 	c.body.remove_meta("driven")
+	c.body.get_node("Beam").visible = false
 	c.body.freeze = false
 	c.body.sleeping = false
 	if was:

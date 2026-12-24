@@ -84,8 +84,9 @@ func solid_at(p: Vector3) -> bool:
 func busy() -> bool:
 	return _task != -1 or not _queue.is_empty()
 
-func carve(center: Vector3, radius: float) -> void:
-	_queue.append([center, radius])
+## `quiet`: no blast, just earth that comes away (nothing reacts to it, no soot).
+func carve(center: Vector3, radius: float, quiet := false) -> void:
+	_queue.append([center, radius, quiet])
 
 func _process(_dt: float) -> void:
 	if _task != -1 and WorkerThreadPool.is_task_completed(_task):
@@ -100,6 +101,8 @@ func _process(_dt: float) -> void:
 		var cuts: Array = _job.cuts
 		_job = {}
 		for c in cuts:
+			if c[2]:
+				continue
 			_burns.append(Vector4(c[0].x, c[0].y, c[0].z, c[1]))
 			if _burns.size() > 16:
 				_burns.pop_front()

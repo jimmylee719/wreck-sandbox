@@ -202,5 +202,23 @@
     "licence": "earshot 輸出可商用、免標示",
     "prompt": "city/street",
     "as_is": true
+  },
+  "power_down": {
+    "file": "power_down.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "switch/industrial"
+  },
+  "wood_crack": {
+    "file": "wood_crack.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "twigs/snap"
+  },
+  "spark_zap_1": {
+    "file": "spark_zap_1.wav",
+    "maker": "MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py）",
+    "licence": "Apache-2.0（模型）；輸出為本專案自有",
+    "prompt": "A torn live power cable short-circuits: one sharp loud electric spark crack followed by crackling electrical arcing, close up, dry, no music."
   }
 }

@@ -49,6 +49,10 @@ func _ready() -> void:
 	st.set_material(_clod_mat)
 	_clod = st.commit()
 
+## Dust does not shine: at night it is only as bright as the street around it.
+func set_night(n: float) -> void:
+	_smoke.albedo_color = Color.WHITE.lerp(Color(0.17, 0.19, 0.27), n)
+
 func _burst(pos: Vector3, mesh: Mesh, amount: int, life: float, pm: ParticleProcessMaterial, explosive := 0.95) -> void:
 	var p := GPUParticles3D.new()
 	p.one_shot = true
