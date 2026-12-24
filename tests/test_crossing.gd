@@ -1,6 +1,7 @@
 extends SceneTree
 ## The crossing (C01–C04): holes, subway, water main, undermined towers.
 ##   godot --headless --path . --script res://tests/test_crossing.gd
+## Three parts that can run side by side: add `-- --part=1` (holes, water, subway), `2` (traffic, people) or `3` (towers).
 var fails := 0
 func check(name: String, ok: bool, info := "") -> void:
 	print("%s  %s  %s" % ["PASS" if ok else "FAIL", name, info])
@@ -38,6 +39,15 @@ func _initialize() -> void:
 	create_timer(200.0, true, false, true).timeout.connect(func():      # a script error must not hang the run
 		print("FAIL  timed out")
 		quit(99))
+	var args := OS.get_cmdline_user_args()
+	var all := not ("--part=1" in args or "--part=2" in args or "--part=3" in args)
+	if all or "--part=1" in args: await ground()
+	if all or "--part=2" in args: await street_life()
+	if all or "--part=3" in args: await towers()
+	print("%s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
+	quit(fails)
+
+func ground() -> void:
 	var c := await fresh()
 	check("street is flat before any bomb", absf(depth(c, 3, 20)) < 0.05 and absf(depth(c, 25, 1)) < 0.05)
 	check("train runs", c.subway.running and c.subway.cars.size() == Subway.CARS)
@@ -99,8 +109,8 @@ func _initialize() -> void:
 	check("things that fall into the water splash", c.water.splashes > 0, "splashes=%d" % c.water.splashes)
 	check("train, water jet and splash sounds load", c.sfx.has("train_pass") and c.sfx.has("water_jet_loop") and c.sfx.has("water_splash"))
 
-	# traffic and people
-	c = await fresh()
+func street_life() -> void:
+	var c := await fresh()
 	seed(4)
 	var ran_red := 0
 	var crossed := 0
@@ -113,8 +123,8 @@ func _initialize() -> void:
 		await physics_frame
 		for car in c.traffic.cars:
 			if car.waiting or car.path[0].has("turn"): continue
-			var line: float = -car.pos.dot(car.dir) - Traffic.STOP_AT
-			if line < 0.0 and line > -0.12 and car.v > 1.0 and c.traffic.light(car.dir) == 2: ran_red += 1
+			var line: float = -car.along() - Traffic.STOP_AT
+			if line < 0.0 and line > -0.12 and car.v > 1.0 and c.traffic.light(car.dir, car.at) == 2: ran_red += 1
 		if i % 10 == 0:
 			for a in c.traffic.cars.size():
 				var p: Traffic.Car = c.traffic.cars[a]
@@ -143,8 +153,9 @@ func _initialize() -> void:
 	var lying: int = c.people.list.filter(func(w): return w.state == People.FLY).size()
 	check("people who were thrown get up again", lying == 0, "still lying=%d" % lying)
 
-	# undermining: a tower whose ground is gone comes down, the far one stays
-	c = await fresh()
+# undermining: a tower whose ground is gone comes down, the far one stays
+func towers() -> void:
+	var c := await fresh()
 	var s: Structure = c.towers[3]
 	var far: Structure = c.towers[1]
 	var h0 := s.standing_height()
@@ -152,5 +163,3 @@ func _initialize() -> void:
 	for i in 300: await physics_frame
 	check("undermined tower comes down", s.standing_height() < h0 * 0.5, "%.1f -> %.1f m" % [h0, s.standing_height()])
 	check("tower across the street stands", far.standing_height() > 14.0, "%.1f m" % far.standing_height())
-	print("%s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
-	quit(fails)

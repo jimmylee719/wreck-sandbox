@@ -22,7 +22,7 @@ func blow(c: Node, at: Vector3, r: float) -> void:
 	while c.terrain.busy() or c.reacting > 0: await process_frame
 
 func lit(c: Node) -> int:
-	return c.lamps.filter(func(l): return l.light.visible).size()
+	return c.lamps.filter(func(l): return l.on).size()
 
 func dark_windows(s: Structure) -> int:
 	return s.pieces.filter(func(p): return is_instance_valid(p) and p.home and not p.released and p.get_children().any(func(m): return m is MeshInstance3D and m.material_override != null)).size()
@@ -74,24 +74,32 @@ func electricity() -> void:
 	check("a knocked-over transformer darkens its corner only", dark_windows(c.towers[0]) > 5 and dark_windows(c.towers[1]) == 0)
 
 	# the main feed: all dark, and traffic goes in turns
-	c.grid.blast(Vector3(-20, 0, -7.8), 4.0, c.terrain.solid_at)
+	c.grid.blast(Vector3(2 - PowerGrid.END, 0, -7.8), 4.0, c.terrain.solid_at)
 	for i in 90: await physics_frame
 	await process_frame
 	check("without the feed everything is dark", lit(c) == 0 and not c.traffic.powered and c.grid.loads.all(func(l): return not l.on), "lit=%d" % lit(c))
 	var passed := {}
 	var both := 0
+	var samples := 0
 	var overlaps := 0
 	for i in 1500:
 		await physics_frame
 		if i % 5: continue
-		var inside: Array = c.traffic.cars.filter(func(k): return not k.waiting and maxf(absf(k.pos.x), absf(k.pos.z)) < 5.0)
-		for k in inside: passed[k] = true
-		if i > 400 and inside.size() > 1: both += 1
-		for a in inside:
-			for b in inside:
-				if a != b and a.pos.distance_to(b.pos) < 1.9: overlaps += 1
-	check("dark traffic lights: cars still get across", passed.size() > 3, "cars=%d" % passed.size())
-	check("dark traffic lights: one at a time", overlaps == 0 and both < 40, "together=%d overlaps=%d" % [both, overlaps])
+		var at := {}
+		for k in c.traffic.cars:
+			if not k.waiting and maxf(absf(k.pos.x - k.at.x), absf(k.pos.z - k.at.z)) < 5.0:
+				at[k.at] = at.get(k.at, []) + [k]
+		for node in at:
+			var inside: Array = at[node]
+			for k in inside: passed[k] = true
+			if i > 400:
+				samples += 1
+				if inside.size() > 1: both += 1
+			for a in inside:
+				for b in inside:
+					if a != b and a.pos.distance_to(b.pos) < 1.9: overlaps += 1
+	check("dark traffic lights: cars still get across", passed.size() > 60, "cars=%d" % passed.size())
+	check("dark traffic lights: one at a time", overlaps == 0 and both < samples * 0.05, "together=%d of %d overlaps=%d" % [both, samples, overlaps])
 
 func turns_and_trees() -> void:
 	# left turns
@@ -111,16 +119,14 @@ func turns_and_trees() -> void:
 
 	# trees
 	c = await fresh()
-	var trees: Array = c.props.filter(func(b): return b.has_meta("tree"))
-	check("trees stand off the road", trees.all(func(b): return minf(absf(b.position.x), absf(b.position.z)) > 7.0))
-	var near: RigidBody3D = null
-	var other: RigidBody3D = null
-	for b in trees:
-		if b.position.distance_to(Vector3(-8.2, 0, 36)) < 1.0: near = b
-		if b.position.distance_to(Vector3(8.2, 0, -27)) < 1.0: other = b
-	await blow(c, Vector3(-5.5, 0, 33), 4.0)
+	var trees: Array = c.scenery.items.filter(func(i): return i.kind in ["tree", "palm"])
+	check("trees stand off the roads and outside the buildings", trees.all(func(i): return City.ground_kind(i.at) != 0 and City.building_at(i.at.x, i.at.z, 0.3) == null), "trees=%d" % trees.size())
+	var other: Scenery.Item = c.scenery.near(Vector3(8.2, 0, -27), 1.0)[0]
+	var tree: Scenery.Item = c.scenery.near(Vector3(-8.2, 0, 27), 1.0)[0]
+	await blow(c, Vector3(-5.5, 0, 24), 4.0)
+	var near := tree.body
 	var clods: int = c.blast_fx.chunks.size()
 	for i in 240: await physics_frame
 	check("a tree by the hole comes out with its roots", not near.freeze and near.global_basis.y.y < 0.8 and near.global_position.y > -20.0, "upright=%.2f clods=%d" % [near.global_basis.y.y, clods])
-	check("a tree far away keeps standing", other.freeze)
+	check("a tree far away keeps standing", other.standing())
 	check("electric and wood sounds load", c.sfx.has("spark_zap") and c.sfx.has("power_down") and c.sfx.has("wood_crack"))

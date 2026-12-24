@@ -1,15 +1,16 @@
 class_name People
 extends Node3D
-## People on the pavements of the crossing. They walk, wait for their green and use the zebra crossings.
+## People on the pavements round the place the player looks at (the rest of the district is too far away to
+## see them; they turn up as the camera moves on). They walk, wait for their green and use the zebra crossings.
 ## When something blows up they run for it; close ones are bowled over by the blast (or by falling
 ## debris), then get up again and run. Nobody bleeds and nobody dies.
 
 signal scream(pos: Vector3)
 
 const PAVE := 7.3                # middle of the pavement, from the middle of the street
-const ARM := 55.0                # they turn back before the next cross street
-const GONE := 105.0
-const TOTAL := 90
+const NEAR := 105.0              # they live this close to where the player looks
+const GONE := 105.0              # from the blast: far enough to be out of the story
+const TOTAL := 130
 
 enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY }
 
@@ -19,7 +20,7 @@ class Person:
 	var state := 0
 	var pos := Vector3.ZERO
 	var goal := Vector3.ZERO     # without the personal offset
-	var corner := Vector3.ZERO   # the corner they belong to
+	var corner := Vector3.ZERO   # the street corner they come from
 	var off := Vector3.ZERO
 	var dir := Vector3.FORWARD
 	var speed := 1.4
@@ -34,8 +35,7 @@ class Person:
 
 var traffic: Traffic
 var terrain: DigTerrain
-var towers: Array[Structure] = []
-var blocks: Array[Rect2] = []    # buildings that cannot fall
+var focus := Vector3.ZERO        # where the player looks
 var list: Array[Person] = []
 var last_blast := -99.0
 var clock := 0.0
@@ -59,7 +59,7 @@ func setup() -> void:
 		p.speed = randf_range(1.15, 1.75)
 		p.phase = randf() * TAU
 		list.append(p)
-		_arrive(p, randf_range(0.0, ARM - PAVE))
+		_arrive(p, 0.0)
 
 static func _build() -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -82,12 +82,39 @@ static func _build() -> ArrayMesh:
 	st.set_material(m)
 	return st.commit()
 
-## Comes into the picture on some pavement, `out` metres from its corner.
-func _arrive(p: Person, out: float) -> void:
-	p.corner = Vector3([-PAVE, PAVE].pick_random(), 0, [-PAVE, PAVE].pick_random())
-	var arm := Vector3(signf(p.corner.x), 0, 0) if randf() < 0.5 else Vector3(0, 0, signf(p.corner.z))
-	p.pos = p.corner + arm * out + p.off
-	p.goal = p.corner if randf() < 0.6 else p.corner + arm * (ARM - PAVE)
+## The street corner in the quadrant of a crossing that `p` is in.
+static func corner_of(p: Vector3) -> Vector3:
+	var at := City.crossing_at(p)
+	return at + Vector3(PAVE if p.x > at.x else -PAVE, 0, PAVE if p.z > at.z else -PAVE)
+
+## The next street corner along the pavement in direction `d`, or the same one if the town ends there.
+static func _along(corner: Vector3, d: Vector3) -> Vector3:
+	var next := corner + d * (City.BLOCK - PAVE * 2.0)
+	return next if City.is_crossing(City.crossing_at(corner) + d * City.BLOCK) else corner
+
+## The two ways along the pavement (away from the crossing) from a street corner.
+static func _arms(corner: Vector3) -> Array:
+	var at := City.crossing_at(corner)
+	return [Vector3(signf(corner.x - at.x), 0, 0), Vector3(0, 0, signf(corner.z - at.z))]
+
+## Comes into the picture on some pavement, at least `out` metres from where the player looks.
+func _arrive(p: Person, out: float) -> bool:
+	var a := randf() * TAU
+	var q := focus + Vector3(cos(a), 0, sin(a)) * sqrt(randf_range(out * out, NEAR * NEAR))
+	if maxf(absf(q.x), absf(q.z)) > City.EDGE + PAVE:      # grass and sea: that part of the crowd stays away
+		return false
+	p.corner = corner_of(q)
+	var arm: Vector3 = _arms(p.corner).pick_random()
+	p.goal = _along(p.corner, arm)
+	if p.goal == p.corner:
+		return false
+	p.pos = p.corner.lerp(p.goal, randf()) + p.off
+	if p.pos.distance_to(focus) < out:
+		return false
+	if randf() < 0.5:
+		var c := p.corner
+		p.corner = p.goal
+		p.goal = c
 	p.floor_y = 0.0
 	p.crossing = false
 	p.state = WALK
@@ -95,33 +122,34 @@ func _arrive(p: Person, out: float) -> void:
 	p.dir = (p.goal - p.pos).normalized()
 	_show(p, 0.0, 0.0)
 	p.node.reset_physics_interpolation()
+	return true
 
 func _next(p: Person) -> void:
 	p.crossing = false
-	if p.goal.distance_to(p.corner) > 1.0:      # end of the pavement: walk back
-		p.goal = p.corner
-		return
-	var sx := signf(p.corner.x)
-	var sz := signf(p.corner.z)
-	match randi() % 4:
-		0: p.goal = p.corner + Vector3(sx * randf_range(12.0, ARM - PAVE), 0, 0)
-		1: p.goal = p.corner + Vector3(0, 0, sz * randf_range(12.0, ARM - PAVE))
-		2:
-			p.goal = Vector3(-p.corner.x, 0, p.corner.z)
-			p.state = WAIT
-		3:
-			p.goal = Vector3(p.corner.x, 0, -p.corner.z)
-			p.state = WAIT
+	p.corner = p.goal
+	var arms := _arms(p.corner)
+	var way := randi() % 4
+	if way < 2:                  # along the block
+		p.goal = _along(p.corner, arms[way])
+	if way >= 2 or p.goal == p.corner:      # across the street
+		p.goal = p.corner - arms[way % 2] * PAVE * 2.0
+		p.state = WAIT
 
 # ---------------------------------------------------------------- every tick
+
+var _was := Vector3.ZERO         # where the player looked a moment ago
 
 func _physics_process(dt: float) -> void:
 	clock += dt
 	_tick += 1
+	_was = _was.lerp(focus, 0.02)
 	for i in list.size():
 		var p := list[i]
 		p.time += dt
 		var think := (_tick + i) % 4 == 0
+		if think and p.state != AWAY and p.state != FLY and p.pos.distance_squared_to(focus) > 140.0 * 140.0:
+			_leave(p)            # the player has moved on
+			p.time = 0.0
 		match p.state:
 			WALK:
 				var to := p.goal + p.off - p.pos
@@ -144,10 +172,9 @@ func _physics_process(dt: float) -> void:
 				_step(p, v, dt, 0.55, 0.0)
 			WAIT:
 				p.dir = (p.goal - p.corner).normalized()
-				if think and traffic.walk(p.dir):
+				if think and traffic.walk(p.dir, City.crossing_at(p.pos)):
 					p.state = WALK
 					p.crossing = true
-					p.corner = p.goal
 				_show(p, 0.0, 0.0)
 			REACT:      # freeze for a moment, look at it
 				var see := p.fear - p.pos
@@ -165,7 +192,7 @@ func _physics_process(dt: float) -> void:
 					if not _steer(p, away.normalized()):
 						continue
 				_step(p, 3.4 + p.speed * 1.4, dt, 1.0, 1.0 if i % 3 == 0 else 0.0)
-				if maxf(absf(p.pos.x), absf(p.pos.z)) > GONE:
+				if p.pos.distance_to(p.fear) > GONE:
 					_leave(p)
 				elif p.time > 9.0 + p.speed * 4.0:
 					_calm(p)
@@ -185,8 +212,8 @@ func _physics_process(dt: float) -> void:
 				if think and _ground(p, p.pos) == 1 and p.state == STUCK:
 					_throw(p, Vector3.ZERO)
 			AWAY:
-				if p.time > 0.0 and clock - last_blast > 22.0:
-					_arrive(p, ARM - PAVE - 0.5)
+				if p.time > 0.0 and think and (clock - last_blast > 22.0 or focus.distance_to(p.fear) > 170.0):
+					_arrive(p, 0.0 if focus.distance_to(_was) > 60.0 else 75.0)
 
 func _step(p: Person, v: float, dt: float, swing: float, arms: float) -> void:
 	p.pos += p.dir * v * dt
@@ -224,15 +251,7 @@ func _ground(p: Person, at: Vector3) -> int:
 	return 0
 
 func _inside(at: Vector3) -> bool:
-	var q := Vector2(at.x, at.z)
-	for s in towers:
-		var w := Vector2(s.bays_x, s.bays_z) * 3.0 + Vector2.ONE * 1.4
-		if Rect2(Vector2(s.position.x, s.position.z) - w * 0.5, w).has_point(q):
-			return true
-	for r in blocks:
-		if r.has_point(q):
-			return true
-	return false
+	return City.building_at(at.x, at.z, 0.45) != null
 
 ## Picks the free direction closest to `want`. Returns false when the person was knocked over.
 func _steer(p: Person, want: Vector3) -> bool:
@@ -249,18 +268,13 @@ func _steer(p: Person, want: Vector3) -> bool:
 	return true
 
 func _turn_back(p: Person) -> void:
-	if p.crossing:
-		p.corner = Vector3(-p.corner.x, 0, p.corner.z) if absf(p.dir.x) > 0.5 else Vector3(p.corner.x, 0, -p.corner.z)
-		p.goal = p.corner
-	elif p.goal == p.corner:
-		var out := p.pos - p.corner
-		p.goal = p.corner + (Vector3(signf(p.corner.x), 0, 0) if absf(out.x) > absf(out.z) else Vector3(0, 0, signf(p.corner.z))) * (ARM - PAVE)
-	else:
-		p.goal = p.corner
+	var c := p.corner
+	p.corner = p.goal
+	p.goal = c
 
 ## Off the pavement (after running): walk round what is in the way. True if that was the case.
 func _onto_pavement(p: Person) -> bool:
-	if minf(absf(p.pos.x), absf(p.pos.z)) < PAVE + 1.6:
+	if City.ground_kind(p.pos) != 2:
 		return false
 	return _steer(p, p.dir) and _nudge(p)
 
@@ -271,10 +285,8 @@ func _nudge(p: Person) -> bool:
 func _calm(p: Person) -> void:
 	p.state = WALK
 	p.crossing = false
-	p.corner = Vector3(PAVE * (1.0 if p.pos.x > 0.0 else -1.0), 0, PAVE * (1.0 if p.pos.z > 0.0 else -1.0))
-	var a := Vector3(p.corner.x, 0, clampf(absf(p.pos.z), PAVE, ARM) * signf(p.corner.z))
-	var b := Vector3(clampf(absf(p.pos.x), PAVE, ARM) * signf(p.corner.x), 0, p.corner.z)
-	p.goal = a if a.distance_to(p.pos) < b.distance_to(p.pos) else b
+	p.goal = corner_of(p.pos)
+	p.corner = _along(p.goal, _arms(p.goal).pick_random())
 
 func _leave(p: Person) -> void:
 	p.state = AWAY

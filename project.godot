@@ -26,6 +26,7 @@ window/size/viewport_height=900
 3d/physics_engine="Jolt Physics"
 jolt_physics_3d/simulation/velocity_steps=12
 jolt_physics_3d/simulation/position_steps=3
+jolt_physics_3d/limits/max_bodies=40960
 common/physics_interpolation=true
 
 [rendering]

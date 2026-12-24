@@ -9,6 +9,7 @@
 | 大樓、吊車、小鎮、車、樹、雲、TNT 的模型與顏色 | GDScript 程序化建模（`scripts/mesh_util.gd`、`structure.gd`、`crane.gd`、`town.gd`） | 本專案自有 |
 | 路口原型：可挖的地面、地鐵、水管、街道、遠景大樓、碎石煙塵 | GDScript 與 shader 程序化（`scripts/dig_terrain.gd`、`subway.gd`、`water_main.gd`、`blast_fx.gd`、`crossing.gd`、`soil／pool／facade.gdshader`） | 本專案自有 |
 | `media/crossing/target_A、B`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1007） | Apache-2.0（模型）；輸出為本專案自有 |
+| `media/crossing/target_district.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1011） | Apache-2.0（模型）；輸出為本專案自有 |
 | 地面格線 | shader（`scripts/ground.gdshader`） | 本專案自有 |
 | 煙塵、碎屑、爆炸光 | CPUParticles3D／程式 | 本專案自有 |
 

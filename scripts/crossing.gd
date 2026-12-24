@@ -1,39 +1,34 @@
 extends Node3D
-## C01–C04: one street crossing, from the rooftops down to the bedrock. Drop bombs on it.
+## C01–C09, C13: a city district on an island, from the rooftops down to the bedrock. Drop bombs on it.
 ##   godot --path . res://crossing.tscn
 ## For recordings and tests (after `--`):  --drop=x,z,size@t   --shot=/path.png@t   --cam=yaw,pitch,dist,x,y,z
 ##   --quit-after=s   --clean   --stats
 
 const SIZES := [4.0, 7.0, 11.0]
 const NAMES := ["small bomb", "big bomb", "bunker buster"]
-const TOWERS := [      # x, z, bays x, bays z, floors, wall, stripe
-	[15.2, 15.2, 3, 3, 3, Color(0.86, 0.85, 0.83), Color(0.36, 0.44, 0.52)],
-	[-15.2, 15.2, 3, 3, 5, Color(0.88, 0.56, 0.36), Color(0.72, 0.36, 0.20)],
-	[-15.2, -15.2, 3, 3, 8, Color(0.84, 0.83, 0.81), Color(0.86, 0.38, 0.22)],
-	[15.2, -15.2, 3, 3, 9, Color(0.90, 0.80, 0.58), Color(0.62, 0.46, 0.28)],
-	[15.2, -29.0, 3, 2, 7, Color(0.74, 0.80, 0.84), Color(0.28, 0.40, 0.52)],
-	[-29.5, 15.2, 2, 3, 7, Color(0.82, 0.82, 0.82), Color(0.30, 0.50, 0.46)]]
-
-const TREES := [-27.0, -15.5, 15.5, 36.0]      # along the pavement: clear of the corners
 const BARK := Color(0.42, 0.30, 0.20)
 
 var terrain: DigTerrain
 var subway: Subway
-var water: WaterMain
+var water: WaterMain                   # under the middle street
+var waters: Array[WaterMain] = []      # one per east-west street
 var grid: PowerGrid
-var lamps: Array = []                  # [{body, head, light, power, at}]
+var buildings: Buildings
+var scenery: Scenery
+var lamps: Array = []                  # [{item, light, power, at, on}]
+var _heads: MultiMesh                  # the lit heads of the street lamps
+var _dark := Image.create(10, 10, false, Image.FORMAT_L8)      # which blocks have electricity, for the ground shader
+var _dark_tex: ImageTexture
+var _sea: ShaderMaterial
 var night := 0.0                       # 0 day .. 1 night
 var _night_to := 0.0
 var _sky: ProceduralSkyMaterial
 var _env: Environment
-var _facade: ShaderMaterial
 var _lamp_on := StandardMaterial3D.new()
-var _lamp_off := StandardMaterial3D.new()
 var towers: Array[Structure] = []
 var props: Array[RigidBody3D] = []     # cars, lamps, trees: fixed ones let go when the ground under them goes
 var traffic: Traffic
 var people: People
-var blocks: Array[Rect2] = []          # scenery buildings near the site
 var fx: Fx
 var blast_fx: BlastFx
 var sfx: Sfx
@@ -55,6 +50,7 @@ var trauma := 0.0
 var shake_strength := 1.0
 var slow := false
 var _shake_t := 0.0
+var _wind := 0.0
 var _stop_id := 0
 var _stopping := false
 var _orbiting := false
@@ -67,7 +63,7 @@ var _quit_at := INF
 var _frames := 0
 var _slowest: Array = []
 var _acc := 0.0
-var _train_sound: AudioStreamPlayer3D
+var _train_sounds: Array[AudioStreamPlayer3D] = []
 var _jet_sound: AudioStreamPlayer3D
 var _loose: Array[RigidBody3D] = []     # tunnel and pipe bits
 
@@ -75,26 +71,30 @@ func _ready() -> void:
 	Engine.time_scale = 1.0
 	_parse_args()
 	_light()
+	Engine.max_physics_steps_per_frame = 2      # when it gets too much, time slows down instead of the picture stuttering
+	City.plan()
 	terrain = DigTerrain.new()
 	add_child(terrain)
-	for d in TOWERS:
-		var w: float = d[2] * 3.0 + 1.0
-		var l: float = d[3] * 3.0 + 1.0
-		terrain.no_rim.append(Rect2(d[0] - w * 0.5, d[1] - l * 0.5, w, l))
 	terrain.setup([Subway.void_box()] as Array[AABB])
 	terrain.carved.connect(_on_carved)
-	_city()
+	_dark.fill(Color.WHITE)
+	_dark_tex = ImageTexture.create_from_image(_dark)
+	terrain.mat.set_shader_parameter("power_tex", _dark_tex)
+	_ocean()
 	subway = Subway.new()
 	add_child(subway)
-	water = WaterMain.new()
-	add_child(water)
+	for k in range(-City.R, City.R + 1):
+		var w := WaterMain.new()
+		w.position.z = k * City.BLOCK
+		add_child(w)
+		waters.append(w)
+	water = waters[City.R]
 	grid = PowerGrid.new()
 	add_child(grid)
 	grid.setup(func() -> RigidBody3D:
 		var b := _body(6.0, true)
 		_solid(b, Vector3(0.95, 1.5, 1.7), Vector3(0, 0.8, 0))
 		return b)
-	_lamp_off.albedo_color = Color(0.95, 0.93, 0.85)
 	_lamp_on.albedo_color = Color(1.0, 0.86, 0.6)
 	_lamp_on.emission_enabled = true
 	_lamp_on.emission = Color(1.0, 0.78, 0.45)
@@ -106,28 +106,25 @@ func _ready() -> void:
 			c.queue_free()
 	blast_fx = BlastFx.new()
 	add_child(blast_fx)
-	water.mist = blast_fx.puff_mesh
+	for w in waters:
+		w.mist = blast_fx.puff_mesh
 	for r in SIZES:
 		blast_fx.prepare(r)
 	sfx = Sfx.new()
 	add_child(sfx)
 	sfx.make_loop("ambience_wind_loop", self, -24.0)
-	for d in TOWERS:
-		_tower(d)
-	_street_things()
+	buildings = Buildings.new()
+	add_child(buildings)
+	buildings.built.connect(_on_built)
+	buildings.setup(towers)
+	var poles := _street_things()
 	traffic = Traffic.new()
 	traffic.terrain = terrain
 	traffic.make_car = _car
 	add_child(traffic)
-	traffic.setup(26, func() -> RigidBody3D:
-		var b := _body(4.0, true)
-		_solid(b, Vector3(0.3, 5.8, 0.3), Vector3(0, 2.9, 0))
-		_solid(b, Vector3(0.62, 1.7, 0.36), Vector3(-3.5, 5.3, 0))
-		return b)
+	traffic.setup(150, poles)
 	people = People.new()
 	people.terrain = terrain
-	people.towers = towers
-	people.blocks = blocks
 	people.traffic = traffic
 	add_child(people)
 	people.setup()
@@ -143,22 +140,28 @@ func _ready() -> void:
 	subway.derailed.connect(func(p: Vector3, _s: float):
 		sfx.play("collapse_rumble", p, 2.0, 1.25, 0.5)
 		add_trauma(0.3))
-	water.burst.connect(func(p: Vector3):
-		if _jet_sound == null:
-			_jet_sound = sfx.make_loop("water_jet_loop", water, 0.0) as AudioStreamPlayer3D
-		_jet_sound.position = p)
-	_train_sound = AudioStreamPlayer3D.new()
-	_train_sound.stream = sfx.clip("train_pass")
-	_train_sound.unit_size = 24.0
-	subway.cars[1].add_child(_train_sound)
-	subway.passing.connect(func():
-		_train_sound.volume_db = -3.0 if subway.breached else -13.0      # muffled while it is underground
-		_train_sound.play())
-	subway.derailed.connect(func(_p: Vector3, _s: float): _train_sound.stop())
+	for w in waters:
+		w.burst.connect(func(p: Vector3):
+			if _jet_sound == null:
+				_jet_sound = sfx.make_loop("water_jet_loop", self, 0.0) as AudioStreamPlayer3D
+			_jet_sound.position = p)
+	for tr in subway.trains:
+		var ps := AudioStreamPlayer3D.new()
+		ps.stream = sfx.clip("train_pass")
+		ps.unit_size = 24.0
+		tr.cars[1].add_child(ps)
+		_train_sounds.append(ps)
+	subway.passing.connect(func(k: int):
+		_train_sounds[k].volume_db = -3.0 if subway.open_near(target, 40.0) else -13.0      # muffled while it is underground
+		_train_sounds[k].play())
+	subway.derailed.connect(func(_p: Vector3, _s: float):
+		for k in subway.trains.size():
+			if not subway.trains[k].running:
+				_train_sounds[k].stop())
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	cam.near = 0.3
-	cam.far = 1500.0
+	cam.far = 3500.0
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	_build_hud()
@@ -213,7 +216,7 @@ func _light() -> void:
 	env.glow_intensity = 0.3
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.76, 0.84, 0.92)
-	env.fog_density = 0.0016
+	env.fog_density = 0.00016
 	env.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -229,73 +232,42 @@ func _light() -> void:
 	sun.directional_shadow_max_distance = 130.0
 	add_child(sun)
 
-## The rest of the city: streets and blocks around the site, scenery only.
-func _city() -> void:
-	var edge := DigTerrain.HALF - 0.5
-	var far := 900.0
+## The sea: rings of water from just inside the coast out to the horizon.
+func _ocean() -> void:
+	_sea = ShaderMaterial.new()
+	_sea.shader = load("res://scripts/water.gdshader")
+	_sea.set_shader_parameter("noise_tex", Island._noise())
+	_sea.set_shader_parameter("deep", Color(0.05, 0.40, 0.60))
+	const RINGS := [4.0, 9.0, 15.0, 22.0, 32.0, 45.0, 62.0, 85.0, 120.0, 180.0, 280.0, 500.0, 1200.0, 3200.0]
+	const N := 160
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_normal(Vector3.UP)
-	var body := StaticBody3D.new()
-	for r in [[-far, -far, far, -edge], [-far, edge, far, far], [-far, -edge, -edge, edge], [edge, -edge, far, edge]]:
-		var a := Vector3(r[0], 0, r[1])
-		var b := Vector3(r[2], 0, r[1])
-		var c := Vector3(r[2], 0, r[3])
-		var d := Vector3(r[0], 0, r[3])
-		for v in [a, b, c, a, c, d]:
-			st.add_vertex(v)
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(r[2] - r[0], 1.5, r[3] - r[1])
-		cs.shape = bs
-		cs.position = Vector3((r[0] + r[2]) * 0.5, -0.75, (r[1] + r[3]) * 0.5)
-		body.add_child(cs)
-	add_child(body)
-	st.set_material(terrain.mat)
-	var ground := MeshInstance3D.new()
-	ground.mesh = st.commit()
-	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ground)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5
-	var bt := SurfaceTool.new()
-	bt.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cols := [Color(0.80, 0.79, 0.77), Color(0.84, 0.58, 0.42), Color(0.70, 0.76, 0.80), Color(0.88, 0.80, 0.64), Color(0.62, 0.64, 0.68)]
-	for gx in range(-5, 5):
-		for gz in range(-5, 5):
-			for i in 3:
-				for k in 3:
-					var c := Vector3(gx * 68.0 + 18.0 + i * 16.0, 0, gz * 68.0 + 18.0 + k * 16.0)
-					if absf(c.x) < 47.0 and absf(c.z) < 47.0:
-						continue
-					if rng.randf() < 0.12:
-						continue
-					var h := 3.0 * rng.randi_range(4, 11) + (18.0 if rng.randf() < 0.15 else 0.0)
-					var s := Vector3(rng.randf_range(9.5, 13.5), h, rng.randf_range(9.5, 13.5))
-					var col: Color = cols[rng.randi() % cols.size()]
-					if maxf(absf(c.x), absf(c.z)) < 130.0:
-						blocks.append(Rect2(c.x - s.x * 0.5 - 0.5, c.z - s.z * 0.5 - 0.5, s.x + 1.0, s.z + 1.0))
-					MeshUtil.add_box(bt, c + Vector3(0, h * 0.5, 0), s, col)
-					MeshUtil.add_box(bt, c + Vector3(rng.randf_range(-2, 2), h + 0.9, rng.randf_range(-2, 2)), Vector3(3.5, 1.8, 3.0), col.darkened(0.25))
-	var fm := ShaderMaterial.new()
-	fm.shader = load("res://scripts/facade.gdshader")
-	fm.set_shader_parameter("power", Vector3.ONE)
-	_facade = fm
-	bt.set_material(fm)
-	var blocks := MeshInstance3D.new()
-	blocks.mesh = bt.commit()
-	add_child(blocks)
+	for r in RINGS.size():
+		for k in N + 1:
+			var a := float(k) / N * TAU
+			var rad: float = lerpf(City.coast(a), City.COAST * 1.12, smoothstep(60.0, 500.0, RINGS[r])) + RINGS[r]
+			st.set_normal(Vector3.UP)
+			st.set_uv(Vector2(RINGS[r], a))
+			st.add_vertex(Vector3(cos(a) * rad, City.SEA_Y, sin(a) * rad))
+	for r in RINGS.size() - 1:
+		for k in N:
+			var v := r * (N + 1) + k
+			for i in [v, v + N + 1, v + 1, v + 1, v + N + 1, v + N + 2]:
+				st.add_index(i)
+	st.set_material(_sea)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
 
-func _tower(d: Array) -> void:
-	var s := Structure.new()
-	s.bays_x = d[2]
-	s.bays_z = d[3]
-	s.floors = d[4]
-	s.wall_col = d[5]
-	s.stripe_col = d[6]
-	s.position = Vector3(d[0], 0, d[1])
-	add_child(s)
-	towers.append(s)
+## A breakable building has taken the place of a painted one.
+func _on_built(s: Structure) -> void:
+	s.piece_released.connect(func(p: Piece):      # a wall that has come off has no electricity
+		if p.home:
+			_piece_power(p, false))
+	var b: City.Building = City.buildings[s.home_seed - 1]
+	if not buildings.lit[b]:
+		_tower_power(s, false)
 	s.piece_crushed.connect(func(p: Piece):
 		fx.puff(p.global_position, 1.5, 6)
 		sfx.play("concrete_break", p.global_position, -4.0, 0.8, 0.09))
@@ -307,18 +279,92 @@ func _tower(d: Array) -> void:
 	s.group_landed.connect(func(pos: Vector3, speed: float, n: int):
 		var big := clampf(n / 120.0 * speed / 7.0, 0.2, 1.0)
 		sfx.play("collapse_rumble", pos, linear_to_db(big) + 2.0, 1.0, 1.2, 0.05)
-		add_trauma(0.2 + big * 0.5)
+		add_trauma((0.2 + big * 0.5) * clampf(160.0 / maxf(pos.distance_to(cam.global_position), 1.0), 0.2, 1.0))
+		traffic.watch_out(pos, 26.0)
+		scenery.ensure(pos, 18.0)
 		for i in 3:
 			fx.puff(pos + Vector3(randf_range(-4, 4), 0, randf_range(-3, 3)), 2.4 * big + 0.8, 12, true))
 
-func _street_things() -> void:
-	for sx: float in [-1.0, 1.0]:
-		for i in 4:
-			_lamp(Vector3(6.2 * sx, 0, 11.0 * (i - 1.5) * 1.9), 0.0 if sx < 0 else PI)
-			if i in [0, 3]:
-				_lamp(Vector3(11.0 * (i - 1.5) * 1.9, 0, 6.2 * sx), -PI * 0.5 if sx > 0 else PI * 0.5)
-			_tree(Vector3(8.2 * sx, 0, TREES[i]), i + (4 if sx > 0 else 0))
-			_tree(Vector3(TREES[i], 0, 8.2 * sx), i + (12 if sx > 0 else 8))
+## Street lamps, traffic lights and trees. Returns the traffic lights for the traffic: [item, crossing, direction].
+func _street_things() -> Array:
+	scenery = Scenery.new()
+	add_child(scenery)
+	scenery.make = _real
+	scenery.add_mesh("lamp", _lamp_mesh())
+	scenery.add_mesh("signal", _signal_mesh())
+	var wind := ShaderMaterial.new()
+	wind.shader = load("res://scripts/palm.gdshader")
+	for v in 3:
+		scenery.add_mesh("tree%d" % v, _tree_mesh(v))
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for part in Beach.palm_parts(v):
+			st.append_from(part[0], 0, Transform3D(Basis.IDENTITY, part[1]))
+		scenery.add_mesh("palm%d" % v, st.commit(), wind)
+	for l in City.lamps:
+		var item := scenery.add("lamp", "lamp", l[0], l[1])
+		var li := SpotLight3D.new()
+		li.transform = Scenery.xform(item) * Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(1.7, 6.2, 0))
+		li.light_color = Color(1.0, 0.80, 0.52)
+		li.light_energy = 14.0
+		li.spot_range = 15.0
+		li.spot_angle = 60.0
+		li.spot_angle_attenuation = 1.1
+		li.light_specular = 0.3
+		li.distance_fade_enabled = true      # further away the ground shader paints the light
+		li.distance_fade_begin = 95.0
+		li.distance_fade_length = 40.0
+		li.visible = false
+		add_child(li)
+		lamps.append({"item": item, "light": li, "power": true, "at": randf_range(0.45, 0.75), "on": false})
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.74, 0.13, 0.32)
+	bm.material = _lamp_on
+	_heads = MultiMesh.new()
+	_heads.transform_format = MultiMesh.TRANSFORM_3D
+	_heads.mesh = bm
+	_heads.instance_count = lamps.size()
+	var mi := MultiMeshInstance3D.new()
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.multimesh = _heads
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	for i in lamps.size():
+		_heads.set_instance_transform(i, HIDDEN)
+	var i := 0
+	for p in City.street_trees + City.park_trees:
+		i += 1
+		scenery.add("tree", "tree%d" % (i % 3), p, i * 1.3)
+	for p in City.palms:
+		i += 1
+		scenery.add("palm", "palm%d" % (i % 3), p - Vector3(0, 0.1, 0), i * 2.1, 0.85 + (i % 7) * 0.045)
+	var poles := []
+	for c in Traffic.corners():
+		var d: Vector3 = c[1]
+		poles.append([scenery.add("signal", "signal", c[0] + d * 12.6 + Traffic.right(d) * 6.3, atan2(-d.x, -d.z)), c[0], d])
+	scenery.finish()
+	return poles
+
+const HIDDEN := Transform3D(Basis(Vector3(0.0001, 0, 0), Vector3(0, 0.0001, 0), Vector3(0, 0, 0.0001)), Vector3(0, -90, 0))
+
+## The body of a street lamp, tree... once a blast comes near.
+func _real(i: Scenery.Item) -> RigidBody3D:
+	var b := _body({"lamp": 3.0, "signal": 4.0, "tree": 6.0, "palm": 5.0}[i.kind], true)
+	match i.kind:
+		"lamp":
+			_solid(b, Vector3(0.3, 6.4, 0.3), Vector3(0, 3.2, 0))
+		"signal":
+			_solid(b, Vector3(0.3, 5.8, 0.3), Vector3(0, 2.9, 0))
+			_solid(b, Vector3(0.62, 1.7, 0.36), Vector3(-3.5, 5.3, 0))
+		"tree":
+			b.set_meta("tree", true)
+			_solid(b, Vector3(0.4, 3.4, 0.4), Vector3(0, 1.75, 0))
+			_solid(b, Vector3(1.8, 1.6, 1.8), Vector3(0, 4.0, 0))
+		"palm":
+			var top := Beach.trunk_point(int(i.mesh.right(1)), 1.0) * i.size
+			_solid(b, Vector3(0.45, top.y * 0.5, 0.45), top * 0.25)
+			_solid(b, Vector3(0.45, top.y * 0.5, 0.45), Vector3(top.x * 0.6, top.y * 0.75, 0))
+	return b
 
 func _body(mass: float, fixed: bool) -> RigidBody3D:
 	var b := RigidBody3D.new()
@@ -358,6 +404,7 @@ func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
 		for x: float in [-0.65, 0.65]:
 			MeshUtil.add_box(st, Vector3(x, 0.68, -2.15), Vector3(0.36, 0.16, 0.06), Color(1.0, 0.97, 0.85, 0.0))      # glows at night
 			MeshUtil.add_box(st, Vector3(x, 0.72, 2.15), Vector3(0.36, 0.14, 0.06), Color(0.75, 0.08, 0.06)))
+	mi.visibility_range_end = 620.0
 	b.add_child(mi)
 	b.position = p
 	b.rotation.y = a
@@ -371,6 +418,9 @@ func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
 	l.spot_range = 17.0
 	l.spot_angle = 26.0
 	l.light_specular = 0.2
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 110.0
+	l.distance_fade_length = 40.0
 	l.visible = traffic != null and traffic.headlights
 	b.add_child(l)
 	return b
@@ -399,48 +449,35 @@ static func _extrude(st: SurfaceTool, pts: Array, w0: float, w1: float, col: Col
 		BlastFx._face(st, [l[0], l[i], l[i + 1]], Vector3.LEFT, col)
 		BlastFx._face(st, [r[0], r[i], r[i + 1]], Vector3.RIGHT, col)
 
-func _lamp(p: Vector3, a: float) -> void:
-	var b := _body(3.0, true)
-	_solid(b, Vector3(0.3, 6.4, 0.3), Vector3(0, 3.2, 0))
-	var mi := MeshInstance3D.new()
-	mi.mesh = MeshUtil.cached("lamp", func(st: SurfaceTool):
+func _lamp_mesh() -> ArrayMesh:
+	return MeshUtil.cached("lamp", func(st: SurfaceTool):
 		var c := Color(0.20, 0.22, 0.25)
 		MeshUtil.add_box(st, Vector3(0, 0.25, 0), Vector3(0.36, 0.5, 0.36), c)
 		MeshUtil.add_box(st, Vector3(0, 3.2, 0), Vector3(0.16, 6.4, 0.16), c)
 		MeshUtil.add_box(st, Vector3(0.9, 6.35, 0), Vector3(1.9, 0.12, 0.12), c)
+		MeshUtil.add_box(st, Vector3(1.7, 6.28, 0), Vector3(0.7, 0.1, 0.28), Color(0.95, 0.93, 0.85))
 		MeshUtil.add_box(st, Vector3(0, -0.6, 0), Vector3(0.5, 1.2, 0.5), Color(0.62, 0.61, 0.59)))   # footing in the ground
-	b.add_child(mi)
-	b.position = p
-	b.rotation.y = a
-	var head := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.7, 0.1, 0.28)
-	head.mesh = bm
-	head.position = Vector3(1.7, 6.28, 0)
-	head.material_override = _lamp_off
-	b.add_child(head)
-	var l := SpotLight3D.new()
-	l.position = Vector3(1.7, 6.2, 0)
-	l.rotation.x = -PI * 0.5
-	l.light_color = Color(1.0, 0.80, 0.52)
-	l.light_energy = 14.0
-	l.spot_range = 15.0
-	l.spot_angle = 60.0
-	l.spot_angle_attenuation = 1.1
-	l.light_specular = 0.3
-	l.visible = false
-	b.add_child(l)
-	lamps.append({"body": b, "head": head, "light": l, "power": true, "at": randf_range(0.45, 0.75)})
+
+func _signal_mesh() -> ArrayMesh:
+	return MeshUtil.cached("signal", func(st: SurfaceTool):
+		var c := Color(0.20, 0.22, 0.25)
+		MeshUtil.add_box(st, Vector3(0, 0.25, 0), Vector3(0.4, 0.5, 0.4), c)
+		MeshUtil.add_box(st, Vector3(0, 2.9, 0), Vector3(0.18, 5.8, 0.18), c)
+		MeshUtil.add_box(st, Vector3(-1.9, 5.7, 0), Vector3(3.9, 0.14, 0.14), c)
+		MeshUtil.add_box(st, Vector3(-3.5, 5.3, 0), Vector3(0.62, 1.7, 0.36), Color(0.11, 0.12, 0.13))
+		for k in 3:              # unlit; Traffic draws the lit one over it
+			MeshUtil.add_box(st, Vector3(-3.5, 4.78 + k * 0.52, 0.16), Vector3(0.34, 0.34, 0.1), [Color(0.04, 0.24, 0.10), Color(0.26, 0.18, 0.03), Color(0.26, 0.05, 0.04)][k])
+		MeshUtil.add_box(st, Vector3(0, -0.6, 0), Vector3(0.5, 1.2, 0.5), Color(0.62, 0.61, 0.59)))
 
 ## Street lamps burn while it is dark, they have electricity and they still stand.
 func _show_lamps() -> void:
-	for l in lamps:
-		if not is_instance_valid(l.body):
-			continue
-		var on: bool = night > l.at and l.power and l.body.freeze
-		if on != l.light.visible:
+	for i in lamps.size():
+		var l: Dictionary = lamps[i]
+		var on: bool = night > l.at and l.power and l.item.standing()
+		if on != l.on:
+			l.on = on
 			l.light.visible = on
-			l.head.material_override = _lamp_on if on else _lamp_off
+			_heads.set_instance_transform(i, Scenery.xform(l.item) * Transform3D(Basis.IDENTITY, Vector3(1.7, 6.28, 0)) if on else HIDDEN)
 
 ## A root (or a branch of one): a few tapering pieces that dive away from the trunk.
 static func _root(st: SurfaceTool, rng: RandomNumberGenerator, from: Vector3, a: float, dive: float, thick: float, len: float, forks: int) -> void:
@@ -458,13 +495,8 @@ static func _root(st: SurfaceTool, rng: RandomNumberGenerator, from: Vector3, a:
 		a += rng.randf_range(-0.35, 0.35)
 		dive = clampf(dive + rng.randf_range(-0.05, 0.35), 0.1, 1.35)
 
-func _tree(p: Vector3, i: int) -> void:
-	var b := _body(6.0, true)
-	b.set_meta("tree", true)
-	_solid(b, Vector3(0.4, 3.4, 0.4), Vector3(0, 1.75, 0))
-	_solid(b, Vector3(1.8, 1.6, 1.8), Vector3(0, 4.0, 0))
-	var mi := MeshInstance3D.new()
-	mi.mesh = MeshUtil.cached("tree_roots_%d" % (i % 3), func(st: SurfaceTool):
+func _tree_mesh(i: int) -> ArrayMesh:
+	return MeshUtil.cached("tree_roots_%d" % (i % 3), func(st: SurfaceTool):
 		var rng := RandomNumberGenerator.new()
 		rng.seed = i % 3 + 2
 		MeshUtil.add_box(st, Vector3(0, 1.4, 0), Vector3(0.32, 3.0, 0.32), BARK)
@@ -484,9 +516,6 @@ func _tree(p: Vector3, i: int) -> void:
 		for k in 7:
 			_root(st, rng, Vector3(0, -0.3, 0), k / 7.0 * TAU + rng.randf_range(-0.25, 0.25), rng.randf_range(0.18, 0.6), 0.2, rng.randf_range(2.0, 3.0), 1)
 		_root(st, rng, Vector3(0, -0.8, 0), rng.randf() * TAU, 1.3, 0.18, 1.5, 1))
-	b.add_child(mi)
-	b.position = p
-	b.rotation.y = i * 1.3
 
 ## How well the soil still holds a tree: x = share of its roots in solid ground, and the side that is gone.
 func _root_hold(p: Vector3) -> Array:
@@ -530,30 +559,47 @@ func _uproot(b: RigidBody3D, lean: Vector3) -> void:
 # ---------------------------------------------------------------- electricity, day and night
 
 func _wire_up() -> void:
+	var by_block := {}
 	for l in lamps:
-		grid.connect_load("lamp", l.body.position, PowerGrid.district(l.body.position), func(on: bool):
-			l.power = on
-			_show_lamps())
-	for s in towers:
-		var mine := {"on": true}
-		grid.connect_load("tower", s.position, PowerGrid.district(s.position), func(on: bool):
-			if on == mine.on:
-				return
-			mine.on = on
-			for p in s.pieces:
-				if is_instance_valid(p) and p.home and not p.released:
-					_piece_power(p, on))
-		s.piece_released.connect(func(p: Piece):      # a wall that has come off has no electricity
-			if p.home:
-				_piece_power(p, false))
-	grid.connect_load("signals", Vector3(0, 5, 0), "cross", func(on: bool): traffic.powered = on)
-	for k in 3:
-		var side: String = ["north", "east", "south"][k]
-		var at: Vector3 = [Vector3(0, 0, -60), Vector3(60, 0, 0), Vector3(0, 0, 60)][k]
-		grid.connect_load(side, at, side, func(on: bool):
-			var v: Vector3 = _facade.get_shader_parameter("power")
-			v[k] = 1.0 if on else 0.0
-			_facade.set_shader_parameter("power", v))
+		var b := City.block_of(l.item.at.x, l.item.at.z)
+		b = Vector2i(clampi(b.x, -City.R, City.R - 1), clampi(b.y, -City.R, City.R - 1))
+		if not by_block.has(b):
+			by_block[b] = []
+		by_block[b].append(l)
+	for bx in range(-City.R, City.R):
+		for bz in range(-City.R, City.R):
+			var id := Vector2i(bx, bz)
+			var mine := {"on": true}
+			grid.connect_load("block", Vector3(bx + 0.5, 0.1, bz + 0.5) * City.BLOCK, PowerGrid.box_name(id), func(on: bool):
+				if on == mine.on:
+					return
+				mine.on = on
+				for l in by_block.get(id, []):
+					l.power = on
+				_show_lamps()
+				_dark.set_pixel(bx + 5, bz + 5, Color.WHITE if on else Color.BLACK)
+				_dark_tex.update(_dark)
+				for b: City.Building in City.by_block.get(id, []):
+					buildings.set_lit(b, on)
+					if buildings.real.has(b):
+						_tower_power(buildings.real[b], on))
+	for i in range(-City.R, City.R + 1):
+		for k in range(-City.R, City.R + 1):
+			var at := Vector3(i, 0, k) * City.BLOCK
+			var row := maxi(k, 1 - City.R)
+			var run := "cross" if at == Vector3.ZERO else (("w%d" if i <= 0 else "e%d") % row if row != 0 else ("feed" if i < 0 else "east"))
+			grid.connect_load("signals", at + Vector3(0, 5, 0), run, func(on: bool):
+				if on:
+					traffic.dark.erase(at)
+				else:
+					traffic.dark[at] = true)
+	for side in ["north", "east", "south"]:      # only to ask whether the electricity still gets there
+		grid.connect_load(side, Vector3.ZERO, side, func(_on: bool): pass)
+
+func _tower_power(s: Structure, on: bool) -> void:
+	for p in s.pieces:
+		if is_instance_valid(p) and p.home and not p.released:
+			_piece_power(p, on)
 
 func _piece_power(p: Piece, on: bool) -> void:
 	for c in p.get_children():
@@ -580,12 +626,9 @@ func set_night(n: float) -> void:
 
 # ---------------------------------------------------------------- bombs
 
-func ground_kind(p: Vector3) -> int:
-	var near := minf(absf(p.x), absf(p.z))
-	return 0 if near < 5.4 else (1 if near < 9.2 else 2)
-
 func drop(at: Vector3, i: int) -> void:
 	var r: float = SIZES[i]
+	buildings.prepare(at, r)      # while it falls
 	var b := MeshInstance3D.new()
 	b.mesh = MeshUtil.cached("bomb", func(st: SurfaceTool):
 		_extrude(st, [Vector2(-1.0, -0.35), Vector2(0.7, -0.35), Vector2(1.2, 0.0), Vector2(0.7, 0.35), Vector2(-1.0, 0.35)], 0.35, 0.35, Color(0.22, 0.26, 0.24))
@@ -612,7 +655,7 @@ func detonate(p: Vector3, r: float) -> void:
 	sfx.play("explosion", p, 5.0, 1.1 - r * 0.035, 0.05)
 	if r > 5.0:
 		sfx.play("collapse_rumble", p, 0.0, 0.85, 0.3)
-	add_trauma(0.45 + r * 0.05)
+	add_trauma((0.45 + r * 0.05) * clampf(160.0 / maxf(p.distance_to(cam.global_position), 1.0), 0.15, 1.0))
 	hit_stop(0.06 + r * 0.006)
 
 ## The hole is there: now everything on it, in it and around it reacts. Spread over a few ticks,
@@ -620,10 +663,13 @@ func detonate(p: Vector3, r: float) -> void:
 func _on_carved(c: Vector3, r: float) -> void:
 	reacting += 1
 	var t0 := Time.get_ticks_usec()
+	scenery.ensure(c, r * 2.6 + 14.0)
+	buildings.ensure(c, r)
 	traffic.blast(c, r)
 	people.blast(c, r)
 	_loose.append_array(subway.blast(c, r))
-	_loose.append_array(water.blast(c, r, subway.breached, terrain.solid_at))
+	for w in waters:
+		_loose.append_array(w.blast(c, r, subway.open_near(c, 45.0), terrain.solid_at))
 	_loose.append_array(grid.blast(c, r, terrain.solid_at))
 	while _loose.size() > 150:
 		var old: RigidBody3D = _loose.pop_front()
@@ -632,9 +678,11 @@ func _on_carved(c: Vector3, r: float) -> void:
 	cost[0] = Time.get_ticks_usec() - t0
 	await get_tree().physics_frame
 	t0 = Time.get_ticks_usec()
-	for s in towers:
-		var near := Vector2(maxf(absf(c.x - s.position.x) - s.bays_x * 1.5, 0.0), maxf(absf(c.z - s.position.z) - s.bays_z * 1.5, 0.0)).length()
-		if near > r * 3.2:
+	for s: Structure in towers.duplicate():
+		if not is_instance_valid(s):
+			continue
+		var near := Vector2(maxf(absf(c.x - s.position.x) - s.bays_x * s.bay * 0.5, 0.0), maxf(absf(c.z - s.position.z) - s.bays_z * s.bay * 0.5, 0.0)).length()
+		if near > r * Buildings.REACH:
 			continue
 		if near < r * 1.7:
 			s.explode(c, 520.0 * r, r * 1.6)
@@ -643,7 +691,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 		for p in s.pieces:       # the pressure wave takes the windows
 			if p.glass and is_instance_valid(p):
 				var d := p.global_position.distance_to(c) / r
-				if d < 3.0 and randf() < 1.25 - d * 0.4:
+				if d < Buildings.REACH and randf() < 1.25 - d * 0.4:
 					s.shatter_window(p, clampf(1.5 - d * 0.4, 0.3, 1.2))
 	cost[1] = Time.get_ticks_usec() - t0
 	await get_tree().physics_frame
@@ -679,7 +727,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 	await get_tree().physics_frame
 	t0 = Time.get_ticks_usec()
 	if c.y < r * 0.5:      # a bomb on a roof throws no road about
-		blast_fx.rubble(c, r, ground_kind, terrain.solid_at)
+		blast_fx.rubble(c, r, City.ground_kind, terrain.solid_at)
 	cost[3] = Time.get_ticks_usec() - t0
 	reacting -= 1
 	if _stats:
@@ -701,6 +749,8 @@ func hit_stop(d: float) -> void:
 # ---------------------------------------------------------------- input, camera, HUD
 
 func _unhandled_input(e: InputEvent) -> void:
+	if _quit_at < INF:           # a scripted run: nobody is playing, stray clicks do not count
+		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_1, KEY_2, KEY_3:
@@ -730,24 +780,27 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP:
 			dist = maxf(10.0, dist * 0.92)
 		elif e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			dist = minf(140.0, dist * 1.08)
+			dist = minf(520.0, dist * 1.08)
 	elif e is InputEventMouseMotion and _orbiting:
 		yaw -= e.relative.x * 0.005
 		pitch = clampf(pitch - e.relative.y * 0.004, deg_to_rad(-85), deg_to_rad(-8))
 
 func _key(k: Key) -> float:
-	return 1.0 if Input.is_physical_key_pressed(k) else 0.0
+	return 1.0 if _quit_at == INF and Input.is_physical_key_pressed(k) else 0.0
 
 ## Things falling into the water splash.
 func _splashes(dt: float) -> void:
-	if water.pools.is_empty():
+	var wet: Array[WaterMain] = waters.filter(func(w): return not w.pools.is_empty())
+	if wet.is_empty():
 		return
-	var lists: Array = [props, blast_fx.chunks, _loose, subway.cars]
+	var lists: Array = [props, blast_fx.chunks, _loose]
+	for tr in subway.trains:
+		lists.append(tr.cars)
 	for s in towers:
 		lists.append(s.dynamic)
 	for l in lists:
 		for b in l:
-			if is_instance_valid(b) and not b.freeze and not b.sleeping and water.dip(b, dt):
+			if is_instance_valid(b) and not b.freeze and not b.sleeping and wet.any(func(w): return w.dip(b, dt)):
 				sfx.play("water_splash", b.global_position, -4.0, clampf(1.25 - b.mass * 0.012, 0.6, 1.2), 0.09, 0.12)
 
 func _physics_process(dt: float) -> void:
@@ -755,8 +808,9 @@ func _physics_process(dt: float) -> void:
 	_splashes(dt)
 	if _jet_sound:      # quieter as the pressure drops
 		var age: float = INF
-		for j in water.jets:
-			age = minf(age, j[4])
+		for w in waters:
+			for j in w.jets:
+				age = minf(age, j[4])
 		_jet_sound.volume_db = lerpf(0.0, -12.0, smoothstep(2.0, 7.0, age)) if age < INF else -60.0
 	for d in _drops:
 		if t >= d[0] and d.size() == 3:
@@ -764,7 +818,7 @@ func _physics_process(dt: float) -> void:
 			drop(d[1], d[2])
 	for c: Vector2 in _clicks:
 		var from := cam.project_ray_origin(c)
-		var q := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(c) * 500.0)
+		var q := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(c) * 1500.0)
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if hit:
 			drop(hit.position, size_i)
@@ -780,8 +834,14 @@ func _process(dt: float) -> void:
 	pitch = clampf(pitch + (_key(KEY_DOWN) - _key(KEY_UP)) * real_dt * 0.8, deg_to_rad(-85), deg_to_rad(-8))
 	var move := Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W)).rotated(Vector3.UP, yaw)
 	target += move * real_dt * dist * 0.6
-	target.x = clampf(target.x, -38, 38)
-	target.z = clampf(target.z, -38, 38)
+	target.x = clampf(target.x, -350, 350)
+	target.z = clampf(target.z, -350, 350)
+	people.focus = target
+	subway.focus = target
+	sun.directional_shadow_max_distance = clampf(dist * 2.6, 130.0, 750.0)
+	_wind += real_dt
+	RenderingServer.global_shader_parameter_set("wind_phase", fposmod(_wind / Island.WAVE_LOOP, 1.0))
+	_sea.set_shader_parameter("phase", fposmod(_wind / Island.WAVE_LOOP, 1.0))
 	cam.global_position = target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.look_at(target)
 	trauma = maxf(trauma - 0.9 * real_dt, 0.0)
@@ -808,7 +868,9 @@ func _exit_tree() -> void:
 		var ms := _slowest.map(func(a): return a[0])
 		var avg: float = ms.reduce(func(a, b): return a + b, 0.0) / ms.size()
 		_slowest.sort_custom(func(a, b): return a[0] > b[0])
-		print("STATS avg %.2f ms (%.0f fps)  slowest [ms, at s, physics ms, process ms, moving]: %s  lost pieces %s" % [avg, 1000.0 / avg, _slowest.slice(0, 6), towers.map(func(s): return s.fallen_out)])
+		print("STATS avg %.2f ms (%.0f fps)  slowest [ms, at s, physics ms, process ms, moving]: %s" % [avg, 1000.0 / avg, _slowest.slice(0, 6)])
+		var last := _slowest.filter(func(a): return a[1] > t - 2.0).map(func(a): return a[0])
+		print("  bombs %d  real buildings %d of %d  blocks %d  last 2 s %.1f fps" % [bombs, towers.size(), City.buildings.size(), towers.reduce(func(a, s): return a + s.pieces.size(), 0), 1000.0 * last.size() / maxf(last.reduce(func(a, b): return a + b, 0.0), 0.001)])
 
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()

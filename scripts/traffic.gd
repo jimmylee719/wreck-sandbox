@@ -1,6 +1,6 @@
 class_name Traffic
 extends Node3D
-## Cars on the two streets of the crossing. They keep right, stop at red, brake for people, holes, rubble
+## Cars on all the streets of the district. At every crossing a driver picks a way on. They keep right, stop at red, brake for people, holes, rubble
 ## and each other, and turn round when the road ahead is gone. A driven car is moved along its lane
 ## (kinematic); once a blast, falling debris or a hole gets it, it is an ordinary loose body: a wreck.
 
@@ -8,18 +8,20 @@ signal honk(pos: Vector3)
 signal screech(pos: Vector3)
 
 const LANE := 2.7
-const REACH := 190.0             # cars come from and vanish this far out
+const OUT := 14.0                # past the middle of a crossing the next one is what counts
 const STOP_AT := 13.6            # a waiting car's middle, metres from the centre of the crossing
 const GREEN := 10.0
 const AMBER := 2.0
 const CLEAR := 1.5
-const MAX_BODIES := 46
+const MAX_WRECKS := 60
+const MESS := 34.0               # side of the squares in which `mess` is kept
 const COLS := [Color(0.80, 0.20, 0.17), Color(0.92, 0.92, 0.92), Color(0.20, 0.42, 0.66), Color(0.93, 0.74, 0.18),
 	Color(0.24, 0.26, 0.29), Color(0.26, 0.55, 0.42), Color(0.85, 0.45, 0.16), Color(0.55, 0.60, 0.66)]
 
 class Car:
 	var body: RigidBody3D
 	var path: Array = []         # legs: {p, d, len} straight, plus {turn: +1 right / -1 left, r} for a bend
+	var at := Vector3.ZERO       # the crossing ahead (or the one it is on)
 	var s := 0.0                 # metres into the first leg
 	var v := 0.0
 	var vmax := 11.0
@@ -35,13 +37,19 @@ class Car:
 	var go := false              # and has a gap in the oncoming traffic
 	var back := 0.0              # seconds left of backing away from a dead end
 	var waiting := false         # off the map until its lane is free
+	func along() -> float:       # metres past the middle of the crossing (negative: still before it)
+		return (pos - at).dot(dir)
 
 var terrain: DigTerrain
 var people: People
 var make_car: Callable           # (pos, yaw, colour) -> RigidBody3D
 var cars: Array[Car] = []        # driven
 var wrecks: Array[RigidBody3D] = []
-var signals: Array = []          # [{body, axis, lamps}]
+var signals: Array = []          # [{at, d, item, shown}]
+var mess := {}                   # squares where something was destroyed: only there drivers have to look out for holes and rubble
+var lens: MultiMesh              # the one lamp that is lit on every signal
+var _at := {}                    # crossing -> cars heading for it, renewed every tick
+var _slots := {}                 # crossing -> its place in the wave of green lights
 var clock := 0.0
 var headlights := false:
 	set(on):
@@ -49,116 +57,111 @@ var headlights := false:
 			headlights = on
 			for c in cars:
 				c.body.get_node("Beam").visible = on
-var powered := true              # false: the lights are dark, everybody stops and goes in turn
-var turn_of: Car                 # who may cross while the lights are dark
+var dark := {}                   # crossings without electricity: everybody stops and goes in turn
+var powered: bool:               # the middle crossing
+	get: return not dark.has(Vector3.ZERO)
+var turns := {}                  # dark crossing -> [the car that may cross, for how long now]
 var _tick := 0
 var _box := BoxShape3D.new()
-var _lens := {}
 
-func setup(n: int, signal_body: Callable) -> void:
+## `poles`: the scenery items of the traffic lights, each with the direction of the cars it is for.
+func setup(n: int, poles: Array) -> void:
 	_box.size = Vector3(1.7, 0.9, 1.0)
-	for k in 3:
-		for on in [false, true]:
-			var c: Color = [Color(0.15, 0.95, 0.4), Color(1.0, 0.72, 0.1), Color(1.0, 0.16, 0.12)][k]
-			var m := StandardMaterial3D.new()
-			m.albedo_color = c if on else c.darkened(0.78)
-			m.emission_enabled = on
-			m.emission = c
-			m.emission_energy_multiplier = 1.8
-			_lens[[k, on]] = m
-	for d: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
-		_signal(d, signal_body)
+	for i in range(-City.R, City.R + 1):
+		for k in range(-City.R, City.R + 1):
+			_slots[Vector3(i, 0, k) * City.BLOCK] = float((i * 5 + k * 7 + 88) % 4) * 6.75 if i != 0 or k != 0 else 0.0
+	var m := SphereMesh.new()
+	m.radius = 0.23
+	m.height = 0.46
+	m.radial_segments = 12
+	m.rings = 6
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	m.material = mat
+	lens = MultiMesh.new()
+	lens.transform_format = MultiMesh.TRANSFORM_3D
+	lens.use_colors = true
+	lens.mesh = m
+	lens.instance_count = poles.size()
+	var mi := MultiMeshInstance3D.new()
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.multimesh = lens
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	for p in poles:
+		signals.append({"at": p[1], "d": p[2], "item": p[0], "shown": -9})
 	for i in n:
-		_new_car(randf_range(0.0, REACH * 1.9))
+		_new_car(true)
+
+static func corners() -> Array:      # [crossing, direction of the cars] for every traffic light
+	var out := []
+	for i in range(-City.R, City.R + 1):
+		for k in range(-City.R, City.R + 1):
+			var at := Vector3(i, 0, k) * City.BLOCK
+			for d: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
+				if City.is_crossing(at - d * City.BLOCK):
+					out.append([at, d])
+	return out
 
 static func right(d: Vector3) -> Vector3:
 	return d.cross(Vector3.UP)
 
 # ---------------------------------------------------------------- lights
 
-## 0 green, 1 amber, 2 red, -1 no electricity, for cars driving along `d`.
-func light(d: Vector3) -> int:
-	if not powered:
-		return -1
+## Seconds into the cycle of a crossing, for cars driving along `d`.
+func _phase(d: Vector3, at: Vector3) -> float:
 	var half := GREEN + AMBER + CLEAR
-	var u := fposmod(clock - (half if absf(d.x) > 0.5 else 0.0), half * 2.0)
+	return fposmod(clock + float(_slots.get(at, 0.0)) - (half if absf(d.x) > 0.5 else 0.0), half * 2.0)
+
+## 0 green, 1 amber, 2 red, -1 no electricity, for cars driving along `d`.
+func light(d: Vector3, at := Vector3.ZERO) -> int:
+	if dark.has(at):
+		return -1
+	var u := _phase(d, at)
 	return 0 if u < GREEN else (1 if u < GREEN + AMBER else 2)
 
 ## Amber: carry on when it is too late to stop gently and the line is reached before the red.
 func _makes_it(c: Car, to_line: float) -> bool:
 	if c.v * c.v / 22.0 > to_line:
 		return true
-	var half := GREEN + AMBER + CLEAR
-	var left := GREEN + AMBER - fposmod(clock - (half if absf(c.dir.x) > 0.5 else 0.0), half * 2.0)
-	return c.v * c.v / 9.0 > to_line and to_line < c.v * (left - 0.05)
+	return c.v * c.v / 9.0 > to_line and to_line < c.v * (GREEN + AMBER - _phase(c.dir, c.at) - 0.05)
 
 ## May someone on foot start across, walking along `d`? Only early in the green that runs their way.
-func walk(d: Vector3) -> bool:
-	if not powered:
-		return turn_of == null
-	var half := GREEN + AMBER + CLEAR
-	return fposmod(clock - (half if absf(d.x) > 0.5 else 0.0), half * 2.0) < 3.5
+func walk(d: Vector3, at := Vector3.ZERO) -> bool:
+	if dark.has(at):
+		return not turns.has(at)
+	return _phase(d, at) < 3.5
 
-func _signal(d: Vector3, body: Callable) -> void:
-	var b: RigidBody3D = body.call()
-	b.position = d * 12.6 + right(d) * 6.3
-	b.rotation.y = atan2(-d.x, -d.z)             # its back is towards -Z, it faces the cars
-	var mi := MeshInstance3D.new()
-	mi.mesh = MeshUtil.cached("signal", func(st: SurfaceTool):
-		var c := Color(0.20, 0.22, 0.25)
-		MeshUtil.add_box(st, Vector3(0, 0.25, 0), Vector3(0.4, 0.5, 0.4), c)
-		MeshUtil.add_box(st, Vector3(0, 2.9, 0), Vector3(0.18, 5.8, 0.18), c)
-		MeshUtil.add_box(st, Vector3(-1.9, 5.7, 0), Vector3(3.9, 0.14, 0.14), c)
-		MeshUtil.add_box(st, Vector3(-3.5, 5.3, 0), Vector3(0.62, 1.7, 0.36), Color(0.11, 0.12, 0.13))
-		MeshUtil.add_box(st, Vector3(0, -0.6, 0), Vector3(0.5, 1.2, 0.5), Color(0.62, 0.61, 0.59)))
-	b.add_child(mi)
-	var lamps := []
-	for k in 3:
-		var l := MeshInstance3D.new()
-		var m := SphereMesh.new()
-		m.radius = 0.21
-		m.height = 0.42
-		m.radial_segments = 12
-		m.rings = 6
-		l.mesh = m
-		l.position = Vector3(-3.5, 4.78 + k * 0.52, 0.14)
-		l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		b.add_child(l)
-		lamps.append(l)
-	signals.append({"body": b, "d": d, "lamps": lamps, "shown": -9})
+const GLOW := [Color(0.25, 1.0, 0.5), Color(1.0, 0.75, 0.15), Color(1.0, 0.2, 0.15)]
 
 func _show_lights() -> void:
-	for s in signals:
-		if not is_instance_valid(s.body):
-			continue
-		var now: int = light(s.d) if s.body.freeze else -1      # knocked over: dark
+	for i in range(_tick % 6, signals.size(), 6):
+		var s: Dictionary = signals[i]
+		var now: int = light(s.d, s.at) if s.item.standing() else -1      # knocked over: dark
 		if now == s.shown:
 			continue
 		s.shown = now
-		for k in 3:
-			s.lamps[k].material_override = _lens[[k, k == now]]
+		if now < 0:
+			lens.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -90, 0)))
+		else:
+			lens.set_instance_transform(i, Scenery.xform(s.item) * Transform3D(Basis.IDENTITY, Vector3(-3.5, 4.78 + now * 0.52, 0.14)))
+			lens.set_instance_color(i, GLOW[now])
 
 # ---------------------------------------------------------------- routes
 
-func _new_car(start: float) -> void:
+func _new_car(start: bool) -> void:
 	var c := Car.new()
 	c.body = make_car.call(Vector3(0, -60, 0), 0.0, COLS.pick_random())
 	c.body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	c.body.freeze = true
 	c.vmax = randf_range(9.0, 12.5)
 	cars.append(c)
-	for k in 12:      # a free place to begin
-		_route(c)
-		c.s = minf(start, c.path[0].len - 1.0)
-		if start > 0.0:
-			start = randf_range(0.0, REACH * 1.9)
-		_place(c)
-		if absf(c.pos.dot(c.dir)) > 24.0 and _lane_free(c, 9.0):      # far enough to stop at a red light
-			c.waiting = false
-			c.v = c.vmax * 0.8
-			c.body.reset_physics_interpolation()
-			return
 	_park(c)
+	if start:
+		for k in 12:
+			if _enter(c, 0.0):
+				return
 
 func _park(c: Car) -> void:
 	c.waiting = true
@@ -167,40 +170,95 @@ func _park(c: Car) -> void:
 	c.body.visible = false
 	c.body.reset_physics_interpolation()
 
-func _route(c: Car) -> void:
+## Puts a car on some street, out of sight (`far` metres from where the player looks). False: no room there.
+func _enter(c: Car, far: float) -> bool:
+	var d: Vector3 = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT].pick_random()
+	c.at = Vector3(randi_range(-City.R, City.R), 0, randi_range(-City.R, City.R)) * City.BLOCK
+	if not City.is_crossing(c.at - d * City.BLOCK):
+		return false
+	c.pos = c.at - d * randf_range(26.0, City.BLOCK - OUT) + right(d) * LANE      # far enough to stop at a red light
+	c.dir = d
+	if (people and c.pos.distance_to(people.focus) < far) or mess.has(_square(c.pos)) or not _lane_free(c, 12.0):
+		c.pos = Vector3(0, -60, 0)
+		return false
+	c.path = []
+	_plan(c, c.pos)
+	c.s = 0.0
+	c.waiting = false
+	c.v = c.vmax * 0.8
+	c.still = 0.0
+	c.body.visible = true
+	_place(c)
+	_move(c)
+	c.body.reset_physics_interpolation()
+	return true
+
+## Picks a way across the crossing ahead and adds the legs that lead there from `p`.
+func _plan(c: Car, p: Vector3) -> void:
 	c.left = false
 	c.go = false
 	c.back = 0.0
-	var d: Vector3 = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT].pick_random()
+	var d: Vector3 = c.path[-1].d if not c.path.is_empty() else c.dir
+	if not c.path.is_empty() and c.path[-1].has("turn"):
+		d = -d                   # after turning round
 	var r := right(d)
-	var p := -d * REACH + r * LANE
-	var way := randf()
-	if way < 0.18:
-		const R := 5.0
-		var l := REACH + LANE - R
-		c.left = true
-		c.path = [{"p": p, "d": d, "len": l}, {"p": p + d * l, "d": d, "len": R * PI * 0.5, "turn": -1.0, "r": R},
-			{"p": r * (LANE - R) + d * LANE, "d": -r, "len": REACH + LANE - R}]
-	elif way < 0.4:
+	var far := -(p - c.at).dot(d)
+	var ways := []
+	for w in [[d, 0.6], [r, 0.22], [-r, 0.18]]:
+		if City.is_crossing(c.at + w[0] * City.BLOCK):
+			ways.append(w)
+	var pick: float = randf() * ways.reduce(func(a, w): return a + w[1], 0.0)
+	var way: Vector3 = ways[-1][0]
+	for w in ways:
+		pick -= w[1]
+		if pick <= 0.0:
+			way = w[0]
+			break
+	if way == d:
+		c.path.append({"p": p, "d": d, "len": far + OUT})
+	elif way == r:
 		const R := 4.0
-		var l := REACH - LANE - R
-		var q := r * (LANE + R) - d * LANE      # where the bend ends
-		c.path = [{"p": p, "d": d, "len": l}, {"p": p + d * l, "d": d, "len": R * PI * 0.5, "turn": 1.0, "r": R},
-			{"p": q, "d": r, "len": REACH - LANE - R}]
+		var l := far - LANE - R
+		c.path.append({"p": p, "d": d, "len": l})
+		c.path.append({"p": p + d * l, "d": d, "len": R * PI * 0.5, "turn": 1.0, "r": R})
+		c.path.append({"p": c.at + r * (LANE + R) - d * LANE, "d": r, "len": OUT - LANE - R})
 	else:
-		c.path = [{"p": p, "d": d, "len": REACH * 2.0}]
-	c.s = 0.0
+		const R := 5.0
+		var l := far + LANE - R
+		c.left = true
+		c.path.append({"p": p, "d": d, "len": l})
+		c.path.append({"p": p + d * l, "d": d, "len": R * PI * 0.5, "turn": -1.0, "r": R})
+		c.path.append({"p": c.at + r * (LANE - R) + d * LANE, "d": -r, "len": OUT - R + LANE})
 
 func _turn_round(c: Car) -> void:
 	var d := c.dir
-	var p := c.pos - right(d) * LANE * 2.0
-	c.path = [{"p": c.pos, "d": d, "len": LANE * PI, "turn": -1.0, "r": LANE, "u": true}, {"p": p, "d": -d, "len": REACH + d.dot(p)}]
+	if c.along() < 0.0:          # back to the crossing it came from
+		c.at -= d * City.BLOCK
+	c.path = [{"p": c.pos, "d": d, "len": LANE * PI, "turn": -1.0, "r": LANE, "u": true}]
+	_plan(c, c.pos - right(d) * LANE * 2.0)
 	c.s = 0.0
 	c.still = 0.0
 	c.gap = INF
 	c.why = ""
-	c.left = false
-	c.back = 0.0
+
+static func _square(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / MESS), floori(p.z / MESS))
+
+## Something was destroyed here: from now on drivers within `r` metres look where they are going.
+func watch_out(p: Vector3, r: float) -> void:
+	var lo := _square(p - Vector3(r, 0, r))
+	var hi := _square(p + Vector3(r, 0, r))
+	for x in range(lo.x, hi.x + 1):
+		for z in range(lo.y, hi.y + 1):
+			mess[Vector2i(x, z)] = true
+
+func _messy(c: Car) -> bool:
+	return mess.has(_square(c.pos)) or mess.has(_square(c.pos + c.dir * 25.0))
+
+## Cars heading for the same crossing, and those just past it in the same direction.
+func _others(c: Car) -> Array:
+	var d := c.dir.round()
+	return _at.get(c.at, []) + _at.get((c.at + d * City.BLOCK).round(), [])
 
 func _place(c: Car) -> void:
 	var g: Dictionary = c.path[0]
@@ -228,64 +286,65 @@ func _physics_process(dt: float) -> void:
 	clock += dt
 	_tick += 1
 	_show_lights()
-	if not powered:
-		_take_turns(dt)
+	_at.clear()
+	for c in cars:
+		if not c.waiting:
+			if not _at.has(c.at):
+				_at[c.at] = []
+			_at[c.at].append(c)
+	for at in dark:
+		_take_turns(at, dt)
 	for i in range(cars.size() - 1, -1, -1):
 		var c := cars[i]
 		if c.waiting:
 			if (_tick + i) % 20 == 0:
-				_route(c)
-				_place(c)
-				if _lane_free(c, 16.0):
-					c.waiting = false
-					c.v = c.vmax
-					c.still = 0.0
-					c.body.visible = true
-					_move(c)
-					c.body.reset_physics_interpolation()
-				else:
-					_park(c)
+				_enter(c, 130.0)
 			continue
 		if not c.body.freeze:            # something knocked it loose
 			_wreck(i, c.dir * c.v)
 			continue
-		if not terrain.solid_at(c.pos + Vector3(0, -1, 0)):
+		var messy := not mess.is_empty() and _messy(c)
+		if messy and not terrain.solid_at(c.pos + Vector3(0, -1, 0)):
 			_wreck(i, c.dir * c.v)
 			continue
 		if (_tick + i) % 4 == 0:
-			_look(c)
-			if _struck(c):
+			_look(c, messy)
+			if messy and _struck(c):
 				_wreck(i, c.dir * c.v)
 				continue
 		_drive(c, dt)
 
 ## Dark traffic lights: the car that has waited longest at the line goes next.
-func _take_turns(dt: float) -> void:
-	if turn_of:
-		_turn_time += dt
-		if turn_of in cars and not turn_of.waiting and turn_of.pos.dot(turn_of.dir) < 11.0 and turn_of.v + 8.0 > _turn_time:
+func _take_turns(at: Vector3, dt: float) -> void:
+	var here: Array = _at.get(at, [])
+	if turns.has(at):
+		var c: Car = turns[at][0]
+		turns[at][1] += dt
+		if c in here and c.along() < 11.0 and c.v + 8.0 > turns[at][1]:
 			return
-		turn_of = null
-	_turn_time = 0.0
+		turns.erase(at)
 	var longest := 0.25
-	for c in cars:
-		var to_line := -c.pos.dot(c.dir) - STOP_AT
-		if not c.waiting and c.back <= 0.0 and to_line > -0.5 and to_line < 1.2 and not c.path[0].has("turn") and c.still > longest and c.why not in ["hole", "rubble", "car"]:
+	var next: Car = null
+	for c: Car in here:
+		var to_line := -c.along() - STOP_AT
+		if c.back <= 0.0 and to_line > -0.5 and to_line < 1.2 and not c.path[0].has("turn") and c.still > longest and c.why not in ["hole", "rubble", "car"]:
 			longest = c.still
-			turn_of = c
-	if turn_of:
-		turn_of.go = true
+			next = c
+	if next:
+		next.go = true
+		turns[at] = [next, 0.0]
 
-var _turn_time := 0.0
+func _my_turn(c: Car) -> bool:
+	return turns.has(c.at) and turns[c.at][0] == c
 
 ## Is the oncoming lane free for long enough to turn left across it?
 func _gap(c: Car) -> bool:
 	var coming := []
 	var plug := INF              # an oncoming car that waits to turn left itself holds up everybody behind it
-	for o in cars:
-		if o == c or o.waiting or o.dir.dot(c.dir) > -0.9 or o.pos.dot(right(c.dir)) > 0.0:
+	for o: Car in _at.get(c.at, []):
+		if o == c or o.dir.dot(c.dir) > -0.9 or (o.pos - c.at).dot(right(c.dir)) > 0.0:
 			continue
-		var along := o.pos.dot(c.dir)
+		var along := (o.pos - c.at).dot(c.dir)
 		if along < -5.0:
 			continue
 		if o.left and not o.go and o.v < 1.0 and along > STOP_AT - 0.5 and along < STOP_AT + 1.5:
@@ -303,14 +362,14 @@ func _drive(c: Car, dt: float) -> void:
 	var gap := c.gap
 	var why := c.why
 	# the stop line
-	var to_line := -c.pos.dot(c.dir) - STOP_AT
+	var to_line := -c.along() - STOP_AT
 	if not c.path[0].has("turn") and to_line > -0.4 and to_line < 60.0:
-		var l := light(c.dir)
+		var l := light(c.dir, c.at)
 		if l > 0 and to_line > 0.3:
 			c.go = false
 		elif l == 0 and c.left and not c.go and to_line < 14.0 and (_tick % 6 == 0) and _gap(c):
 			c.go = true
-		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and turn_of != c)
+		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and not _my_turn(c))
 		if held and to_line < gap:
 			gap = maxf(to_line, 0.0)
 			why = "light"
@@ -328,7 +387,7 @@ func _drive(c: Car, dt: float) -> void:
 		if why != "light" and randf() < dt * 0.12:
 			honk.emit(c.pos)
 		var patience := 2.5 if why in ["hole", "rubble"] else ((c.nerve if c.jam else 40.0) if why == "car" else INF)
-		if c.still > patience and not c.path[0].has("turn") and absf(c.pos.dot(c.dir)) > 10.0 and _tick % 12 == 0:
+		if c.still > patience and not c.path[0].has("turn") and absf(c.along()) > 10.0 and _tick % 12 == 0:
 			if _can_turn(c):
 				_turn_round(c)
 			else:
@@ -341,9 +400,9 @@ func _drive(c: Car, dt: float) -> void:
 		var rest: float = c.s - c.path[0].len
 		c.path.pop_front()
 		c.s = rest
-		if c.path.is_empty():
-			_park(c)
-			return
+		if c.path.is_empty():      # across: on to the next crossing
+			c.at = (c.at + c.dir.round() * City.BLOCK).round()
+			_plan(c, c.at - c.dir.round() * (City.BLOCK - OUT) + right(c.dir.round()) * LANE)
 	_place(c)
 	_move(c)
 
@@ -352,7 +411,7 @@ func _back_off(c: Car, dt: float) -> void:
 	c.back -= dt
 	c.v = 0.0
 	if _tick % 6 == 0:
-		if absf(c.pos.dot(c.dir)) > 10.0 and _can_turn(c):
+		if absf(c.along()) > 10.0 and _can_turn(c):
 			_turn_round(c)
 			return
 		c.go = _room_behind(c)
@@ -369,10 +428,10 @@ func _room_behind(c: Car) -> bool:
 	if not terrain.solid_at(c.pos - c.dir * 3.6 + Vector3(0, -1, 0)):
 		return false
 	var r := right(c.dir)
-	for o in cars:
+	for o: Car in _others(c) + _at.get((c.at - c.dir.round() * City.BLOCK).round(), []):
 		var rel := o.pos - c.pos
 		var a := -rel.dot(c.dir)
-		if o != c and not o.waiting and a > 0.0 and a < 6.6 and absf(rel.dot(r)) < 2.4:
+		if o != c and a > 0.0 and a < 6.6 and absf(rel.dot(r)) < 2.4:
 			return false
 	for p in people.list:
 		var rel: Vector3 = p.pos - c.pos
@@ -397,7 +456,7 @@ func _can_turn(c: Car) -> bool:
 	return _blocker(c, other + Vector3(0, 0.95, 0), c.dir, Vector3(1.8, 1.0, 6.0)) == null
 
 ## What lies ahead, and how far.
-func _look(c: Car) -> void:
+func _look(c: Car, messy: bool) -> void:
 	c.gap = INF
 	c.why = ""
 	c.jam = false
@@ -405,8 +464,8 @@ func _look(c: Car) -> void:
 		return
 	var sight := 5.0 + c.v * 2.0
 	var r := right(c.dir)
-	for o in cars:
-		if o == c or o.waiting:
+	for o: Car in _others(c):
+		if o == c:
 			continue
 		var rel := o.pos - c.pos
 		var a := rel.dot(c.dir)
@@ -414,18 +473,20 @@ func _look(c: Car) -> void:
 			if a - 5.2 < c.gap:
 				c.jam = o.jam or (o.why in ["hole", "rubble"] and o.still > 1.5)
 			_near(c, a - 5.2, "car")
-	if people:
+	if people and c.pos.distance_squared_to(people.focus) < 150.0 * 150.0:
 		for p in people.list:
 			var rel: Vector3 = p.pos - c.pos
 			var a := rel.dot(c.dir)
 			if a > 1.0 and a < sight and absf(rel.dot(r)) < 1.9 and p.on_ground():
 				_near(c, a - 3.4, "people")
+	if not messy:
+		return
 	var far := minf(sight, c.gap + 3.0)
-	if absf(c.pos.x) < 55.0 and absf(c.pos.z) < 55.0:
+	if terrain.dug_at(c.pos) or terrain.dug_at(c.pos + c.dir * 12.0) or terrain.dug_at(c.pos + c.dir * 25.0):
 		var k := 2.6
 		while k < far:
 			var q := c.pos + c.dir * k
-			if maxf(absf(q.x), absf(q.z)) < DigTerrain.HALF - 1.0 and (not terrain.solid_at(q + Vector3(0, -1, 0)) or terrain.solid_at(q + Vector3(0, 1, 0))):
+			if (not terrain.solid_at(q + Vector3(0, -1, 0)) or terrain.solid_at(q + Vector3(0, 1, 0))):
 				_near(c, k - 3.2, "hole")
 				break
 			k += 1.0
@@ -484,17 +545,16 @@ func _wreck(i: int, vel: Vector3) -> void:
 	else:
 		c.body.linear_velocity += vel
 	wrecks.append(c.body)
-	if cars.size() + wrecks.size() < MAX_BODIES:      # somebody else drives into town
-		var n := Car.new()
-		n.body = make_car.call(Vector3(0, -60, 0), 0.0, COLS.pick_random())
-		n.body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-		n.body.freeze = true
-		n.vmax = randf_range(9.0, 12.5)
-		cars.append(n)
-		_park(n)
+	watch_out(c.pos, 10.0)
+	while wrecks.size() > MAX_WRECKS:      # the oldest wreck is towed away
+		var old: RigidBody3D = wrecks.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+	_new_car(false)              # somebody else drives into town
 
 ## A bomb went off: near cars are thrown (they turn into wrecks), the other drivers slam the brakes.
 func blast(at: Vector3, r: float) -> void:
+	watch_out(at, r * 2.0 + 24.0)
 	for i in range(cars.size() - 1, -1, -1):
 		var c := cars[i]
 		if c.waiting:

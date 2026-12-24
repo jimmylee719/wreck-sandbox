@@ -1,6 +1,6 @@
 class_name WaterMain
 extends Node3D
-## A water main under the east-west street (along x). Where a hole cuts it, both open ends spray
+## The water main under one east-west street (along x; the node sits on the middle of that street). Where a hole cuts it, both open ends spray
 ## water, and the hole (or the subway tunnel, once that is open) slowly fills up.
 
 signal burst(pos: Vector3)
@@ -9,11 +9,11 @@ const Y := -2.3
 const Z := 2.4
 const R := 0.55
 const SEG := 2.0
-const END := 40.0
+const END := 272.0
 const MAX_JETS := 6
 const C_PIPE := Color(0.13, 0.42, 0.78)
 
-var segs: Array = []             # StaticBody3D or null
+var segs: Array = []             # 0 untouched (not even drawn), StaticBody3D, or null when gone
 var jets: Array = []             # [drops, x, direction, mist, age]
 var pools: Array = []            # {mesh, y, top, rate}
 var mist: Mesh                   # soft round sprite, set by the scene
@@ -56,20 +56,26 @@ func _ready() -> void:
 	_splash_drop.rings = 2
 	_splash_drop.material = _drop_mat
 	for i in int(END * 2.0 / SEG):
-		var b := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		var cy := CylinderShape3D.new()
-		cy.radius = R
-		cy.height = SEG
-		cs.shape = cy
-		b.add_child(cs)
-		var mi := MeshInstance3D.new()
-		mi.mesh = _pipe_mesh(i % 3 == 0)
-		b.add_child(mi)
-		add_child(b)
-		b.position = Vector3(-END + (i + 0.5) * SEG, Y, Z)
-		b.rotation.z = PI * 0.5
-		segs.append(b)
+		segs.append(0)
+
+static func _x(i: int) -> float:
+	return -END + (i + 0.5) * SEG
+
+func _build(i: int) -> void:
+	var b := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = R
+	cy.height = SEG
+	cs.shape = cy
+	b.add_child(cs)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _pipe_mesh(i % 3 == 0)
+	b.add_child(mi)
+	add_child(b)
+	b.position = Vector3(_x(i), Y, Z)
+	b.rotation.z = PI * 0.5
+	segs[i] = b
 
 static func _pipe_mesh(flange: bool) -> ArrayMesh:
 	return MeshUtil.cached("pipe_%s" % flange, func(st: SurfaceTool):
@@ -93,11 +99,16 @@ static func _tube(st: SurfaceTool, y0: float, y1: float, r: float, col: Color) -
 func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[RigidBody3D]:
 	var out: Array[RigidBody3D] = []
 	var hit := false
-	for i in segs.size():
-		var s: StaticBody3D = segs[i]
-		if s == null:
+	c -= global_position
+	if absf(c.z - Z) > r * 2.4:
+		return out
+	for i in range(maxi(floori((c.x - r * 2.4 + END) / SEG), 0), mini(ceili((c.x + r * 2.4 + END) / SEG), segs.size())):
+		if segs[i] == null:
 			continue
-		var off := s.global_position - c
+		if segs[i] is int:
+			_build(i)
+		var s: StaticBody3D = segs[i]
+		var off := s.position - c
 		off.y /= DigTerrain.DEPTH
 		# gone inside the blast, and where nothing but air is left around it
 		var bare: bool = off.length() < r * 1.4 and not solid.call(s.global_position + Vector3(0, -1.2, 0)) and not solid.call(s.global_position + Vector3(0, 1.0, 0))
@@ -118,21 +129,21 @@ func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[Ri
 		p.add_child(mi)
 		add_child(p)
 		p.global_transform = s.global_transform
-		var dir := (s.global_position - c + Vector3(0, r * 0.5, 0)).normalized()
+		var dir := (s.position - c + Vector3(0, r * 0.5, 0)).normalized()
 		p.linear_velocity = dir * (5.0 + r * 0.7)
 		p.angular_velocity = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
 		out.append(p)
 		s.queue_free()
 	if hit:
 		_refresh_jets()
-		burst.emit(Vector3(c.x, Y, Z))
+		burst.emit(global_position + Vector3(c.x, Y, Z))
 	if hit or (tunnel_open and not jets.is_empty()):
 		if tunnel_open:
 			if not _tunnel_pool:
 				_tunnel_pool = true
 				for p in pools:      # the holes drain into the tunnel
 					p.top = -INF
-				_pool(Vector3(0, 0, 0), Vector2(Subway.INNER_W, 300), Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
+				_pool(Vector3(0, 0, 0), Vector2(Subway.INNER_W, 120), Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
 			if absf(c.x) < r + 3.0:
 				_pool(c, Vector2(r, r) * 2.3, Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
 		elif hit:
@@ -148,7 +159,7 @@ func _pool(c: Vector3, size: Vector2, y: float, top: float, rate: float) -> void
 	mi.mesh = pm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	mi.position = Vector3(c.x, y + pools.size() * 0.004, c.z)
+	mi.position = Vector3(c.x, y + pools.size() * 0.004 + fposmod(position.z, 7.0) * 0.001, c.z)
 	pools.append({"mesh": mi, "top": top, "rate": rate})
 
 ## A body that dives through a water surface this tick splashes and is slowed down. Returns true if so.
@@ -158,7 +169,7 @@ func dip(b: RigidBody3D, dt: float) -> bool:
 		return false
 	var p := b.global_position
 	for w in pools:
-		var s: Vector3 = w.mesh.position
+		var s: Vector3 = w.mesh.global_position
 		if p.y > s.y or p.y - v.y * dt <= s.y:
 			continue
 		var half: Vector2 = w.mesh.mesh.size * 0.5
@@ -185,7 +196,7 @@ func splash(at: Vector3, power: float) -> void:
 	p.visibility_aabb = AABB(Vector3(-8, -4, -8), Vector3(16, 14, 16))
 	p.scale = Vector3.ONE * power
 	add_child(p)
-	p.position = at
+	p.global_position = at
 	p.emitting = true
 	p.finished.connect(func(): _splash_live -= 1)
 	p.finished.connect(p.queue_free)

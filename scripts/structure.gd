@@ -17,6 +17,7 @@ signal link_broken(kind: int)
 signal piece_released(piece: Piece)
 signal piece_crushed(piece: Piece)
 signal debris_impact(pos: Vector3, strength: float)        # a loose block hit something hard
+signal touched(body: Node)                                 # debris hit a building that is not made of blocks yet
 signal group_landed(pos: Vector3, speed: float, size: int)  # a falling chunk of floors hit bottom
 signal window_shattered(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power: float)
 
@@ -47,6 +48,8 @@ const WIN_Y := 0.12                        # window centre above the wall centre
 @export var storey := 3.0
 @export var wall_col := C_WHITE
 @export var stripe_col := C_STRIPE
+@export var home_seed := 0             # another number: other windows are lit (building.gdshader knows the same rule)
+var roof: Array = []                   # machines on the roof: [place, size, colour]
 const SLAB_T := 0.3
 const COL_W := 0.5
 const WALL_T := 0.25
@@ -151,7 +154,7 @@ func build() -> void:
 				var c0 := _col_xz(bx, bz)
 				var size := Vector3(bay, SLAB_T, bay) - Vector3.ONE * GAP
 				var p := _make_piece(SLAB, k, Vector3(c0.x + bay * 0.5, y0 + storey - SLAB_T * 0.5, c0.y + bay * 0.5),
-					size, _slab_mesh(size))
+					size, _slab_mesh(size, roof_col(wall_col) if home_seed != 0 and k == floors - 1 else C_SILL))
 				slabs[Vector3i(bx, bz, k)] = p
 				for di in 2:
 					for dj in 2:
@@ -198,8 +201,8 @@ func build() -> void:
 					var xz := p0.lerp(p1, t)
 					var size := Vector3(half_len, hgt, WALL_T) if along_x else Vector3(WALL_T, hgt, half_len)
 					var p := _make_piece(WALL, k, Vector3(xz.x, y0 + h_col * 0.5, xz.y), size,
-						_wall_mesh(size, along_x, false, _is_home(window_total)))
-					p.home = _is_home(window_total)
+						_wall_mesh(size, along_x, false, _lit(face, b * 2 + hidx, k)))
+					p.home = _lit(face, b * 2 + hidx, k)
 					p.glass = true
 					p.along_x = along_x
 					window_total += 1
@@ -213,18 +216,37 @@ func build() -> void:
 					else:
 						_link(p, slabs[Vector3i(bx, bz, k - 1)], WALL)
 				_link(halves[0], halves[1], WALL)
+	for r in roof:
+		var size: Vector3 = r[1]
+		var p := _make_piece(WALL, floors, Vector3(0, floors * storey, 0) + r[0], size, MeshUtil.box_mesh(size, r[2]))
+		var under: Piece = slabs[Vector3i(clampi(floori(r[0].x / bay + bays_x * 0.5), 0, bays_x - 1), clampi(floori(r[0].z / bay + bays_z * 0.5), 0, bays_z - 1), floors - 1)]
+		_link(p, under, WALL)
+		_link(p, under, WALL)
 	for p in pieces:
 		_center += p.position
 	_center /= maxf(1.0, pieces.size())
+
+func _lit(face: int, n: int, level: int) -> bool:
+	return _is_home(window_total) if home_seed == 0 else home_rule(home_seed, face, n, level)
+
+## Is somebody home behind window `n` (counted along the wall)? The same sum as in building.gdshader.
+static func home_rule(s: int, face: int, n: int, level: int) -> bool:
+	return (s * 31 + face * 17 + n * 13 + level * 7 + (s + n) * (level + face + 3) * 5) % 7 > 2
 
 ## Two windows out of three have a light on at night (always the same ones).
 static func _is_home(i: int) -> bool:
 	return hash(i * 7 + 3) % 3 != 0
 
-func _slab_mesh(size: Vector3) -> ArrayMesh:
-	return MeshUtil.cached("slab_%s_%s" % [size, stripe_col.to_html()], func(st: SurfaceTool):
-		MeshUtil.add_box(st, Vector3(0, 0.01, 0), Vector3(size.x - 0.02, size.y, size.z - 0.02), C_SILL)
-		MeshUtil.add_box(st, Vector3(0, -0.03, 0), Vector3(size.x + 0.04, size.y - 0.04, size.z + 0.04), stripe_col))
+## The roof takes on some of the walls' colour (the same mix as in building.gdshader).
+static func roof_col(wall: Color) -> Color:
+	return Color(0.62, 0.61, 0.59).lerp(wall, 0.4)
+
+func _slab_mesh(size: Vector3, top := C_SILL) -> ArrayMesh:
+	return MeshUtil.cached("slab_%s_%s_%s" % [size, stripe_col.to_html(), top.to_html()], func(st: SurfaceTool):
+		MeshUtil.add_box(st, Vector3(0, 0.01, 0), Vector3(size.x - 0.02, size.y, size.z - 0.02), top)
+		MeshUtil.add_box(st, Vector3(0, -0.03, 0), Vector3(size.x + 0.04, size.y - 0.04, size.z + 0.04), stripe_col)
+		if top != C_SILL:        # a roof: no stripe showing in the joints
+			MeshUtil.add_box(st, Vector3(0, 0.0, 0), Vector3(size.x + 0.05, size.y, size.z + 0.05), top.darkened(0.2)))
 
 func _wall_mesh(size: Vector3, along_x: bool, broken := false, home := false) -> ArrayMesh:
 	return MeshUtil.cached("wall_%s_%s_%s_%s_%s" % [size, broken, home, wall_col.to_html(), stripe_col.to_html()], func(st: SurfaceTool):
@@ -459,7 +481,29 @@ func _physics_process(dt: float) -> void:
 				p.grace = 2
 		_pending_impulse.clear()
 
+var _calm := 0.0                 # seconds since anything here last moved
+var _calm_ticks := 0
+
 func _update_dynamic() -> void:
+	if dynamic.is_empty():
+		return
+	if _calm > 2.0:              # rubble at rest: look only now and then whether something woke it
+		_calm_ticks += 1
+		if _calm_ticks % 10 != 0:
+			return
+	var moving := false
+	for p in dynamic:
+		if is_instance_valid(p) and not p.sleeping and not p.freeze:
+			moving = true
+			break
+	if not moving:
+		_calm += get_physics_process_delta_time() * (10.0 if _calm > 2.0 else 1.0)
+		return
+	if _calm > 2.0:              # it may have moved for a few ticks unseen: that is not an impact
+		for p in dynamic:
+			if is_instance_valid(p):
+				p.prev_vel = p.linear_velocity
+	_calm = 0.0
 	var i := dynamic.size() - 1
 	while i >= 0:
 		var p := dynamic[i]
@@ -491,6 +535,8 @@ func _update_dynamic() -> void:
 				for b in p.get_colliding_bodies():
 					if b is Piece and not b.released:
 						b.structure.hit(p.global_position, j * CRUSH_K, 0.0, b)
+					elif b.has_meta("building"):
+						touched.emit(b)
 		i -= 1
 
 func _resolve() -> void:
