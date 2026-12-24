@@ -22,6 +22,7 @@ var _dark_tex: ImageTexture
 var _sea: ShaderMaterial
 var night := 0.0                       # 0 day .. 1 night
 var _night_to := 0.0
+var city := CityLife.new()             # the clock and everybody's plans
 var _sky: ProceduralSkyMaterial
 var _env: Environment
 var _lamp_on := StandardMaterial3D.new()
@@ -75,6 +76,9 @@ func _ready() -> void:
 	_light()
 	Engine.max_physics_steps_per_frame = 2      # when it gets too much, time slows down instead of the picture stuttering
 	City.plan()
+	add_child(city)
+	city.setup()
+	_night_to = city.night()
 	terrain = DigTerrain.new()
 	add_child(terrain)
 	terrain.setup([Subway.void_box()] as Array[AABB])
@@ -117,20 +121,25 @@ func _ready() -> void:
 	sfx.make_loop("ambience_wind_loop", self, -24.0)
 	buildings = Buildings.new()
 	add_child(buildings)
+	buildings.life = city
 	buildings.built.connect(_on_built)
+	buildings.relit.connect(_tower_power)
 	buildings.setup(towers)
 	var poles := _street_things()
 	traffic = Traffic.new()
 	traffic.terrain = terrain
 	traffic.make_car = _car
 	add_child(traffic)
-	traffic.setup(150, poles)
+	traffic.life = city
+	traffic.setup(170, poles)
 	railway = Railway.new()
 	railway.buildings = buildings
 	railway.traffic = traffic
 	add_child(railway)
 	railway.setup()
 	people = People.new()
+	people.life = city
+	people.buildings = buildings
 	people.railway = railway
 	people.terrain = terrain
 	people.traffic = traffic
@@ -212,7 +221,11 @@ func _parse_args() -> void:
 		elif a.begins_with("--quit-after="):
 			_quit_at = float(v)
 		elif a == "--night":
-			_night_to = 1.0
+			city.hour = 21.0
+		elif a.begins_with("--time="):
+			city.hour = float(v)
+		elif a.begins_with("--day="):
+			city.day = int(v)
 		elif a == "--clean":
 			_clean = true
 		elif a == "--stats":
@@ -298,8 +311,7 @@ func _on_built(s: Structure) -> void:
 		if p.home:
 			_piece_power(p, false))
 	var b: City.Building = City.buildings[s.home_seed - 1]
-	if not buildings.lit[b]:
-		_tower_power(s, false)
+	_tower_power(s, buildings.share(b))
 	s.piece_crushed.connect(func(p: Piece):
 		fx.puff(p.global_position, 1.5, 6)
 		sfx.play("concrete_break", p.global_position, -4.0, 0.8, 0.09))
@@ -612,9 +624,7 @@ func _wire_up() -> void:
 				_dark.set_pixel(bx + 5, bz + 5, Color.WHITE if on else Color.BLACK)
 				_dark_tex.update(_dark)
 				for b: City.Building in City.by_block.get(id, []):
-					buildings.set_lit(b, on)
-					if buildings.real.has(b):
-						_tower_power(buildings.real[b], on))
+					buildings.set_lit(b, on))
 	for i in range(-City.R, City.R + 1):
 		for k in range(-City.R, City.R + 1):
 			var at := Vector3(i, 0, k) * City.BLOCK
@@ -630,15 +640,25 @@ func _wire_up() -> void:
 	for side in ["north", "east", "south"]:      # only to ask whether the electricity still gets there
 		grid.connect_load(side, Vector3.ZERO, side, func(_on: bool): pass)
 
-func _tower_power(s: Structure, on: bool) -> void:
+## A light burns behind this share of a building's windows (0: no electricity).
+func _tower_power(s: Structure, share: float) -> void:
 	for p in s.pieces:
-		if is_instance_valid(p) and p.home and not p.released:
-			_piece_power(p, on)
+		if is_instance_valid(p) and p.home and not p.released and p.lit != (p.rank < share):
+			_piece_power(p, not p.lit)
 
 func _piece_power(p: Piece, on: bool) -> void:
+	p.lit = on
 	for c in p.get_children():
-		if c is MeshInstance3D:
+		if c is MeshInstance3D and not c.has_meta("door"):
 			c.material_override = null if on else MeshUtil.dark_material()
+
+## The sun rises over the sea in the east and sets in the west; at night the moon stands still.
+func _sun() -> void:
+	var up := clampf((city.hour - 5.6) / 13.4, 0.0, 1.0)
+	if night > 0.5:
+		sun.rotation_degrees = Vector3(-52, -34, 0)
+	else:
+		sun.rotation_degrees = Vector3(-(20.0 + 40.0 * sin(up * PI)), lerpf(75.0, -75.0, up), 0)
 
 ## 0 day .. 1 night
 func set_night(n: float) -> void:
@@ -652,7 +672,7 @@ func set_night(n: float) -> void:
 	_env.ambient_light_energy = lerpf(0.42, 1.5, n)
 	_env.glow_intensity = lerpf(0.3, 0.7, n)
 	sun.light_color = Color(1.0, 0.96, 0.88).lerp(Color(0.50, 0.64, 1.0), n).lerp(Color(1.0, 0.60, 0.36), dusk * 0.8)
-	sun.light_energy = lerpf(1.15, 0.32, n)
+	sun.light_energy = lerpf(1.15, 0.12, smoothstep(0.0, 0.5, n)) if n < 0.5 else lerpf(0.12, 0.32, smoothstep(0.5, 1.0, n))
 	RenderingServer.global_shader_parameter_set("night", n)
 	blast_fx.set_night(n)
 	_show_lamps()
@@ -794,7 +814,14 @@ func _unhandled_input(e: InputEvent) -> void:
 				Engine.time_scale = 1.0
 				get_tree().reload_current_scene()
 			KEY_N:
-				_night_to = 1.0 - _night_to
+				if city.night() < 0.5:
+					city.hour = 20.5
+				else:
+					if city.hour > 12.0:
+						city.day = (city.day + 1) % 7
+					city.hour = 7.5
+			KEY_T:
+				city.speed = {1.0: 10.0, 10.0: 0.0}.get(city.speed, 1.0)
 			KEY_SPACE:
 				slow = not slow
 				if not _stopping:
@@ -865,6 +892,9 @@ func _process(dt: float) -> void:
 	if t >= _quit_at:
 		get_tree().quit()
 	var real_dt := dt / maxf(Engine.time_scale, 0.0001)
+	_night_to = city.night()
+	railway.service = city.trains_run()
+	_sun()
 	if night != _night_to:
 		set_night(move_toward(night, _night_to, real_dt / 3.0))
 	yaw += (_key(KEY_LEFT) - _key(KEY_RIGHT)) * real_dt * 1.2
@@ -893,7 +923,8 @@ func _process(dt: float) -> void:
 	_acc -= real_dt
 	if _acc <= 0.0:
 		_acc = 0.2
-		hud.text = "%s%s\n%d fps" % [NAMES[size_i].to_upper(), "   SLOW MOTION" if slow else "", Engine.get_frames_per_second()]
+		var who := city.census()
+		hud.text = "%s%s\nasleep %d · at home %d · at work %d · on the way %d\n%s%s\n%d fps" % [city.label(), {10.0: "  ×10", 0.0: "  (clock stopped)"}.get(city.speed, ""), who[0], who[1], who[2], who[3], NAMES[size_i].to_upper(), "   SLOW MOTION" if slow else "", Engine.get_frames_per_second()]
 	if _stats and t > 1.0:
 		_frames += 1
 		_slowest.append([snappedf(real_dt * 1000.0, 0.1), snappedf(t, 0.01), snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
@@ -928,7 +959,7 @@ func _build_hud() -> void:
 	hs.outline_color = Color(0.1, 0.15, 0.25, 0.8)
 	help = Label.new()
 	help.label_settings = hs
-	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · N day / night · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
+	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · N day / night · T faster clock · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_left = 24

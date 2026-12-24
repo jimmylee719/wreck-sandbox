@@ -48,6 +48,7 @@ const WIN_Y := 0.12                        # window centre above the wall centre
 @export var storey := 3.0
 @export var wall_col := C_WHITE
 @export var stripe_col := C_STRIPE
+var door_at := Vector2i(-1, 0)          # face and half bay of the front door (City.Building)
 @export var home_seed := 0             # another number: other windows are lit (building.gdshader knows the same rule)
 var roof: Array = []                   # machines on the roof: [place, size, colour]
 const SLAB_T := 0.3
@@ -201,8 +202,16 @@ func build() -> void:
 					var xz := p0.lerp(p1, t)
 					var size := Vector3(half_len, hgt, WALL_T) if along_x else Vector3(WALL_T, hgt, half_len)
 					var p := _make_piece(WALL, k, Vector3(xz.x, y0 + h_col * 0.5, xz.y), size,
-						_wall_mesh(size, along_x, false, _lit(face, b * 2 + hidx, k)))
-					p.home = _lit(face, b * 2 + hidx, k)
+						_wall_mesh(size, along_x, false, home_seed != 0 or _is_home(window_total)))
+					p.home = home_seed != 0 or _is_home(window_total)
+					p.rank = home_rank(home_seed, face, b * 2 + hidx, k)
+					if k == 0 and door_at == Vector2i(face, b * 2 + hidx):
+						var d := MeshInstance3D.new()
+						d.mesh = door_mesh()
+						d.material_override = MeshUtil.material()
+						d.set_meta("door", true)
+						d.transform = Transform3D(Basis(Vector3.UP, [0.0, PI, PI * 0.5, -PI * 0.5][face]), Vector3(0, -p.position.y, 0) + [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT][face] * 0.25)
+						p.add_child(d)
 					p.glass = true
 					p.along_x = along_x
 					window_total += 1
@@ -226,12 +235,25 @@ func build() -> void:
 		_center += p.position
 	_center /= maxf(1.0, pieces.size())
 
-func _lit(face: int, n: int, level: int) -> bool:
-	return _is_home(window_total) if home_seed == 0 else home_rule(home_seed, face, n, level)
+## Window `n` (counted along the wall) is lit while more than this share (0..1) of a building's windows is.
+## The same sum as in building.gdshader.
+static func home_rank(s: int, face: int, n: int, level: int) -> float:
+	var h := (s * 73856093 ^ face * 19349663 ^ n * 83492791 ^ level * 49979687) & 0xffffffff
+	h ^= h >> 13
+	h = (h * 1274126177) & 0xffffffff
+	h ^= h >> 16
+	return (h % 101 + 0.5) / 101.0
 
-## Is somebody home behind window `n` (counted along the wall)? The same sum as in building.gdshader.
-static func home_rule(s: int, face: int, n: int, level: int) -> bool:
-	return (s * 31 + face * 17 + n * 13 + level * 7 + (s + n) * (level + face + 3) * 5) % 7 > 2
+## A front door with a canopy; -Z is the street, y = 0 the ground, z = 0 the front of the columns.
+static func door_mesh() -> ArrayMesh:
+	return MeshUtil.cached("front_door", func(st: SurfaceTool):
+		MeshUtil.add_box(st, Vector3(0, 1.12, 0.06), Vector3(1.18, 2.24, 0.2), Color(0.90, 0.90, 0.88))
+		MeshUtil.add_box(st, Vector3(-0.26, 1.06, -0.05), Vector3(0.48, 2.0, 0.06), Color(0.16, 0.24, 0.32, 0.25))
+		MeshUtil.add_box(st, Vector3(0.26, 1.06, -0.05), Vector3(0.48, 2.0, 0.06), Color(0.16, 0.24, 0.32, 0.25))
+		MeshUtil.add_box(st, Vector3(-0.06, 1.05, -0.1), Vector3(0.04, 0.5, 0.05), Color(0.85, 0.72, 0.35))
+		MeshUtil.add_box(st, Vector3(0.06, 1.05, -0.1), Vector3(0.04, 0.5, 0.05), Color(0.85, 0.72, 0.35))
+		MeshUtil.add_box(st, Vector3(0, 2.42, -0.45), Vector3(1.7, 0.12, 1.2), Color(0.30, 0.34, 0.40))
+		MeshUtil.add_box(st, Vector3(0, 0.05, -0.35), Vector3(1.5, 0.1, 0.8), Color(0.62, 0.61, 0.59)))
 
 ## Two windows out of three have a light on at night (always the same ones).
 static func _is_home(i: int) -> bool:
@@ -321,7 +343,7 @@ func _wall_size(p: Piece) -> Vector3:
 
 func _set_window_mesh(p: Piece, broken: bool) -> void:
 	for c in p.get_children():
-		if c is MeshInstance3D:
+		if c is MeshInstance3D and not c.has_meta("door"):
 			c.mesh = _wall_mesh(_wall_size(p), p.along_x, broken, p.home)
 
 ## Rewind helper: put the panes back until only `keep` windows are broken.

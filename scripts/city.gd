@@ -40,6 +40,9 @@ class Building:
 	var seed := 0                # which windows are lit at night
 	var roof: Array = []         # boxes on the roof: [place (y from the roof up), size, colour]
 	var block := Vector2i.ZERO
+	var out := Vector3.ZERO      # which way the front door faces (zero: no door on the street)
+	var door := Vector3.ZERO     # its middle, on the ground at the wall
+	var door_at := Vector2i(-1, 0)      # face and half bay of the door (as in structure.gd)
 	func size() -> Vector3:
 		return Vector3(bays.x * bay + 0.5, floors * storey, bays.y * bay + 0.5)
 	func rect(margin := 0.0) -> Rect2:
@@ -142,6 +145,38 @@ static func plan() -> void:
 	_shore(rng)
 	palms = palms.filter(func(p): return not _under_line(p, 7.5))
 	street_trees = street_trees.filter(func(p): return not _under_line(p, 1.5))
+	for b in buildings:
+		_door(b)
+
+## Puts the front door in the wall nearest to a street, where no tree and no railway stairs are in the way.
+static func _door(b: Building) -> void:
+	var s := b.size() * 0.5
+	var corner := Vector3(b.block.x, 0, b.block.y) * BLOCK
+	var best := INF
+	for face in 4:
+		var o: Vector3 = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT][face]
+		var wall := b.pos + o * (s.z if face < 2 else s.x)
+		var gap := [wall.z - corner.z, corner.z + BLOCK - wall.z, wall.x - corner.x, corner.x + BLOCK - wall.x][face] as float
+		if gap > 12.5:
+			continue
+		var bays: int = b.bays.x if face < 2 else b.bays.y
+		for n in bays * 2:
+			var u := (n / 2 - bays * 0.5) * b.bay + 0.25 + (b.bay - 0.5) * (0.25 + 0.5 * (n % 2))
+			var at := wall + (Vector3(u, 0, 0) if face < 2 else Vector3(0, 0, u))
+			var cost := absf(u) + gap * 2.0 + float((b.seed + face) % 4) * 0.4
+			if cost >= best or street_trees.any(func(t): return Geometry2D.get_closest_point_to_segment(Vector2(t.x, t.z), Vector2(at.x, at.z), Vector2(at.x + o.x * 4.0, at.z + o.z * 4.0)).distance_to(Vector2(t.x, t.z)) < 0.85):
+				continue
+			if Railway.blocked(at.x + o.x * 1.5, at.z + o.z * 1.5, 0.7) or Railway.blocked(at.x + o.x * 3.1, at.z + o.z * 3.1, 0.7):
+				continue
+			best = cost
+			b.out = o
+			b.door = at
+			b.door_at = Vector2i(face, n)
+
+## The place on the pavement in front of a building's door.
+static func doorstep(b: Building) -> Vector3:
+	var street := (b.door + b.out * 10.5) / BLOCK
+	return Vector3(roundf(street.x) * BLOCK - b.out.x * 7.3 if b.out.x != 0.0 else b.door.x, 0, roundf(street.z) * BLOCK - b.out.z * 7.3 if b.out.z != 0.0 else b.door.z)
 
 ## Too close to the railway: under the deck, the platforms or by the stairs.
 static func _under_line(p: Vector3, room: float) -> bool:

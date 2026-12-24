@@ -25,7 +25,7 @@ func lit(c: Node) -> int:
 	return c.lamps.filter(func(l): return l.on).size()
 
 func dark_windows(s: Structure) -> int:
-	return s.pieces.filter(func(p): return is_instance_valid(p) and p.home and not p.released and p.get_children().any(func(m): return m is MeshInstance3D and m.material_override != null)).size()
+	return s.pieces.filter(func(p): return is_instance_valid(p) and p.home and not p.released and p.get_children().any(func(m): return m is MeshInstance3D and not m.has_meta("door") and m.material_override != null)).size()
 
 func _initialize() -> void:
 	create_timer(150.0, true, false, true).timeout.connect(func():
@@ -44,10 +44,12 @@ func electricity() -> void:
 	var c := await fresh()
 	check("everything has electricity", c.grid.segs.all(func(s): return s.live) and c.grid.loads.all(func(l): return l.on), "cable=%d users=%d" % [c.grid.segs.size(), c.grid.loads.size()])
 	check("street lamps are off by day", lit(c) == 0)
+	c.city.hour = 21.0
+	c.city.force = 1.0
 	c.set_night(1.0)
-	c._night_to = 1.0
+	for i in 110: await physics_frame
 	check("street lamps burn at night", lit(c) == c.lamps.size(), "lit=%d of %d" % [lit(c), c.lamps.size()])
-	check("cars drive with their lights on", c.traffic.cars.all(func(k): return k.body.get_node("Beam").visible))
+	check("cars drive with their lights on", c.traffic.cars.all(func(k): return k.waiting or k.body.get_node("Beam").visible))
 
 	# a hole that misses every cable
 	await blow(c, Vector3(28, 0, 0), 4.0)
@@ -65,8 +67,10 @@ func electricity() -> void:
 
 	# a flattened transformer darkens its corner
 	c = await fresh()
+	c.city.hour = 21.0
+	c.city.force = 1.0
 	c.set_night(1.0)
-	c._night_to = 1.0
+	for i in 110: await physics_frame
 	c.grid.boxes.se.freeze = false
 	c.grid.refresh()
 	for i in 90: await physics_frame

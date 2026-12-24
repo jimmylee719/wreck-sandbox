@@ -110,6 +110,7 @@ var trains: Array[Train] = []
 var loose: Array[RigidBody3D] = []
 var focus := Vector3.ZERO
 var clock := 0.0
+var service := true              # false after the last train: they stand in the stations until morning
 var broken := false
 var buildings: Buildings
 var traffic: Traffic
@@ -546,7 +547,7 @@ func _boards(n: float) -> void:
 		for l in st.signs:
 			l.visible = ok
 		var text := "NO SERVICE"
-		if not broken:
+		if not broken and service:
 			var a := arrivals(st)
 			var say := func(v: float) -> String: return "now" if v < 4.0 else "%d:%02d" % [int(v) / 60, int(v) % 60]
 			text = "%s\nnext  %s   then  %s" % [st.name, say.call(a[0]), say.call(a[1])] if a.size() > 1 else st.name
@@ -592,7 +593,8 @@ func _arrive(t: Train) -> void:
 	t.boarding = 0
 
 func _physics_process(dt: float) -> void:
-	clock += dt
+	if service:
+		clock += dt
 	_tick += 1
 	if broken:
 		_news += dt
@@ -614,7 +616,9 @@ func _drive(t: Train, dt: float) -> void:
 	var st := stations[t.next]
 	if t.standing:
 		t.time += dt
-		var go := t.time > 6.0 and clock >= t.due and (t.boarding == 0 or t.time > 22.0) and t.on
+		var go := t.time > 6.0 and clock >= t.due and (t.boarding == 0 or t.time > 22.0) and t.on and service
+		if not service and st.train == t:
+			st.train = null
 		if go and st.train == t:
 			st.train = null
 			chime.emit(st.x * Vector3(3, 2, 0))
@@ -625,12 +629,12 @@ func _drive(t: Train, dt: float) -> void:
 				t.standing = false
 				t.next = n
 				t.due = maxf(t.due + _leg_time(n), clock + _leg_time(n) - DWELL + 6.0)
-		var want := 0.0 if go or t.time < 0.4 else 1.0
+		var want := 0.0 if go or t.time < 0.4 or not service else 1.0
 		if t.open != want:
 			t.open = move_toward(t.open, want, dt / 0.8)
 			for d in t.doors:
 				d[0].position.z = d[1] + d[2] * 0.8 * t.open
-			if t.open == 1.0 and st.train != t:
+			if t.open == 1.0 and st.train != t and service:
 				st.train = t
 				opened.emit(t, st)
 		return

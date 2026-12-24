@@ -37,11 +37,15 @@ class Car:
 	var go := false              # and has a gap in the oncoming traffic
 	var back := 0.0              # seconds left of backing away from a dead end
 	var waiting := false         # off the map until its lane is free
+	var dest := Vector3.INF      # the crossing nearest to where the driver is going
 	func along() -> float:       # metres past the middle of the crossing (negative: still before it)
 		return (pos - at).dot(dir)
 
 var terrain: DigTerrain
 var people: People
+var life: CityLife
+var wanted := 0                  # so many cars are on the road at this time of day
+var driving := 0
 var make_car: Callable           # (pos, yaw, colour) -> RigidBody3D
 var cars: Array[Car] = []        # driven
 var wrecks: Array[RigidBody3D] = []
@@ -91,8 +95,9 @@ func setup(n: int, poles: Array) -> void:
 	add_child(mi)
 	for p in poles:
 		signals.append({"at": p[1], "d": p[2], "item": p[0], "shown": -9})
+	_rush(n)
 	for i in n:
-		_new_car(true)
+		_new_car(i < wanted)
 
 static func corners() -> Array:      # [crossing, direction of the cars] for every traffic light
 	var out := []
@@ -150,6 +155,10 @@ func _show_lights() -> void:
 
 # ---------------------------------------------------------------- routes
 
+## The number of cars follows the clock: rush hours, and a handful of taxis in the middle of the night.
+func _rush(all: int) -> void:
+	wanted = roundi(lerpf(8.0, all, life.cars())) if life else all
+
 func _new_car(start: bool) -> void:
 	var c := Car.new()
 	c.body = make_car.call(Vector3(0, -60, 0), 0.0, COLS.pick_random())
@@ -165,6 +174,7 @@ func _new_car(start: bool) -> void:
 
 func _park(c: Car) -> void:
 	c.waiting = true
+	c.v = 0.0
 	c.pos = Vector3(0, -60, 0)
 	c.body.position = c.pos
 	c.body.visible = false
@@ -174,6 +184,11 @@ func _park(c: Car) -> void:
 func _enter(c: Car, far: float) -> bool:
 	var d: Vector3 = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT].pick_random()
 	c.at = Vector3(randi_range(-City.R, City.R), 0, randi_range(-City.R, City.R)) * City.BLOCK
+	var t = life.trip(CityLife.CAR) if life else null
+	if t:                        # leaves from the block it lives in
+		c.dest = City.crossing_at(City.buildings[t.y].pos)
+		if randf() < 0.7:
+			c.at = City.crossing_at(City.buildings[t.x].pos)
 	if not City.is_crossing(c.at - d * City.BLOCK):
 		return false
 	c.pos = c.at - d * randf_range(26.0, City.BLOCK - OUT) + right(d) * LANE      # far enough to stop at a red light
@@ -203,9 +218,14 @@ func _plan(c: Car, p: Vector3) -> void:
 		d = -d                   # after turning round
 	var r := right(d)
 	var far := -(p - c.at).dot(d)
+	if life and (c.dest == Vector3.INF or c.dest == c.at):      # there: off to the next errand
+		var t = life.trip(CityLife.CAR)
+		c.dest = City.crossing_at(City.buildings[t.y].pos) if t else Vector3.INF
 	var ways := []
 	for w in [[d, 0.6], [r, 0.22], [-r, 0.18]]:
 		if City.is_crossing(c.at + w[0] * City.BLOCK):
+			if c.dest != Vector3.INF:
+				w[1] *= 3.0 if (c.dest - c.at).dot(w[0]) > 1.0 else 0.5
 			ways.append(w)
 	var pick: float = randf() * ways.reduce(func(a, w): return a + w[1], 0.0)
 	var way: Vector3 = ways[-1][0]
@@ -294,11 +314,18 @@ func _physics_process(dt: float) -> void:
 			_at[c.at].append(c)
 	for at in dark:
 		_take_turns(at, dt)
+	if _tick % 30 == 0:
+		_rush(cars.size())
+		driving = cars.reduce(func(a, c): return a + (0 if c.waiting else 1), 0)
 	for i in range(cars.size() - 1, -1, -1):
 		var c := cars[i]
 		if c.waiting:
-			if (_tick + i) % 20 == 0:
-				_enter(c, 130.0)
+			if (_tick + i) % 20 == 0 and driving < wanted and _enter(c, 130.0):
+				driving += 1
+			continue
+		if driving > wanted and (_tick + i) % 60 == 0 and people and c.pos.distance_to(people.focus) > 150.0:
+			_park(c)             # home, out of sight
+			driving -= 1
 			continue
 		if not c.body.freeze:            # something knocked it loose
 			_wreck(i, c.dir * c.v)

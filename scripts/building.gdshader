@@ -1,7 +1,7 @@
 shader_type spatial;
 // A building nobody has touched: one box. Everything on it (columns, windows, bands, slabs) is drawn here, at
 // the same places as the real blocks of structure.gd, so the swap to the breakable one cannot be seen.
-// COLOR = wall, alpha 1 = has electricity.  INSTANCE_CUSTOM = band colour, .a = home seed * 2 + (1: wide bays)
+// COLOR = wall, alpha = share of the windows with a light on.  INSTANCE_CUSTOM = band colour, .a = home seed * 2 + (1: wide bays)
 global uniform float night;
 varying vec3 at;                 // metres from the corner at the ground
 varying vec3 n;
@@ -60,8 +60,12 @@ void fragment() {
 		c *= 1.0 - 0.13 * (1.0 - column) * step(y, storey - 0.3);      // the walls sit a little behind the columns
 		int k = int(level);
 		int i = int(bay_i) * 2 + int(part);
-		float home = (seed * 31 + face * 17 + i * 13 + k * 7 + (seed + i) * (k + face + 3) * 5) % 7 > 2 ? 1.0 : 0.0;
-		float glow = win * home * COLOR.a * smoothstep(0.45, 0.9, night);
+		uint h = uint(seed) * 73856093u ^ uint(face) * 19349663u ^ uint(i) * 83492791u ^ uint(k) * 49979687u;
+		h ^= h >> 13u;
+		h *= 1274126177u;
+		h ^= h >> 16u;
+		float home = (float(h % 101u) + 0.5) / 101.0 < COLOR.a ? 1.0 : 0.0;
+		float glow = win * home * smoothstep(0.2, 0.5, night);
 		c *= 1.0 - 0.9 * smoothstep(0.0, 0.5, glow);
 		EMISSION = vec3(1.0, 0.56, 0.17) * glow * 1.05;
 	}

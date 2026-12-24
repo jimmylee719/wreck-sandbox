@@ -2,6 +2,7 @@ class_name People
 extends Node3D
 ## People on the pavements round the place the player looks at (the rest of the district is too far away to
 ## see them; they turn up as the camera moves on). They walk, wait for their green and use the zebra crossings.
+## Every one has somewhere to go (CityLife): they come out of a front door, walk there and go in.
 ## When something blows up they run for it; close ones are bowled over by the blast (or by falling
 ## debris), then get up again and run. Nobody bleeds and nobody dies. Some take the train: up the stairs, wait
 ## on the platform, in through the doors, and out again somewhere else.
@@ -11,7 +12,7 @@ signal scream(pos: Vector3)
 const PAVE := 7.3                # middle of the pavement, from the middle of the street
 const NEAR := 105.0              # they live this close to where the player looks
 const GONE := 105.0              # from the blast: far enough to be out of the story
-const TOTAL := 164
+const TOTAL := 190               # at the busiest time of day
 const RIDERS := 34               # of these start out on the trains
 
 enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD }
@@ -38,10 +39,18 @@ class Person:
 	var train: Railway.Train
 	var asked: Railway.Station   # has already thought about taking the train here
 	var hurry := false
+	var dest := -1               # number of the building they are going to
+	var gate: Railway.Station    # ... or first to this station
 	func on_ground() -> bool:
 		return state not in [4, 7, 10] and floor_y < 2.0
 
+var life: CityLife
+var buildings: Buildings
 var railway: Railway
+var wanted := TOTAL              # so many are out at this time of day
+var out := 0                     # and so many are
+var entered := 0                 # have gone in at a door / come out of one
+var left_home := 0
 var traffic: Traffic
 var terrain: DigTerrain
 var focus := Vector3.ZERO        # where the player looks
@@ -54,6 +63,7 @@ var _ray := PhysicsRayQueryParameters3D.new()
 
 func setup() -> void:
 	_mesh = _build()
+	_count()
 	for i in TOTAL:
 		var p := Person.new()
 		p.node = MeshInstance3D.new()
@@ -70,8 +80,8 @@ func setup() -> void:
 		list.append(p)
 		if i < RIDERS:
 			_hide_in(p, railway.trains[i % railway.trains.size()])
-		else:
-			_arrive(p, 0.0)
+		elif not (out < wanted and _arrive(p, 0.0)):
+			_leave(p)
 	railway.opened.connect(_exchange)
 	railway.derailed.connect(_spill)
 
@@ -111,12 +121,14 @@ static func _arms(corner: Vector3) -> Array:
 	var at := City.crossing_at(corner)
 	return [Vector3(signf(corner.x - at.x), 0, 0), Vector3(0, 0, signf(corner.z - at.z))]
 
-## Comes into the picture on some pavement, at least `out` metres from where the player looks.
-func _arrive(p: Person, out: float) -> bool:
-	if randf() < 0.12 and _wait_somewhere(p, out):
+## Comes into the picture on some pavement, at least `far` metres from where the player looks.
+func _arrive(p: Person, far: float) -> bool:
+	if railway.service and randf() < 0.05 + 0.12 * life.busy(CityLife.RAIL) and _wait_somewhere(p, far):
 		return true
+	if far > 0.0 and randf() < 0.8:
+		return _come_out(p)
 	var a := randf() * TAU
-	var q := focus + Vector3(cos(a), 0, sin(a)) * sqrt(randf_range(out * out, NEAR * NEAR))
+	var q := focus + Vector3(cos(a), 0, sin(a)) * sqrt(randf_range(far * far, NEAR * NEAR))
 	if maxf(absf(q.x), absf(q.z)) > City.EDGE + PAVE:      # grass and sea: that part of the crowd stays away
 		return false
 	p.corner = corner_of(q)
@@ -125,26 +137,123 @@ func _arrive(p: Person, out: float) -> bool:
 	if p.goal == p.corner:
 		return false
 	p.pos = p.corner.lerp(p.goal, randf()) + p.off
-	if p.pos.distance_to(focus) < out:
+	if p.pos.distance_to(focus) < far:
 		return false
-	if randf() < 0.5:
-		var c := p.corner
-		p.corner = p.goal
-		p.goal = c
 	p.pos = Railway.sidestep(p.pos, (p.off.x + 0.55) * 0.6)
 	p.floor_y = 0.0
 	p.crossing = false
 	p.state = WALK
+	p.gate = null
+	p.dest = life.place_near(p.pos)
+	_set_off(p)
 	p.node.visible = true
 	p.dir = (p.goal - p.pos).normalized()
 	_show(p, 0.0, 0.0)
 	p.node.reset_physics_interpolation()
 	return true
 
+## Can somebody still go in there?
+func _stands(b: int) -> bool:
+	var c := City.buildings[b]
+	return c.out != Vector3.ZERO and (not buildings.real.has(c) or Buildings.unhurt(buildings.real[c]))
+
+func _count() -> void:
+	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()))
+	out = list.reduce(func(n, p): return n + (0 if p.state in [AWAY, ABOARD] else 1), 0)
+
+## Comes out of a front door near the player and sets off.
+func _come_out(p: Person) -> bool:
+	var near := City.buildings_near(focus, 85.0)
+	if near.is_empty():
+		return false
+	for i in 14:
+		var b: City.Building = near.pick_random()
+		if not _stands(b.seed - 1):
+			continue
+		var t = life.trip_from(b.seed - 1)
+		if t == null or t.z == CityLife.CAR:      # nobody goes out now, or they drive out of the car park
+			continue
+		p.gate = _nearest_gate(b.door) if t.z == CityLife.RAIL else null
+		p.dest = t.y if City.buildings[t.y].out != Vector3.ZERO else life.place_near(b.door)
+		p.pos = b.door - b.out * 0.45
+		p.floor_y = 0.0
+		p.dir = b.out
+		p.st = null
+		p.aim = "street"
+		p.hurry = false
+		p.crossing = false
+		p.time = 0.0
+		p.route = [b.door + b.out * 1.2, City.doorstep(b) + p.off * 0.6] as Array[Vector3]
+		p.state = ROUTE
+		p.node.visible = true
+		p.node.position = p.pos
+		_show(p, 0.0, 0.0)
+		p.node.reset_physics_interpolation()
+		left_home += 1
+		return true
+	return false
+
+func _nearest_gate(q: Vector3) -> Railway.Station:
+	var best: Railway.Station
+	for st in railway.stations:
+		if st.usable() and (best == null or st.gate().distance_to(q) < best.gate().distance_to(q)):
+			best = st
+	return best
+
+## Where they have to be on the pavement: the station's stairs, or the front door they want to go in at.
+func _target(p: Person) -> Vector3:
+	return p.gate.gate() if p.gate else City.doorstep(City.buildings[p.dest])
+
+## The two street corners at the ends of the piece of pavement `q` lies on.
+static func _ends(q: Vector3) -> Array[Vector3]:
+	var c := corner_of(q)
+	var arms := _arms(c)
+	var arm: Vector3 = arms[0] if (q - c).dot(arms[0]) > (q - c).dot(arms[1]) else arms[1]
+	return [c, _along(c, arm)]
+
+static func _walk_to(a: Vector3, ends: Array[Vector3]) -> float:
+	return minf(absf(a.x - ends[0].x) + absf(a.z - ends[0].z), absf(a.x - ends[1].x) + absf(a.z - ends[1].z))
+
+## From the middle of a pavement: which way first?
+func _set_off(p: Person) -> void:
+	var here := _ends(p.pos)
+	var first := randi() % 2
+	if p.dest >= 0 or p.gate:
+		var q := _target(p)
+		var there := _ends(q)
+		if _walk_to(here[0], there) < 0.5 and _walk_to(here[1], there) < 0.5:      # on this very pavement
+			first = 0 if (here[0] - here[1]).dot(q - p.pos) > 0.0 else 1
+		else:
+			first = 0 if _walk_to(here[0], there) <= _walk_to(here[1], there) else 1
+	p.goal = here[first]
+	p.corner = here[1 - first]
+
 func _next(p: Person) -> void:
 	p.crossing = false
 	p.corner = p.goal
 	var arms := _arms(p.corner)
+	if p.dest >= 0 and not _stands(p.dest):
+		p.dest = -1
+	if p.dest < 0 or (out > wanted * 1.15 + 3.0 and randf() < 0.5):      # it is getting late: in at the nearest door
+		p.dest = life.place_near(p.corner, 95.0 if p.dest < 0 else 45.0)
+	if p.dest >= 0 or p.gate:
+		var ends := _ends(_target(p))
+		var here := _walk_to(p.corner, ends)
+		if here < 0.5:
+			p.goal = ends[1] if p.corner.distance_to(ends[0]) < 0.5 else ends[0]
+			if p.goal != p.corner:
+				return
+		var ways := []
+		for i in 4:
+			var to: Vector3 = _along(p.corner, arms[i]) if i < 2 else p.corner - arms[i % 2] * PAVE * 2.0
+			if to != p.corner and _walk_to(to, ends) < here - 1.0:
+				ways.append([to, i])
+		if not ways.is_empty():
+			var w: Array = ways.pick_random()
+			p.goal = w[0]
+			if w[1] >= 2:
+				p.state = WAIT
+			return
 	var way := randi() % 4
 	if way < 2:                  # along the block
 		p.goal = _along(p.corner, arms[way])
@@ -161,6 +270,7 @@ func _physics_process(dt: float) -> void:
 	_tick += 1
 	_was = _was.lerp(focus, 0.02)
 	if _tick % 30 == 0:
+		_count()
 		for st in railway.stations:
 			st.waiting = 0
 		for p in list:
@@ -196,6 +306,13 @@ func _physics_process(dt: float) -> void:
 				p.pos = Railway.sidestep(p.pos, (p.off.x + 0.55) * 0.6)
 				if think and not p.crossing:
 					_consider(p)
+					if out > wanted * 1.15 + 3.0 and randf() < 0.012:      # it is getting late: in at the next door
+						var b := life.place_near(p.pos + p.dir * 14.0, 16.0)
+						if b >= 0 and City.doorstep(City.buildings[b]).distance_to(p.pos + p.dir * 14.0) < 14.0:
+							p.dest = b
+							p.gate = null
+					if p.state == WALK and p.dest >= 0 and p.gate == null:
+						_go_in(p)
 			WAIT:
 				p.dir = (p.goal - p.corner).normalized()
 				if think and traffic.walk(p.dir, City.crossing_at(p.pos)):
@@ -244,8 +361,14 @@ func _physics_process(dt: float) -> void:
 					_on_platform(p)
 				_show(p, 0.0, 0.0)
 			AWAY:
-				if p.time > 0.0 and think and (clock - last_blast > 22.0 or focus.distance_to(p.fear) > 170.0):
-					_arrive(p, 0.0 if focus.distance_to(_was) > 60.0 else 75.0)
+				if p.time > 0.0 and think and out < wanted and (clock - last_blast > 22.0 or focus.distance_to(p.fear) > 170.0):
+					if _arrive(p, 0.0 if focus.distance_to(_was) > 60.0 else 75.0):
+						out += 1
+					else:
+						p.time = -randf_range(0.2, 1.5)
+			ABOARD:
+				if think and not railway.service and p.train.standing:
+					_leave(p)    # last stop
 
 func _step(p: Person, v: float, dt: float, swing: float, arms: float) -> void:
 	p.pos += p.dir * v * dt
@@ -315,6 +438,8 @@ func _nudge(p: Person) -> bool:
 	return true
 
 func _calm(p: Person) -> void:
+	p.dest = -1
+	p.gate = null
 	p.state = WALK
 	p.crossing = false
 	p.goal = corner_of(p.pos)
@@ -352,6 +477,11 @@ func blast(at: Vector3, r: float) -> void:
 			if randf() < 0.1:
 				scream.emit(p.pos)
 		elif d < 95.0 and p.state in [ROUTE, PLATFORM] and p.time >= 0.0 and p.aim != "board":
+			if p.st == null:     # on a doorstep
+				p.state = REACT
+				p.aim = ""
+				p.time = 0.0
+				continue
 			_flee_platform(p)
 
 func _throw(p: Person, vel: Vector3) -> void:
@@ -418,10 +548,13 @@ func _hide_in(p: Person, t: Railway.Train) -> void:
 ## Passing the stairs of a station: some go up.
 func _consider(p: Person) -> void:
 	for st in railway.stations:
-		if st == p.asked or p.pos.distance_squared_to(st.gate()) > 2.6:
+		if (st == p.asked and p.gate != st) or p.pos.distance_squared_to(st.gate()) > 2.6:
 			continue
 		p.asked = st
-		if randf() < 0.6 and st.usable() and st.on and not railway.broken and st.waiting < 16:
+		var go := p.gate == st or randf() < 0.25
+		if p.gate == st:
+			p.gate = null
+		if go and railway.service and st.usable() and st.on and not railway.broken and st.waiting < 24:
 			st.waiting += 1
 			p.st = st
 			p.aim = "wait"
@@ -432,11 +565,26 @@ func _consider(p: Person) -> void:
 			p.time = 0.0
 		return
 
+## Passing the front door they want: in they go.
+func _go_in(p: Person) -> void:
+	var b := City.buildings[p.dest]
+	var step := City.doorstep(b)
+	if absf((p.pos - step).dot(b.out)) > 1.6 or absf((p.pos - step).dot(Vector3(b.out.z, 0, b.out.x))) > 0.35:
+		return
+	if not _stands(p.dest) or not terrain.solid_at(b.door + b.out + Vector3(0, -1, 0)):
+		p.dest = -1
+		return
+	p.st = null
+	p.aim = "in"
+	p.time = 0.0
+	p.route = [b.door + b.out * 0.5, b.door - b.out * 0.45] as Array[Vector3]
+	p.state = ROUTE
+
 ## Turns up on a platform, already waiting.
-func _wait_somewhere(p: Person, out: float) -> bool:
+func _wait_somewhere(p: Person, far: float) -> bool:
 	for st in railway.stations:
 		var d := st.x.origin.distance_to(focus)
-		if d < NEAR and d > out and st.usable() and st.on and not railway.broken and st.waiting < 12:
+		if d < NEAR and d > far and st.usable() and st.on and not railway.broken and st.waiting < 12:
 			st.waiting += 1
 			var at := _place_on(st)
 			p.st = st
@@ -466,6 +614,9 @@ func _follow(p: Person, dt: float, think: bool) -> void:
 		p.node.position.y = p.floor_y
 		p.node.reset_physics_interpolation()
 	if think and _drops(p):
+		return
+	if think and p.st == null and not terrain.solid_at(p.pos + p.dir * 0.6 + Vector3(0, -1, 0)):
+		_calm(p)                 # a hole in front of the door
 		return
 	var to := p.route[0] - Vector3(p.pos.x, p.floor_y, p.pos.z)
 	var flat := Vector2(to.x, to.z).length()
@@ -504,7 +655,18 @@ func _done(p: Person) -> void:
 			else:                # just missed it
 				p.aim = "wait"
 				p.route = [_place_on(p.st)] as Array[Vector3]
+		"in":
+			entered += 1
+			_leave(p)
+		"street":
+			p.aim = ""
+			p.time = 0.0
+			p.asked = null
+			p.state = WALK
+			_set_off(p)
 		"out":
+			p.gate = null
+			p.dest = life.place_near(p.pos)
 			p.asked = p.st
 			p.aim = ""
 			p.floor_y = 0.0
@@ -524,7 +686,7 @@ func _on_platform(p: Person) -> void:
 	p.dir = p.dir.slerp(-p.st.x.basis.x, 0.2).normalized() if p.dir.dot(p.st.x.basis.x) < 0.95 else p.st.x.basis.z
 	if not p.st.usable():
 		return
-	if railway.broken and p.time > 12.0 + p.speed * 6.0:      # no train will come
+	if (railway.broken or not railway.service) and p.time > 12.0 + p.speed * 6.0:      # no train will come
 		_go_down(p)
 		return
 	var t := p.st.train
@@ -594,7 +756,7 @@ func _exchange(t: Railway.Train, st: Railway.Station) -> void:
 		p.time = -randf_range(0.1, 3.0)
 	if not near:
 		for p in list:
-			if on >= 10:
+			if on >= 2 + int(12.0 * life.busy(CityLife.RAIL)):
 				break
 			if p.state == AWAY:
 				_hide_in(p, t)

@@ -6,6 +6,7 @@ extends Node3D
 ## turned back into a box after a while.
 
 signal built(s: Structure)       # a breakable building has just taken the place of a box
+signal relit(s: Structure, share: float)      # other windows of a breakable building are lit now
 
 const KEEP := 6                  # the ones round the middle crossing are always real
 const REACH := 2.4               # radii of a blast within which buildings are hurt (further out not even a window breaks)
@@ -13,6 +14,10 @@ const SPARE := 8                 # unhurt real buildings that may stand around
 
 var real := {}                   # City.Building -> Structure
 var lit := {}                    # City.Building -> has electricity
+var glow := {}                   # City.Building -> share of its windows with a light on
+var life: CityLife
+var _doors: MultiMesh
+var _turn := 0
 var towers: Array[Structure]     # everybody's list of real buildings (shared with the scene)
 var _mm: MultiMesh
 var _roof: MultiMesh
@@ -38,9 +43,13 @@ func setup(list: Array[Structure]) -> void:
 	MeshUtil.add_box(st, Vector3.ZERO, Vector3.ONE, Color.WHITE)
 	_roof = _multimesh(st.commit(), n, false)
 	get_child(-1).material_override = MeshUtil.material()
+	_doors = _multimesh(Structure.door_mesh(), all.size(), false)
+	get_child(-1).material_override = MeshUtil.material()
 	for i in all.size():
 		var b := all[i]
+		_doors.set_instance_color(i, Color.WHITE)
 		lit[b] = true
+		glow[b] = life.lights(i)
 		_paint(b)
 		for k in b.roof.size():
 			_roof.set_instance_color(_roof_at[b] + k, b.roof[k][2])
@@ -64,13 +73,17 @@ func _multimesh(mesh: Mesh, n: int, custom: bool) -> MultiMesh:
 
 func _paint(b: City.Building) -> void:
 	var i := b.seed - 1
-	_mm.set_instance_color(i, Color(b.wall, 1.0 if lit[b] else 0.0))
+	_mm.set_instance_color(i, Color(b.wall, share(b)))
 	_mm.set_instance_custom_data(i, Color(b.stripe.r, b.stripe.g, b.stripe.b, b.seed * 2 + (1 if b.bay > 3.5 else 0)))
+
+func share(b: City.Building) -> float:
+	return glow[b] if lit[b] else 0.0
 
 func _show(b: City.Building, on: bool) -> void:
 	var s := b.size()
 	var gone := Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -90, 0))
 	_mm.set_instance_transform(b.seed - 1, Transform3D(Basis.from_scale(s), b.pos + Vector3(0, s.y * 0.5, 0)) if on else gone)
+	_doors.set_instance_transform(b.seed - 1, Transform3D(Basis.looking_at(b.out), b.door) if on and b.out != Vector3.ZERO else gone)
 	for k in b.roof.size():
 		var r: Array = b.roof[k]
 		_roof.set_instance_transform(_roof_at[b] + k, Transform3D(Basis.from_scale(r[1]), b.pos + Vector3(0, s.y, 0) + r[0]) if on else gone)
@@ -106,6 +119,7 @@ func promote(b: City.Building) -> Structure:
 	s.wall_col = b.wall
 	s.stripe_col = b.stripe
 	s.home_seed = b.seed
+	s.door_at = b.door_at
 	s.roof = b.roof
 	s.position = b.pos
 	add_child(s)
@@ -153,9 +167,23 @@ func ensure(c: Vector3, r: float) -> void:
 func set_lit(b: City.Building, on: bool) -> void:
 	lit[b] = on
 	_paint(b)
+	if real.has(b):
+		relit.emit(real[b], share(b))
+
+## People come home, go to bed, go to work: a few buildings per tick.
+func _evening(n: int) -> void:
+	for i in n:
+		_turn = (_turn + 1) % City.buildings.size()
+		var b := City.buildings[_turn]
+		var now := life.lights(_turn)
+		if absf(now - glow[b]) > 0.004:
+			glow[b] = now
+			if lit[b]:
+				set_lit(b, true)
 
 func _physics_process(_dt: float) -> void:
 	_tick += 1
+	_evening(5)
 	if not _queue.is_empty():
 		promote(_queue.pop_front())
 		return
