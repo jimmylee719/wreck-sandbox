@@ -18,8 +18,10 @@ echo "== $OUT (commit $SHA)"
 echo "== tests"
 : > $OUT/tests.txt
 for t in test_structure test_game; do
-  $G --headless --path . --script res://tests/$t.gd 2>&1 | grep -E "PASS|FAIL" >> $OUT/tests.txt || true
+  ($G --headless --path . --script res://tests/$t.gd 2>&1 | grep -E "PASS|FAIL" > $OUT/_$t.txt || true) &     # side by side
 done
+wait
+cat $OUT/_test_*.txt > $OUT/tests.txt; rm -f $OUT/_test_*.txt
 cat $OUT/tests.txt
 
 # today's build part: the Phase A item checked off with this version, else the newest checked one

@@ -194,7 +194,8 @@ func glass(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power
 		if is_instance_valid(p):
 			p.queue_free())
 
-func explosion(pos: Vector3, radius: float) -> void:
+## dark 0 day .. 1 night: after dark the fireball lights up the street around it, and for longer.
+func explosion(pos: Vector3, radius: float, dark := 0.0) -> void:
 	# a cluster of rolling lobes, each cooling from white-hot to soot
 	var tw := create_tween().set_parallel()
 	for i in 6:
@@ -222,12 +223,12 @@ func explosion(pos: Vector3, radius: float) -> void:
 		tw.tween_method(func(v: float): fire.set_shader_parameter("age", v), 0.0, 1.15, life)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.6, 0.25)
-	light.light_energy = 12.0
-	light.omni_range = radius * 4.0
+	light.light_energy = lerpf(12.0, 8.0, dark)
+	light.omni_range = radius * lerpf(4.0, 16.0, dark)
 	add_child(light)
 	light.set_meta("blast", tw.get_instance_id())
-	light.global_position = pos + Vector3.UP
-	tw.tween_property(light, "light_energy", 0.0, 0.45)
+	light.global_position = pos + Vector3.UP * lerpf(1.0, 5.0, dark)     # higher up it reaches the road
+	tw.tween_property(light, "light_energy", 0.0, lerpf(0.45, 1.5, dark)).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	tw.chain().tween_callback(func():
 		for c in get_children():
 			if is_instance_valid(c) and c.has_meta("blast") and c.get_meta("blast") == tw.get_instance_id():

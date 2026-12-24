@@ -6,7 +6,7 @@
 
 ## 0.3.4 — 2026-12-24 — Coast road & night
 - 954 new pieces: a road around the whole island that joins the ends of the streets, with kerbs, a dashed centre line and a footpath on the sea side, 56 street lamps and 7 traffic lights at the four crossings.
-- Night: press N and the sun goes down, the lamps flicker on one after another, two out of three tower windows light up and stars come out. TNT and the fireball light up the street.
+- Night: press N and the sun goes down, the lamps flicker on one after another, two out of three tower windows light up and stars come out. TNT charges blink red in the dark, and the fireball lights up the whole street.
 - Traffic lights run green, amber, red, and never give both streets a go at once. Lamps and traffic lights are loose, heavy objects: hit one hard enough and it falls, light and all.
 - Both clips now go from day to night and back: the build clip follows the paving crew round the island until the two ends meet, then the lamps come on; the wrecking demo brings the tower down after dark.
 - Fixed: in the rewind the crane rope floated free of the boom and the ball for a moment. A palm no longer grows into the lifeguard tower's roof.

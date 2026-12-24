@@ -311,12 +311,22 @@ func place_tnt(at: Vector3) -> void:
 		MeshUtil.add_box(st, Vector3.ZERO, Vector3(0.5, 0.7, 0.5), Color(0.85, 0.15, 0.12))
 		MeshUtil.add_box(st, Vector3(0, 0.05, 0), Vector3(0.52, 0.18, 0.52), Color(0.95, 0.9, 0.8))
 		MeshUtil.add_box(st, Vector3(0, 0.45, 0), Vector3(0.06, 0.25, 0.06), Color(0.2, 0.2, 0.2)))
+	mi.scale = Vector3.ONE * 1.5
 	tnt.add_child(mi)
+	if town.night > 0.3:
+		var led := OmniLight3D.new()      # the charge blinks red in the dark
+		led.light_color = Color(1.0, 0.12, 0.08)
+		led.omni_range = 4.5
+		led.position.y = 1.0
+		tnt.add_child(led)
+		var bl := led.create_tween().set_loops(6)
+		bl.tween_property(led, "light_energy", 6.0, 0.1).from(0.5)
+		bl.tween_property(led, "light_energy", 0.5, 0.1)
 	add_child(tnt)
 	tnt.global_position = at + Vector3(0, 0.4, 0)
 	var tw := create_tween().set_loops(6)
-	tw.tween_property(mi, "scale", Vector3.ONE * 1.25, 0.1)
-	tw.tween_property(mi, "scale", Vector3.ONE, 0.1)
+	tw.tween_property(mi, "scale", Vector3.ONE * 1.9, 0.1)
+	tw.tween_property(mi, "scale", Vector3.ONE * 1.5, 0.1)
 	sfx.play("fuse_burning", at, -4.0, 1.0, 0.05, 0.05)
 	get_tree().create_timer(1.2, true, true).timeout.connect(func():
 		if is_instance_valid(tnt):
@@ -333,7 +343,7 @@ func detonate(p: Vector3, power: float, radius: float) -> void:
 			if off.length() < radius * 2.0:
 				b.apply_central_impulse(off.normalized() * power * 0.02)
 	town.beach.blast(p, power)
-	fx.explosion(p, radius)
+	fx.explosion(p, radius, town.night)
 	fx.chips(p, Vector3.UP, 24, 11.0)
 	sfx.play("explosion", p, 4.0, 1.0, 0.12)
 	add_trauma(0.85)
@@ -754,7 +764,7 @@ func _build_setup() -> void:
 	if build_part == "A08":
 		# fly along with the paving crew, then rise for the lights (see _build_process)
 		pitch = deg_to_rad(-27.0)
-		_build_yaw0 = PI / 2 - deg_to_rad(CoastRoad.START_A + 14.0)
+		_build_yaw0 = PI / 2 - deg_to_rad(CoastRoad.START_A + 9.0)
 		town.sun.directional_shadow_max_distance = 260.0
 	for n in get_tree().get_nodes_in_group("build_piece"):
 		if n.get_meta("build_part", "") in [build_part, "A06"] or not n is Node3D:   # never holes in the island
@@ -834,10 +844,13 @@ func _build_process() -> void:
 	dist = lerpf(_build_dist[0], _build_dist[1], smoothstep(0.5, demo_len * 0.6, rt) * (1.0 - smoothstep(r1 - 3.2, r1, rt)))
 	if build_part == "A08":
 		var up := smoothstep(7.5, 12.5, rt) * (1.0 - smoothstep(r1 - 1.7, r1, rt))
-		target = Vector3(sin(yaw), 0, cos(yaw)) * lerpf(50.0, 14.0, up) + Vector3(0, lerpf(1.0, 6.0, up), 0)
+		target = Vector3(sin(yaw), 0, cos(yaw)) * lerpf(50.0, 14.0, up) + Vector3(0, lerpf(5.0, 7.0, up), 0)
 		dist = lerpf(46.0, 88.0, up)
 		var back := 1.0 - smoothstep(r1 - 1.0, r1 - 0.25, rt)
-		town.set_night(smoothstep(10.0, 12.6, rt) * back, clampf((rt - 11.4) / 3.2, 0.0, 1.0) * back)
+		town.set_night(smoothstep(10.0, 12.6, rt) * back, clampf((rt - 11.2) / 4.2, 0.0, 1.0) * back)
+		if _once("closed", 10.0):      # the last slab closes the ring
+			sfx.play("ball_drop_ground", target, 4.0, 0.9)
+			add_trauma(0.4)
 	# hide town pieces the camera passes through or right next to (they would fill the frame)
 	var eye := target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	for o in _build_others:
