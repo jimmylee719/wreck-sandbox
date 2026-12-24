@@ -1,0 +1,219 @@
+class_name WaterMain
+extends Node3D
+## A water main under the east-west street (along x). Where a hole cuts it, both open ends spray
+## water, and the hole (or the subway tunnel, once that is open) slowly fills up.
+
+signal burst(pos: Vector3)
+
+const Y := -2.3
+const Z := 2.4
+const R := 0.55
+const SEG := 2.0
+const END := 40.0
+const MAX_JETS := 6
+const C_PIPE := Color(0.13, 0.42, 0.78)
+
+var segs: Array = []             # StaticBody3D or null
+var jets: Array = []             # [drops, x, direction, mist, age]
+var pools: Array = []            # {mesh, y, top, rate}
+var mist: Mesh                   # soft round sprite, set by the scene
+var _tunnel_pool := false
+var _water: ShaderMaterial
+var _drop_mat: StandardMaterial3D
+
+func _ready() -> void:
+	_water = ShaderMaterial.new()
+	_water.shader = load("res://scripts/pool.gdshader")
+	_drop_mat = StandardMaterial3D.new()
+	_drop_mat.albedo_color = Color(0.88, 0.95, 1.0, 0.75)
+	_drop_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_drop_mat.vertex_color_use_as_albedo = true
+	_drop_mat.roughness = 0.2
+	_drop_mat.emission_enabled = true
+	_drop_mat.emission = Color(0.55, 0.68, 0.78)
+	_drop_mat.emission_energy_multiplier = 0.35
+	for i in int(END * 2.0 / SEG):
+		var b := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var cy := CylinderShape3D.new()
+		cy.radius = R
+		cy.height = SEG
+		cs.shape = cy
+		b.add_child(cs)
+		var mi := MeshInstance3D.new()
+		mi.mesh = _pipe_mesh(i % 3 == 0)
+		b.add_child(mi)
+		add_child(b)
+		b.position = Vector3(-END + (i + 0.5) * SEG, Y, Z)
+		b.rotation.z = PI * 0.5
+		segs.append(b)
+
+static func _pipe_mesh(flange: bool) -> ArrayMesh:
+	return MeshUtil.cached("pipe_%s" % flange, func(st: SurfaceTool):
+		_tube(st, -SEG * 0.5, SEG * 0.5, R, C_PIPE)
+		_tube(st, -SEG * 0.5, SEG * 0.5, R * 0.8, Color(0.06, 0.12, 0.2))
+		if flange:
+			_tube(st, -0.12, 0.12, R + 0.14, C_PIPE.darkened(0.25)))
+
+static func _tube(st: SurfaceTool, y0: float, y1: float, r: float, col: Color) -> void:
+	for i in 14:
+		var a0 := i / 14.0 * TAU
+		var a1 := (i + 1) / 14.0 * TAU
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		st.set_color(col)
+		for v in [[d0, y0], [d1, y1], [d1, y0], [d0, y0], [d0, y1], [d1, y1]]:
+			st.set_normal(v[0])
+			st.add_vertex(v[0] * r + Vector3(0, v[1], 0))
+
+## A new hole at `c`. Returns loose bits of pipe. `tunnel_open`: the water can run into the subway.
+func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[RigidBody3D]:
+	var out: Array[RigidBody3D] = []
+	var hit := false
+	for i in segs.size():
+		var s: StaticBody3D = segs[i]
+		if s == null:
+			continue
+		var off := s.global_position - c
+		off.y /= DigTerrain.DEPTH
+		# gone inside the blast, and where nothing but air is left around it
+		var bare: bool = off.length() < r * 1.4 and not solid.call(s.global_position + Vector3(0, -1.2, 0)) and not solid.call(s.global_position + Vector3(0, 1.0, 0))
+		if off.length() > r * 0.9 and not bare:
+			continue
+		hit = true
+		segs[i] = null
+		var p := RigidBody3D.new()
+		p.mass = 3.0
+		var cs := CollisionShape3D.new()
+		var cy := CapsuleShape3D.new()
+		cy.radius = R
+		cy.height = SEG
+		cs.shape = cy
+		p.add_child(cs)
+		var mi := MeshInstance3D.new()
+		mi.mesh = _pipe_mesh(i % 3 == 0)
+		p.add_child(mi)
+		add_child(p)
+		p.global_transform = s.global_transform
+		var dir := (s.global_position - c + Vector3(0, r * 0.5, 0)).normalized()
+		p.linear_velocity = dir * (5.0 + r * 0.7)
+		p.angular_velocity = Vector3(randf_range(-4, 4), randf_range(-4, 4), randf_range(-4, 4))
+		out.append(p)
+		s.queue_free()
+	if hit:
+		_refresh_jets()
+		burst.emit(Vector3(c.x, Y, Z))
+	if hit or (tunnel_open and not jets.is_empty()):
+		if tunnel_open:
+			if not _tunnel_pool:
+				_tunnel_pool = true
+				for p in pools:      # the holes drain into the tunnel
+					p.top = -INF
+				_pool(Vector3(0, 0, 0), Vector2(Subway.INNER_W, 300), Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
+			if absf(c.x) < r + 3.0:
+				_pool(c, Vector2(r, r) * 2.3, Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
+		elif hit:
+			var bottom := c.y - r * DigTerrain.DEPTH
+			_pool(c, Vector2(r, r) * 2.4, bottom + 0.2, minf(bottom + r * 0.62, -1.4), 0.16)
+	return out
+
+func _pool(c: Vector3, size: Vector2, y: float, top: float, rate: float) -> void:
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = size
+	pm.material = _water
+	mi.mesh = pm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.position = Vector3(c.x, y + pools.size() * 0.004, c.z)
+	pools.append({"mesh": mi, "top": top, "rate": rate})
+
+func _process(dt: float) -> void:
+	for j in jets:      # full pressure when it bursts, then the main runs low
+		j[4] += dt
+		var full := lerpf(1.0, 0.3, smoothstep(2.0, 7.0, j[4]))
+		for k in [0, 3]:
+			j[k].amount_ratio = full
+			j[k].process_material.initial_velocity_max = lerpf(9.0, 15.5, full)
+			j[k].process_material.initial_velocity_min = lerpf(7.5, 12.0, full)
+	for p in pools:
+		var y: float = p.mesh.position.y
+		if p.top == -INF:
+			p.mesh.position.y = y - dt * 1.5
+			p.mesh.visible = y > -18.0
+		else:
+			p.mesh.position.y = minf(y + p.rate * dt, maxf(p.top, y))
+
+## Every end of pipe that looks into a gap sprays (the widest-apart ones when there are many).
+func _refresh_jets() -> void:
+	var ends := []
+	for i in segs.size() - 1:
+		if (segs[i] == null) != (segs[i + 1] == null):
+			var x := -END + (i + 1) * SEG
+			ends.append([x, 1.0 if segs[i] != null else -1.0])
+	for j in range(jets.size() - 1, -1, -1):
+		if not ends.any(func(e): return e[0] == jets[j][1] and e[1] == jets[j][2]):
+			jets[j][0].emitting = false
+			jets[j][3].emitting = false
+			for d: Node in [jets[j][0], jets[j][3]]:
+				get_tree().create_timer(3.0).timeout.connect(d.queue_free)
+			jets.remove_at(j)
+	for e in ends:
+		if jets.size() >= MAX_JETS:
+			break
+		if not jets.any(func(j): return j[1] == e[0] and j[2] == e[1]):
+			var n := _jet(e[0], e[1])
+			jets.append([n[0], e[0], e[1], n[1], 0.0])
+
+func _jet(x: float, dir: float) -> Array:
+	var p := _spray(dir, 800, 2.0, 2.6, 15.5, 0.7, 1.4, 0.8, 1.7, Color(0.80, 0.92, 1.0, 0.95))
+	var m := SphereMesh.new()
+	m.radius = 0.055
+	m.height = 0.5
+	m.radial_segments = 5
+	m.rings = 2
+	m.material = _drop_mat
+	p.draw_pass_1 = m
+	p.process_material.particle_flag_align_y = true
+	add_child(p)
+	p.position = Vector3(x + dir * 0.2, Y, Z)
+	var q := _spray(dir, 70, 2.0, 3.5, 14.0, 0.3, 0.5, 0.8, 2.4, Color(0.90, 0.96, 1.0, 0.55))     # white water and mist
+	q.draw_pass_1 = mist
+	add_child(q)      # not under p: nested emitters end up spraying from the origin
+	q.position = p.position
+	return [p, q]
+
+func _spray(dir: float, amount: int, life: float, spread: float, speed: float, s0: float, s1: float, grow0: float, grow1: float, col: Color) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = life
+	p.local_coords = false
+	p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	p.visibility_aabb = AABB(Vector3(-20, -15, -20), Vector3(40, 35, 40))
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = R * 0.6
+	pm.direction = Vector3(dir * 0.17, 1.0, 0.0)
+	pm.spread = spread
+	pm.initial_velocity_min = speed * 0.72
+	pm.initial_velocity_max = speed
+	pm.gravity = Vector3(0, -12.5, 0)
+	pm.scale_min = s0
+	pm.scale_max = s1
+	var cv := Curve.new()
+	cv.max_value = 4.0
+	cv.add_point(Vector2(0, grow0))
+	cv.add_point(Vector2(1, grow1))
+	var ct := CurveTexture.new()
+	ct.curve = cv
+	pm.scale_curve = ct
+	var g := Gradient.new()
+	g.set_color(0, col)
+	g.set_color(1, Color(1, 1, 1, 0.0))
+	g.add_point(0.6, Color(1, 1, 1, col.a * 0.7))
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	p.process_material = pm
+	return p

@@ -195,7 +195,7 @@ func glass(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power
 			p.queue_free())
 
 ## dark 0 day .. 1 night: after dark the fireball lights up the street around it, and for longer.
-func explosion(pos: Vector3, radius: float, dark := 0.0) -> void:
+func explosion(pos: Vector3, radius: float, dark := 0.0, smoke := true) -> void:
 	# a cluster of rolling lobes, each cooling from white-hot to soot
 	var tw := create_tween().set_parallel()
 	for i in 6:
@@ -233,7 +233,8 @@ func explosion(pos: Vector3, radius: float, dark := 0.0) -> void:
 		for c in get_children():
 			if is_instance_valid(c) and c.has_meta("blast") and c.get_meta("blast") == tw.get_instance_id():
 				c.queue_free())
-	puff(pos, radius * 0.7, 14, true)
+	if smoke:
+		puff(pos, radius * 0.7, 14, true)
 
 func clear() -> void:
 	for c in get_children():

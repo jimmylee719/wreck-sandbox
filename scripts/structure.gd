@@ -45,6 +45,8 @@ const WIN_Y := 0.12                        # window centre above the wall centre
 @export var floors := 7
 @export var bay := 3.0
 @export var storey := 3.0
+@export var wall_col := C_WHITE
+@export var stripe_col := C_STRIPE
 const SLAB_T := 0.3
 const COL_W := 0.5
 const WALL_T := 0.25
@@ -69,6 +71,7 @@ var broken_count := 0
 var dynamic: Array[Piece] = []
 var columns_by_storey: Array = []
 var walls_by_storey: Array = []
+var fallen_out := 0              # pieces that left the world (y < -30)
 var windows_broken := 0
 var _shattered: Array[Piece] = []   # in the order they broke (for the demo rewind)
 var window_total := 0
@@ -135,7 +138,7 @@ func build() -> void:
 				var xz := _col_xz(i, j)
 				var size := Vector3(COL_W, h_col, COL_W) - Vector3.ONE * GAP
 				var p := _make_piece(COLUMN, k, Vector3(xz.x, y0 + h_col * 0.5, xz.y), size,
-					MeshUtil.box_mesh(size, C_WHITE))
+					MeshUtil.box_mesh(size, wall_col))
 				cols[Vector3i(i, j, k)] = p
 				columns_by_storey[k].append(p)
 				if k == 0:
@@ -219,20 +222,20 @@ static func _is_home(i: int) -> bool:
 	return hash(i * 7 + 3) % 3 != 0
 
 func _slab_mesh(size: Vector3) -> ArrayMesh:
-	return MeshUtil.cached("slab_%s" % size, func(st: SurfaceTool):
+	return MeshUtil.cached("slab_%s_%s" % [size, stripe_col.to_html()], func(st: SurfaceTool):
 		MeshUtil.add_box(st, Vector3(0, 0.01, 0), Vector3(size.x - 0.02, size.y, size.z - 0.02), C_SILL)
-		MeshUtil.add_box(st, Vector3(0, -0.03, 0), Vector3(size.x + 0.04, size.y - 0.04, size.z + 0.04), C_STRIPE))
+		MeshUtil.add_box(st, Vector3(0, -0.03, 0), Vector3(size.x + 0.04, size.y - 0.04, size.z + 0.04), stripe_col))
 
 func _wall_mesh(size: Vector3, along_x: bool, broken := false, home := false) -> ArrayMesh:
-	return MeshUtil.cached("wall_%s_%s_%s" % [size, broken, home], func(st: SurfaceTool):
-		MeshUtil.add_box(st, Vector3.ZERO, size, C_WHITE)
+	return MeshUtil.cached("wall_%s_%s_%s_%s_%s" % [size, broken, home, wall_col.to_html(), stripe_col.to_html()], func(st: SurfaceTool):
+		MeshUtil.add_box(st, Vector3.ZERO, size, wall_col)
 		var w := (size.x if along_x else size.z) * 0.5
 		var win := Vector3(w, size.y * 0.42, WALL_T + 0.04) if along_x else Vector3(WALL_T + 0.04, size.y * 0.42, w)
 		MeshUtil.add_box(st, Vector3(0, WIN_Y, 0), win, C_HOLE if broken else (C_WINDOW_LIT if home else C_WINDOW))
 		if broken:
 			_add_jagged(st, w, size.y * 0.42, along_x)
 		var band := Vector3(size.x, 0.32, WALL_T + 0.06) if along_x else Vector3(WALL_T + 0.06, 0.32, size.z)
-		MeshUtil.add_box(st, Vector3(0, size.y * 0.5 - 0.16, 0), band, C_STRIPE)
+		MeshUtil.add_box(st, Vector3(0, size.y * 0.5 - 0.16, 0), band, stripe_col)
 		var sill := Vector3(w + 0.16, 0.08, WALL_T + 0.1) if along_x else Vector3(WALL_T + 0.1, 0.08, w + 0.16)
 		MeshUtil.add_box(st, Vector3(0, WIN_Y - size.y * 0.21 - 0.04, 0), sill, C_SILL))
 
@@ -352,6 +355,8 @@ func _link(a: Piece, b: Piece, kind: int) -> void:
 func hit(point: Vector3, amount: float, radius: float, direct: Piece = null, push_dir := Vector3.ZERO) -> bool:
 	var dmg := {}
 	for p in pieces:
+		if not is_instance_valid(p):
+			continue
 		if p.glass:
 			var gd := 0.0 if p == direct else maxf(0.0, (to_local(point) - p.position).length() - p.half[p.half.max_axis_index()] * 0.6)
 			if gd < radius * 1.3 and amount * (1.0 - gd / (radius * 1.3)) >= GLASS_HP:
@@ -400,6 +405,24 @@ func explode(point: Vector3, power: float, radius: float) -> void:
 		else:
 			_pending_impulse[p] = imp
 
+## The ground changed: whatever stood on ground that is gone loses its footing, and rubble that had
+## come to rest there falls on. `solid` is a Callable(Vector3) -> bool.
+func undermine(solid: Callable, center: Vector3, radius: float) -> void:
+	for p in pieces:
+		if not is_instance_valid(p):
+			continue
+		if p.released:
+			if p.freeze and p.global_position.distance_to(center) < radius * 1.5:
+				_wake(p)
+			continue
+		if p.level > 0:
+			continue
+		for l in p.links:
+			if l.b == null and not l.broken:
+				var foot := p.global_position - Vector3(0, p.half.y + 1.0, 0)
+				if not solid.call(foot):
+					_break(l)
+
 func _hurt(l: Link, amount: float) -> bool:
 	if l.broken or amount < l.max_hp * WEAR_FRACTION:
 		return false
@@ -446,7 +469,11 @@ func _update_dynamic() -> void:
 			continue
 		if p.global_position.y < -30.0:
 			dynamic.remove_at(i)
-			p.queue_free()
+			fallen_out += 1
+			p.freeze = true      # put away, not freed: links and piece lists still point at it
+			p.visible = false
+			p.collision_layer = 0
+			p.collision_mask = 0
 			i -= 1
 			continue
 		var v := p.linear_velocity
