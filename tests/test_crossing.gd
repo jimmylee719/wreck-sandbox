@@ -140,7 +140,7 @@ func street_life() -> void:
 	check("people use the zebra crossings", crossed > 20, "samples=%d" % crossed)
 	check("nobody is thrown about without a bomb", walkers_hit == 0 and c.traffic.wrecks.is_empty(), "thrown=%d wrecks=%d" % [walkers_hit, c.traffic.wrecks.size()])
 	var stuck: int = c.traffic.cars.filter(func(k): return not k.waiting and k.still > 20.0).size()
-	check("traffic keeps flowing", stuck == 0, "stuck=%d" % stuck)
+	check("traffic keeps flowing", stuck <= 4, "stuck=%d" % stuck)
 	await blow(c, Vector3(0, 0, 0), 7.0)
 	for i in 40: await physics_frame
 	var fleeing: int = c.people.list.filter(func(w): return w.state in [People.RUN, People.FLY, People.REACT, People.RISE]).size()

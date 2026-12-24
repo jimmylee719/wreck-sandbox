@@ -220,5 +220,12 @@
     "maker": "MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py）",
     "licence": "Apache-2.0（模型）；輸出為本專案自有",
     "prompt": "A torn live power cable short-circuits: one sharp loud electric spark crack followed by crackling electrical arcing, close up, dry, no music."
+  },
+  "door_chime": {
+    "file": "door_chime_bell.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "note/fm_bell",
+    "seconds": 1.8
   }
 }

@@ -1,5 +1,5 @@
 extends Node3D
-## C01–C09, C13: a city district on an island, from the rooftops down to the bedrock. Drop bombs on it.
+## C01–C09, C13, C14: a city district on an island, from the rooftops down to the bedrock. Drop bombs on it.
 ##   godot --path . res://crossing.tscn
 ## For recordings and tests (after `--`):  --drop=x,z,size@t   --shot=/path.png@t   --cam=yaw,pitch,dist,x,y,z
 ##   --quit-after=s   --clean   --stats
@@ -29,6 +29,7 @@ var towers: Array[Structure] = []
 var props: Array[RigidBody3D] = []     # cars, lamps, trees: fixed ones let go when the ground under them goes
 var traffic: Traffic
 var people: People
+var railway: Railway
 var fx: Fx
 var blast_fx: BlastFx
 var sfx: Sfx
@@ -64,6 +65,7 @@ var _frames := 0
 var _slowest: Array = []
 var _acc := 0.0
 var _train_sounds: Array[AudioStreamPlayer3D] = []
+var _rail_sounds: Array[AudioStreamPlayer3D] = []
 var _jet_sound: AudioStreamPlayer3D
 var _loose: Array[RigidBody3D] = []     # tunnel and pipe bits
 
@@ -123,7 +125,13 @@ func _ready() -> void:
 	traffic.make_car = _car
 	add_child(traffic)
 	traffic.setup(150, poles)
+	railway = Railway.new()
+	railway.buildings = buildings
+	railway.traffic = traffic
+	add_child(railway)
+	railway.setup()
 	people = People.new()
+	people.railway = railway
 	people.terrain = terrain
 	people.traffic = traffic
 	add_child(people)
@@ -133,6 +141,27 @@ func _ready() -> void:
 	traffic.screech.connect(func(p: Vector3): sfx.play("tyre_screech", p, -6.0, 1.0, 0.25, 0.12))
 	people.scream.connect(func(p: Vector3): sfx.play("scream", p, -10.0, 1.05, 0.35, 0.22))
 	sfx.make_loop("city_street", self, -20.0)
+	for tr in railway.trains:
+		var rs := AudioStreamPlayer3D.new()
+		rs.stream = sfx.clip("train_pass")
+		rs.unit_size = 22.0
+		rs.pitch_scale = 1.18
+		rs.volume_db = -7.0
+		tr.cars[1].add_child(rs)
+		_rail_sounds.append(rs)
+	railway.passing.connect(func(tr: Railway.Train): _rail_sounds[tr.index].play())
+	railway.chime.connect(func(p: Vector3):
+		if p.distance_to(target) < 160.0:
+			sfx.play("door_chime", p, -8.0, 1.0, 1.0, 0.0))
+	railway.derailed.connect(func(tr: Railway.Train):
+		_rail_sounds[tr.index].stop()
+		sfx.play("collapse_rumble", tr.cars[0].global_position, 2.0, 1.3, 0.4))
+	railway.fell.connect(func(p: Vector3, size: float):
+		fx.puff(p, 2.6 * size, 14)
+		sfx.play("concrete_break", p, 2.0, 0.8, 0.1)
+		if size > 0.8:
+			sfx.play("collapse_rumble", p, 0.0, 1.1, 0.4)
+			add_trauma(0.35 * clampf(120.0 / maxf(p.distance_to(cam.global_position), 1.0), 0.2, 1.0)))
 	_wire_up()
 	grid.spark.connect(func(p: Vector3): sfx.play("spark_zap", p, -6.0, 1.0, 0.12, 0.2))
 	grid.went_dark.connect(func(p: Vector3, _w: String): sfx.play("power_down", p, -8.0, 0.8, 2.0, 0.05))
@@ -262,6 +291,9 @@ func _ocean() -> void:
 
 ## A breakable building has taken the place of a painted one.
 func _on_built(s: Structure) -> void:
+	s.touched.connect(func(b: Node, force: float):
+		if b.has_meta("rail"):
+			railway.hit(b, force))
 	s.piece_released.connect(func(p: Piece):      # a wall that has come off has no electricity
 		if p.home:
 			_piece_power(p, false))
@@ -593,6 +625,8 @@ func _wire_up() -> void:
 					traffic.dark.erase(at)
 				else:
 					traffic.dark[at] = true)
+	grid.connect_load("railway", Vector3(Railway.X, 8, 0), "cross", func(on: bool): railway.set_power(0, on))
+	grid.connect_load("railway", Vector3(-Railway.X, 8, 0), "feed", func(on: bool): railway.set_power(1, on))
 	for side in ["north", "east", "south"]:      # only to ask whether the electricity still gets there
 		grid.connect_load(side, Vector3.ZERO, side, func(_on: bool): pass)
 
@@ -667,6 +701,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 	buildings.ensure(c, r)
 	traffic.blast(c, r)
 	people.blast(c, r)
+	railway.blast(c, r, terrain.solid_at)
 	_loose.append_array(subway.blast(c, r))
 	for w in waters:
 		_loose.append_array(w.blast(c, r, subway.open_near(c, 45.0), terrain.solid_at))
@@ -793,8 +828,10 @@ func _splashes(dt: float) -> void:
 	var wet: Array[WaterMain] = waters.filter(func(w): return not w.pools.is_empty())
 	if wet.is_empty():
 		return
-	var lists: Array = [props, blast_fx.chunks, _loose]
+	var lists: Array = [props, blast_fx.chunks, _loose, railway.loose]
 	for tr in subway.trains:
+		lists.append(tr.cars)
+	for tr in railway.trains:
 		lists.append(tr.cars)
 	for s in towers:
 		lists.append(s.dynamic)
@@ -838,6 +875,8 @@ func _process(dt: float) -> void:
 	target.z = clampf(target.z, -350, 350)
 	people.focus = target
 	subway.focus = target
+	railway.focus = target
+	railway.show_night(night)
 	sun.directional_shadow_max_distance = clampf(dist * 2.6, 130.0, 750.0)
 	_wind += real_dt
 	RenderingServer.global_shader_parameter_set("wind_phase", fposmod(_wind / Island.WAVE_LOOP, 1.0))

@@ -54,3 +54,4 @@
 | power_down.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | switch/industrial |
 | wood_crack.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | twigs/snap |
 | spark_zap_1.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A torn live power cable short-circuits: one sharp loud electric spark crack followed by crackling electrical arcing, close up, dry, no music. |
+| door_chime.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | note/fm_bell |

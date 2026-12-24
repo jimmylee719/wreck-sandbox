@@ -17,7 +17,7 @@ signal link_broken(kind: int)
 signal piece_released(piece: Piece)
 signal piece_crushed(piece: Piece)
 signal debris_impact(pos: Vector3, strength: float)        # a loose block hit something hard
-signal touched(body: Node)                                 # debris hit a building that is not made of blocks yet
+signal touched(body: Node, force: float)                   # debris hit something that is no block: a building still in one piece, the railway
 signal group_landed(pos: Vector3, speed: float, size: int)  # a falling chunk of floors hit bottom
 signal window_shattered(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power: float)
 
@@ -535,8 +535,8 @@ func _update_dynamic() -> void:
 				for b in p.get_colliding_bodies():
 					if b is Piece and not b.released:
 						b.structure.hit(p.global_position, j * CRUSH_K, 0.0, b)
-					elif b.has_meta("building"):
-						touched.emit(b)
+					elif b.has_meta("building") or b.has_meta("rail"):
+						touched.emit(b, p.mass * dv)
 		i -= 1
 
 func _resolve() -> void:

@@ -355,6 +355,13 @@ func _gap(c: Car) -> bool:
 			return false
 	return true
 
+## Somebody is still on his way round the corner in front of us (held up by people on the zebra crossing).
+func _turning_across(c: Car) -> bool:
+	for o: Car in _at.get(c.at, []):
+		if o != c and o.left and o.path[0].has("turn") and (o.pos - c.at).dot(right(c.dir)) < LANE + 1.0 and o.path[0].d.dot(c.dir) < -0.5:
+			return true
+	return false
+
 func _drive(c: Car, dt: float) -> void:
 	if c.back > 0.0:
 		_back_off(c, dt)
@@ -369,7 +376,13 @@ func _drive(c: Car, dt: float) -> void:
 			c.go = false
 		elif l == 0 and c.left and not c.go and to_line < 14.0 and (_tick % 6 == 0) and _gap(c):
 			c.go = true
-		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and not _my_turn(c))
+		if c.left and not c.go and c.still > 13.0 and to_line > -0.2 and to_line < 1.5 and c.path.size() > 1:
+			for k in 6:          # no gap in all that time: never mind the left turn, go another way
+				if c.left:
+					c.path = []
+					_plan(c, c.pos)
+					c.s = 0.0
+		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and not _my_turn(c)) or (l == 0 and c.v * c.v / 22.0 <= to_line and _turning_across(c))
 		if held and to_line < gap:
 			gap = maxf(to_line, 0.0)
 			why = "light"
@@ -445,6 +458,9 @@ func _move(c: Car) -> void:
 
 func _can_turn(c: Car) -> bool:
 	var other := c.pos - right(c.dir) * LANE * 2.0
+	for k: float in [-2.0, 0.0, 2.0, 4.0]:      # not into a pillar of the railway
+		if Railway.blocked(c.pos.x - right(c.dir).x * LANE + c.dir.x * k, c.pos.z - right(c.dir).z * LANE + c.dir.z * k, 1.2):
+			return false
 	for k in [-4.0, 0.0, 3.0]:
 		if not terrain.solid_at(other + c.dir * k + Vector3(0, -1, 0)):
 			return false

@@ -117,7 +117,9 @@ func promote(b: City.Building) -> Structure:
 	return s
 
 ## Debris has hit a building that is only a box so far.
-func _struck(body: Node) -> void:
+func _struck(body: Node, _force := 0.0) -> void:
+	if not body.has_meta("building"):
+		return
 	var b: City.Building = body.get_meta("building")
 	if not real.has(b) and not b in _queue:
 		_queue.append(b)

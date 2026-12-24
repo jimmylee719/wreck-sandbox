@@ -140,6 +140,14 @@ static func plan() -> void:
 				_fill_block(bx, bz, rng)
 	_streets()
 	_shore(rng)
+	palms = palms.filter(func(p): return not _under_line(p, 7.5))
+	street_trees = street_trees.filter(func(p): return not _under_line(p, 1.5))
+
+## Too close to the railway: under the deck, the platforms or by the stairs.
+static func _under_line(p: Vector3, room: float) -> bool:
+	if maxf(absf(p.x), absf(p.z)) > EDGE + WALK and absf(p.x) < Railway.X + 14.0 and absf(absf(p.z) - EDGE - Railway.CURVE) < room + 3.0:
+		return true
+	return Railway.blocked(p.x, p.z, room)
 
 static func _add(b: Building, rng: RandomNumberGenerator) -> void:
 	b.block = block_of(b.pos.x, b.pos.z)
