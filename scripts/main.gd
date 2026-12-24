@@ -431,7 +431,8 @@ func _process(dt: float) -> void:
 		yaw = deg_to_rad(34.0 + 10.0 * sin(TAU * rt / demo_len))   # periodic: last frame == first frame
 		dist = 40.0 + 7.0 * smoothstep(3.0, 8.0, rt) * (1.0 - smoothstep(demo_len - 2.2, demo_len - 0.1, rt))
 		_loop_demo_process()
-		var back := 1.0 - smoothstep(demo_len - REWIND, demo_len - 2.0 / 60.0, rt)
+		# daylight is back 0.25 s before the end: the sky's reflected light needs a few frames to follow
+		var back := 1.0 - smoothstep(demo_len - REWIND, demo_len - 0.25, rt)
 		town.set_night(smoothstep(0.5, 2.6, rt) * back, clampf((rt - 1.7) / 1.5, 0.0, 1.0) * back)
 	elif mode == "demo":
 		yaw = deg_to_rad(26.0 + t * 1.6)
@@ -835,7 +836,7 @@ func _build_process() -> void:
 		var up := smoothstep(7.5, 12.5, rt) * (1.0 - smoothstep(r1 - 1.7, r1, rt))
 		target = Vector3(sin(yaw), 0, cos(yaw)) * lerpf(50.0, 14.0, up) + Vector3(0, lerpf(1.0, 6.0, up), 0)
 		dist = lerpf(46.0, 88.0, up)
-		var back := 1.0 - smoothstep(r1 - 1.0, r1, rt)
+		var back := 1.0 - smoothstep(r1 - 1.0, r1 - 0.25, rt)
 		town.set_night(smoothstep(10.0, 12.6, rt) * back, clampf((rt - 11.4) / 3.2, 0.0, 1.0) * back)
 	# hide town pieces the camera passes through or right next to (they would fill the frame)
 	var eye := target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)

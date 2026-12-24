@@ -56,7 +56,13 @@ record() {  # name width height seconds extra-args...
     -af "loudnorm=I=-14:TP=-1.5:LRA=11" -ar 48000 -c:a aac -b:a 192k -shortest -movflags +faststart $OUT/$name.mp4
   rm -f $OUT/_$name.avi
 }
-echo "== short (9:16)"; record short 1080 1920 19.5 --vertical
+# the physics runs on several threads, so every take falls a little differently: retake (3 at most) until the tower really comes down
+for take in 1 2 3; do
+  echo "== short (9:16), take $take"; record short 1080 1920 19.5 --vertical
+  BROKEN=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['links_broken'])" $OUT/stats_short.json)
+  echo "links broken: $BROKEN, loop: $LOOP dB"
+  (( BROKEN >= 750 )) && break
+done
 echo "== wide (16:9)";  record wide 1920 1080 30
 echo "== build (9:16)"; record build 1080 1920 19.5 --vertical --build-demo --build-part=$PART "--build-title=$TITLE"
 for ts in 8 27.0 28.6; do ffmpeg -loglevel error -y -ss $ts -i $OUT/wide.mp4 -frames:v 1 $OUT/shot_${ts}s.png; done
