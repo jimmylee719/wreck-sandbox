@@ -33,6 +33,7 @@ const CRUSH_K := 1.2                      # damage a moving piece deals to froze
 const C_WHITE := Color(0.84, 0.83, 0.81)
 const C_STRIPE := Color(0.86, 0.38, 0.22)
 const C_WINDOW := Color(0.36, 0.62, 0.88)
+const C_WINDOW_LIT := Color(0.36, 0.62, 0.88, 0.0)   # somebody is home: glows at night (lowpoly.gdshader)
 const C_SILL := Color(0.80, 0.84, 0.88)
 const C_HOLE := Color(0.12, 0.15, 0.2)     # dark room behind a broken window
 const C_SHARD := Color(0.62, 0.8, 0.96)    # glass left stuck in the frame
@@ -194,7 +195,8 @@ func build() -> void:
 					var xz := p0.lerp(p1, t)
 					var size := Vector3(half_len, hgt, WALL_T) if along_x else Vector3(WALL_T, hgt, half_len)
 					var p := _make_piece(WALL, k, Vector3(xz.x, y0 + h_col * 0.5, xz.y), size,
-						_wall_mesh(size, along_x))
+						_wall_mesh(size, along_x, false, _is_home(window_total)))
+					p.home = _is_home(window_total)
 					p.glass = true
 					p.along_x = along_x
 					window_total += 1
@@ -212,17 +214,21 @@ func build() -> void:
 		_center += p.position
 	_center /= maxf(1.0, pieces.size())
 
+## Two windows out of three have a light on at night (always the same ones).
+static func _is_home(i: int) -> bool:
+	return hash(i * 7 + 3) % 3 != 0
+
 func _slab_mesh(size: Vector3) -> ArrayMesh:
 	return MeshUtil.cached("slab_%s" % size, func(st: SurfaceTool):
 		MeshUtil.add_box(st, Vector3(0, 0.01, 0), Vector3(size.x - 0.02, size.y, size.z - 0.02), C_SILL)
 		MeshUtil.add_box(st, Vector3(0, -0.03, 0), Vector3(size.x + 0.04, size.y - 0.04, size.z + 0.04), C_STRIPE))
 
-func _wall_mesh(size: Vector3, along_x: bool, broken := false) -> ArrayMesh:
-	return MeshUtil.cached("wall_%s_%s" % [size, broken], func(st: SurfaceTool):
+func _wall_mesh(size: Vector3, along_x: bool, broken := false, home := false) -> ArrayMesh:
+	return MeshUtil.cached("wall_%s_%s_%s" % [size, broken, home], func(st: SurfaceTool):
 		MeshUtil.add_box(st, Vector3.ZERO, size, C_WHITE)
 		var w := (size.x if along_x else size.z) * 0.5
 		var win := Vector3(w, size.y * 0.42, WALL_T + 0.04) if along_x else Vector3(WALL_T + 0.04, size.y * 0.42, w)
-		MeshUtil.add_box(st, Vector3(0, WIN_Y, 0), win, C_HOLE if broken else C_WINDOW)
+		MeshUtil.add_box(st, Vector3(0, WIN_Y, 0), win, C_HOLE if broken else (C_WINDOW_LIT if home else C_WINDOW))
 		if broken:
 			_add_jagged(st, w, size.y * 0.42, along_x)
 		var band := Vector3(size.x, 0.32, WALL_T + 0.06) if along_x else Vector3(WALL_T + 0.06, 0.32, size.z)
@@ -291,7 +297,7 @@ func _wall_size(p: Piece) -> Vector3:
 func _set_window_mesh(p: Piece, broken: bool) -> void:
 	for c in p.get_children():
 		if c is MeshInstance3D:
-			c.mesh = _wall_mesh(_wall_size(p), p.along_x, broken)
+			c.mesh = _wall_mesh(_wall_size(p), p.along_x, broken, p.home)
 
 ## Rewind helper: put the panes back until only `keep` windows are broken.
 func restore_windows(keep: int) -> void:

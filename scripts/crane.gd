@@ -41,6 +41,7 @@ var _hoist_v := 0.0
 var _swing_home := NAN
 var clearance := INF         # last measured gap between the boom and the nearest building
 var _hook_prev := Vector3.ZERO
+var live_ends := false       # draw the rope between the exact poses (rewind), not the interpolated ones
 var upper: Node3D
 var boom: Node3D
 var tip: Marker3D
@@ -291,7 +292,7 @@ func _physics_process(dt: float) -> void:
 func _process(_dt: float) -> void:
 	if ball and is_instance_valid(ball):
 		# before the first physics tick the interpolated transforms are not set yet: use the live ones
-		var live := Engine.get_physics_frames() < 2
+		var live := live_ends or Engine.get_physics_frames() < 2
 		var a := (tip.global_transform if live else tip.get_global_transform_interpolated()).origin + Vector3(0, -0.7, 0)
 		var bt := ball.global_transform if live else ball.get_global_transform_interpolated()
 		var b := bt.origin + bt.basis * Vector3(0, ball.radius + 0.3, 0)

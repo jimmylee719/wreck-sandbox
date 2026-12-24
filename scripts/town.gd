@@ -20,6 +20,10 @@ static func tag(n: Node, part: String) -> void:
 
 var island: Island
 var beach: Beach
+var coast_road: CoastRoad
+var night := 0.0              # 0 day .. 1 night
+var _env: Environment
+var _sky: ProceduralSkyMaterial
 var floor_mi: MeshInstance3D
 var sun: DirectionalLight3D
 
@@ -27,8 +31,11 @@ func _ready() -> void:
 	_sky_and_sun()
 	_ground()
 	_props()
+	coast_road = CoastRoad.new()
+	add_child(coast_road)
 	beach = Beach.new()
 	add_child(beach)
+	set_night(0.0, 0.0)
 
 func _sky_and_sun() -> void:
 	var env := Environment.new()
@@ -40,6 +47,9 @@ func _sky_and_sun() -> void:
 	sm.ground_bottom_color = Color(0.45, 0.52, 0.6)
 	sm.sun_angle_max = 20.0
 	sky.sky_material = sm
+	_env = env
+	_sky = sm
+	sm.sky_cover = _stars()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -73,6 +83,35 @@ func _sky_and_sun() -> void:
 	sun.shadow_blur = 1.4
 	sun.directional_shadow_max_distance = 140.0
 	add_child(sun)
+
+## n: 0 day .. 1 night, power: 0..1 how far the street lamps have come on.
+func set_night(n: float, power: float) -> void:
+	night = n
+	var dusk := 4.0 * n * (1.0 - n)          # peaks half-way: a warm horizon while the sun goes
+	_sky.sky_top_color = Color(0.30, 0.52, 0.86).lerp(Color(0.04, 0.07, 0.19), n)
+	_sky.sky_horizon_color = Color(0.72, 0.82, 0.93).lerp(Color(0.20, 0.28, 0.50), n).lerp(Color(1.0, 0.55, 0.34), dusk * 0.7)
+	_sky.ground_horizon_color = _sky.sky_horizon_color
+	_sky.ground_bottom_color = Color(0.45, 0.52, 0.6).lerp(Color(0.04, 0.06, 0.12), n)
+	_sky.sky_cover_modulate = Color(1, 1, 1, smoothstep(0.6, 1.0, n))
+	_env.fog_light_color = _sky.sky_horizon_color.lerp(Color(0.70, 0.80, 0.92), 1.0 - n)     # the sea melts into the sky
+	_env.ambient_light_color = Color(0.95, 0.95, 1.0).lerp(Color(0.46, 0.55, 0.85), n)
+	_env.ambient_light_energy = lerpf(0.7, 0.75, n)
+	_env.adjustment_saturation = lerpf(1.25, 1.05, n)
+	_env.glow_intensity = lerpf(0.25, 0.7, n)
+	sun.light_color = Color(1.0, 0.97, 0.92).lerp(Color(0.50, 0.64, 1.0), n).lerp(Color(1.0, 0.60, 0.36), dusk * 0.8)
+	sun.light_energy = lerpf(1.35, 0.50, n)  # at night the same light is the moon
+	RenderingServer.global_shader_parameter_set("night", n)
+	coast_road.set_power(power)
+
+static func _stars() -> ImageTexture:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var img := Image.create(4096, 2048, false, Image.FORMAT_RGBA8)
+	for i in 1400:
+		var v := rng.randf_range(0.35, 1.0)
+		var at := Vector2i(rng.randi_range(1, 4093), int(rng.randf_range(0.02, 0.47) * 2048))
+		img.fill_rect(Rect2i(at, Vector2i(2, 2) if v > 0.8 else Vector2i(1, 1)), Color(v, v, v, 1.0))
+	return ImageTexture.create_from_image(img)
 
 ## Street grid: two streets each way. Everything between them is lawn, pavement or the tower's plot.
 const ROAD_X := [8.5, 19.0]     # |x| range of the two north-south streets
@@ -255,8 +294,8 @@ func _block(p: Vector3, size: Vector3) -> void:
 		var fl := int(size.y / 3.0)
 		for k in fl:
 			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 2.9, 0), Vector3(size.x + 0.1, 0.25, size.z + 0.1), Color(0.55, 0.72, 0.88) if k % 2 else Color(0.86, 0.4, 0.26))
-			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 1.6, 0), Vector3(size.x + 0.06, 1.1, size.z * 0.7), Color(0.45, 0.66, 0.86))
-			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 1.6, 0), Vector3(size.x * 0.7, 1.1, size.z + 0.06), Color(0.45, 0.66, 0.86)))
+			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 1.6, 0), Vector3(size.x + 0.06, 1.1, size.z * 0.7), Color(0.45, 0.66, 0.86, 0.4 if k % 3 else 1.0))
+			MeshUtil.add_box(st, Vector3(0, k * 3.0 + 1.6, 0), Vector3(size.x * 0.7, 1.1, size.z + 0.06), Color(0.45, 0.66, 0.86, 0.4 if k % 3 != 1 else 1.0)))
 	body.add_child(mi)
 	body.position = p
 	body.add_to_group("crane_obstacle")

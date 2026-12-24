@@ -4,6 +4,14 @@
 發佈流程（README「每次更新的發佈流程」）：寫這一段 → 改 `project.godot` 的 `config/version` → commit → `git tag v<版本>` → `zsh tools/record_release.sh <版本>`。
 `record_release.sh` 會把這一段放進 `media/releases/<版本>/release.json`，shorts-pilot 拿來寫開發日誌。
 
+## 0.3.4 — 2026-12-24 — Coast road & night
+- 954 new pieces: a road around the whole island that joins the ends of the streets, with kerbs, a dashed centre line and a footpath on the sea side, 56 street lamps and 7 traffic lights at the four crossings.
+- Night: press N and the sun goes down, the lamps flicker on one after another, two out of three tower windows light up and stars come out. TNT and the fireball light up the street.
+- Traffic lights run green, amber, red, and never give both streets a go at once. Lamps and traffic lights are loose, heavy objects: hit one hard enough and it falls, light and all.
+- Both clips now go from day to night and back: the build clip follows the paving crew round the island until the two ends meet, then the lamps come on; the wrecking demo brings the tower down after dark.
+- Fixed: in the rewind the crane rope floated free of the boom and the ball for a moment. A palm no longer grows into the lifeguard tower's roof.
+- **Best moment:** the last road slab closes the ring, the sky turns orange, and the lamps light up all the way round the island.
+
 ## 0.3.3 — 2026-12-23 — Beach & sunlight
 - 1205 new pieces: 57 palm trees around the coast and along the streets, a wooden boardwalk with a rope rail, sun umbrellas with loungers, surfboards and a yellow lifeguard tower on the main beach.
 - Palms sway in the wind, and a TNT blast bends them: the shock wave reaches the near ones first, then the beach.

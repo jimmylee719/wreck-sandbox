@@ -27,6 +27,7 @@ var _fov_kick := 0.0
 var sfx: Sfx
 var _engine: AudioStreamPlayer3D
 var _ball_fast := false
+var _night_to := 0.0          # N: day / night
 var hud: Label
 var help: Label
 var help_visible := true
@@ -61,6 +62,9 @@ var _max_moving := 0
 var _shots: Array = []   # [[time, path], ...] from --shot=path@time
 var build_part := "A02"        # ROADMAP item the build recording assembles
 var build_title := ""
+var _stills: Array = []        # --build-stills=3,9.5=/dir   jump to these clip times, save a png each, quit
+var stills_dir := ""
+var _still_wait := 0
 var _build: Array = []         # [[node, final global transform, start 0..1, drop height, spin axis], ...]
 var _build_prev := 0.0
 var _build_town := 0           # every tagged piece in the town (today's included)
@@ -77,11 +81,13 @@ func _ready() -> void:
 	if mode != "build":
 		town.island.merge()
 		town.beach.merge()
+		town.coast_road.merge()
 		town.floor_mi.visible = false   # under the sea
 	fx = Fx.new()
 	add_child(fx)
 	sfx = Sfx.new()
 	add_child(sfx)
+	town.coast_road.lamp_on.connect(func(p: Vector3): sfx.play("lamp_on", p, 2.0, 0.85, 0.05, 0.15))
 	if mode == "bench":
 		var side := ceili(sqrt(bench_n))
 		for i in bench_n:
@@ -120,6 +126,7 @@ func _ready() -> void:
 		for c in town.get_children():
 			if c is RigidBody3D:
 				_rec_nodes.append(c)   # parked cars get knocked around too
+		_rec_nodes.append_array(town.coast_road.bodies)
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	cam.near = 0.3
@@ -172,6 +179,9 @@ func _parse_args() -> void:
 			build_part = a.get_slice("=", 1)
 		elif a.begins_with("--build-title="):
 			build_title = a.get_slice("=", 1)
+		elif a.begins_with("--build-stills="):
+			_stills = Array(a.get_slice("=", 1).split_floats(","))
+			stills_dir = a.get_slice("=", 2)
 	if "--build-demo" in OS.get_cmdline_user_args():
 		mode = "build"
 		if demo_len <= 0.0:
@@ -348,6 +358,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				release_or_new_ball()
 			KEY_K:
 				shake_strength = 0.5 if shake_strength == 1.0 else (0.0 if shake_strength == 0.5 else 1.0)
+			KEY_N:
+				_night_to = 1.0 - _night_to
 			KEY_M:
 				sfx.set_muted(not sfx.muted)
 			KEY_H, KEY_F1:
@@ -404,6 +416,9 @@ func _process(dt: float) -> void:
 	if mode == "play":
 		yaw += (_key(KEY_LEFT) - _key(KEY_RIGHT)) * dt * 1.2
 		pitch = clampf(pitch + (_key(KEY_UP) - _key(KEY_DOWN)) * dt * 0.8, deg_to_rad(-75), deg_to_rad(-3))
+		if town.night != _night_to:
+			var n := move_toward(town.night, _night_to, dt / 3.0)
+			town.set_night(n, clampf(n * 1.6 - 0.6, 0.0, 1.0))
 	elif mode == "demo" and demo_len > 0.0:
 		# real clock: frame count when recording (movie time), wall clock when played live
 		if _f0 < 0:
@@ -416,7 +431,8 @@ func _process(dt: float) -> void:
 		yaw = deg_to_rad(34.0 + 10.0 * sin(TAU * rt / demo_len))   # periodic: last frame == first frame
 		dist = 40.0 + 7.0 * smoothstep(3.0, 8.0, rt) * (1.0 - smoothstep(demo_len - 2.2, demo_len - 0.1, rt))
 		_loop_demo_process()
-		_light_sweep()
+		var back := 1.0 - smoothstep(demo_len - REWIND, demo_len - 2.0 / 60.0, rt)
+		town.set_night(smoothstep(0.5, 2.6, rt) * back, clampf((rt - 1.7) / 1.5, 0.0, 1.0) * back)
 	elif mode == "demo":
 		yaw = deg_to_rad(26.0 + t * 1.6)
 	elif mode == "build":
@@ -427,9 +443,12 @@ func _process(dt: float) -> void:
 			rt = (Engine.get_process_frames() - _f0) / 60.0
 		else:
 			rt = (Time.get_ticks_usec() - _us0) / 1_000_000.0
+		if not _stills.is_empty():
+			_build_still()
 		_build_process()
 	town.island.set_clock(rt if demo_len > 0.0 else t)
 	town.beach.set_clock(rt if demo_len > 0.0 else t)
+	town.coast_road.set_clock(rt if demo_len > 0.0 else t)
 	var off := Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.global_position = target + off
 	cam.look_at(target)
@@ -491,7 +510,7 @@ func _build_hud() -> void:
 	hs.outline_color = Color(0.1, 0.15, 0.25, 0.8)
 	help = Label.new()
 	help.label_settings = hs
-	help.text = "CRANE  A/D turn · W/S boom up/down · Q/E rope up/down · hold SHIFT to swing the ball (slews in time with it) · SPACE let go / new ball\nMOUSE  left click throw heavy ball · right click plant TNT · middle-drag (or Alt+drag) orbit · wheel zoom · arrows orbit\nR or Ctrl+Z reset · K camera shake 100/50/0% · M mute · H hide help"
+	help.text = "CRANE  A/D turn · W/S boom up/down · Q/E rope up/down · hold SHIFT to swing the ball (slews in time with it) · SPACE let go / new ball\nMOUSE  left click throw heavy ball · right click plant TNT · middle-drag (or Alt+drag) orbit · wheel zoom · arrows orbit\nR or Ctrl+Z reset · N day / night · K camera shake 100/50/0% · M mute · H hide help"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_left = 24
@@ -610,13 +629,6 @@ func _loop_demo_process() -> void:
 		if rt >= demo_len - 0.5 / 60.0:
 			get_tree().quit()
 
-## The clip opens in the wrong light of 0.3.2; at SWEEP_AT the fixed light sweeps across the town.
-## The rewind runs it back, so the loop stays seamless.
-const SWEEP_AT := 1.9
-func _light_sweep() -> void:
-	var on := smoothstep(SWEEP_AT, SWEEP_AT + 0.9, rt) * (1.0 - smoothstep(demo_len - REWIND, demo_len - 2.0 / 60.0, rt))
-	RenderingServer.global_shader_parameter_set("old_light_edge", lerpf(-90.0, 90.0, on) if on < 1.0 else 1e5)
-
 func _start_rewind() -> void:
 	_rewinding = true
 	Engine.time_scale = 1.0
@@ -633,6 +645,11 @@ func _start_rewind() -> void:
 		if is_instance_valid(n) and n is RigidBody3D:
 			n.freeze = true
 	crane.set_physics_process(false)
+	# nothing is simulated any more: show every pose as it is set, so the rope meets the boom and the ball
+	crane.live_ends = true
+	for n in _rec_nodes + [crane]:
+		if is_instance_valid(n):
+			n.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	fx.clear()
 	sfx.play("heavy_whoosh", target, 0.0, 1.7, 0.0, 0.0)
 
@@ -688,6 +705,8 @@ func _build_setup() -> void:
 	center /= maxf(1.0, nodes.size())
 	# assembly order: bottom to top, then around the centre (each floor grows like a ring)
 	nodes.sort_custom(func(a, b):
+		if a.has_meta("build_at") and b.has_meta("build_at"):
+			return a.get_meta("build_at") < b.get_meta("build_at")
 		if a.has_meta("build_order") and b.has_meta("build_order"):
 			return a.get_meta("build_order") < b.get_meta("build_order")
 		var ka: float = snappedf(a.global_position.y, 1.5) * 100.0 + fposmod(atan2(a.global_position.z - center.z, a.global_position.x - center.x), TAU)
@@ -708,6 +727,8 @@ func _build_setup() -> void:
 		var x := float(first) / maxf(1.0, nodes.size() - 1)
 		var axis := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.3, 0.3), rng.randf_range(-1, 1)).normalized()
 		_build.append([n, n.global_transform, pow(x, 0.92), n.get_meta("build_drop", rng.randf_range(7.0, 12.0)), axis, n.get_meta("build_spin", 1.2), n.get_meta("build_grow", false)])
+		if n.has_meta("build_at"):
+			_build[-1][2] = n.get_meta("build_at")     # its own moment on the build clock
 		ext = maxf(ext, Vector2(n.global_position.x - center.x, n.global_position.z - center.z).length())
 		top = maxf(top, n.global_position.y)
 	# frame the new part; the camera circles it once
@@ -729,6 +750,11 @@ func _build_setup() -> void:
 		_build_dist = [44.0, 58.0]
 		_build_yaw0 = deg_to_rad(279.0)
 		town.sun.directional_shadow_max_distance = 220.0
+	if build_part == "A08":
+		# fly along with the paving crew, then rise for the lights (see _build_process)
+		pitch = deg_to_rad(-27.0)
+		_build_yaw0 = PI / 2 - deg_to_rad(CoastRoad.START_A + 14.0)
+		town.sun.directional_shadow_max_distance = 260.0
 	for n in get_tree().get_nodes_in_group("build_piece"):
 		if n.get_meta("build_part", "") in [build_part, "A06"] or not n is Node3D:   # never holes in the island
 			continue
@@ -790,10 +816,27 @@ func _build_apply(b: float) -> void:
 	_build_prev = b
 	_build_shown = _build_town - _build.size() + placed
 
+## Quick look without recording the whole clip: the build clip only depends on its clock.
+func _build_still() -> void:
+	rt = _stills[0]
+	_still_wait += 1
+	if _still_wait == 6:
+		get_viewport().get_texture().get_image().save_png("%s/build_%05.2f.png" % [stills_dir, rt])
+		_still_wait = 0
+		_stills.pop_front()
+		if _stills.is_empty():
+			get_tree().quit()
+
 func _build_process() -> void:
 	var r1 := demo_len - 3.0 / 60.0
 	yaw = _build_yaw0 + TAU * clampf(rt / r1, 0.0, 1.0)
 	dist = lerpf(_build_dist[0], _build_dist[1], smoothstep(0.5, demo_len * 0.6, rt) * (1.0 - smoothstep(r1 - 3.2, r1, rt)))
+	if build_part == "A08":
+		var up := smoothstep(7.5, 12.5, rt) * (1.0 - smoothstep(r1 - 1.7, r1, rt))
+		target = Vector3(sin(yaw), 0, cos(yaw)) * lerpf(50.0, 14.0, up) + Vector3(0, lerpf(1.0, 6.0, up), 0)
+		dist = lerpf(46.0, 88.0, up)
+		var back := 1.0 - smoothstep(r1 - 1.0, r1, rt)
+		town.set_night(smoothstep(10.0, 12.6, rt) * back, clampf((rt - 11.4) / 3.2, 0.0, 1.0) * back)
 	# hide town pieces the camera passes through or right next to (they would fill the frame)
 	var eye := target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	for o in _build_others:

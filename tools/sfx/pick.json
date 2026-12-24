@@ -124,5 +124,19 @@
     "licence": "earshot 輸出可商用、免標示",
     "prompt": "wind, open field, seamless 12 s loop",
     "as_is": true
+  },
+  "lamp_on_1": {
+    "file": "lamp_on_1.ogg",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "as_is": true,
+    "prompt": "a heavy wall light switch clunk（seed 1）"
+  },
+  "lamp_on_2": {
+    "file": "lamp_on_2.ogg",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "as_is": true,
+    "prompt": "a heavy wall light switch clunk（seed 2）"
   }
 }

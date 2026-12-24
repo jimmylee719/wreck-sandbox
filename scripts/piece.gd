@@ -11,6 +11,7 @@ var released := false
 var prev_vel := Vector3.ZERO
 var grace := 0
 var ball_hit := false
+var home := false          # a wall whose window is lit at night
 var glass := false      # wall with an unbroken window pane
 var along_x := false
 

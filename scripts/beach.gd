@@ -130,7 +130,8 @@ func _plant_palms() -> void:
 		spots.append(at(a, -1.6 + rng.randf_range(-1.0, 0.5)))
 	for i in 5:
 		var a := deg_to_rad(BEACH_A + lerpf(-BEACH_ARC, BEACH_ARC, (i + 0.5) / 5.0) + 2.5)
-		spots.append(at(a, 6.0 + rng.randf_range(-0.2, 0.4)))
+		var d := 6.0 + rng.randf_range(-0.2, 0.4)
+		spots.append(at(a + (deg_to_rad(4.6) if i == 2 else 0.0), d))     # its crown keeps clear of the lifeguard tower
 	# along the pavements of the two big streets
 	for s in [-1.0, 1.0]:
 		for u in [30.0, 38.0, 46.0]:
@@ -151,6 +152,11 @@ func _plant_palms() -> void:
 func _free(p: Vector3) -> bool:
 	for off in [Vector3.ZERO, Vector3(1.2, 0, 0), Vector3(-1.2, 0, 0), Vector3(0, 0, 1.2), Vector3(0, 0, -1.2)]:
 		if Town.is_road(p + off):
+			return false
+	if CoastRoad.covers(p, 0.6):
+		return false
+	for q in CoastRoad.lamp_spots():
+		if Vector2(q[0].x - p.x, q[0].z - p.z).length() < 1.4:
 			return false
 	for t in Town.TREES:
 		if Vector2(t.x - p.x, t.z - p.z).length() < 3.5:

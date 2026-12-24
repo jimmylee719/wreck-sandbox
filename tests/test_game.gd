@@ -121,6 +121,46 @@ func _initialize() -> void:
 		await physics_frame
 	var swing: float = beach.palms.map(func(p): return p.bend.length()).max()
 	check("beach: palms come back upright", swing < 0.1, "left=%.3f m" % swing)
+	# coast road, lamps, traffic lights (A08) and night
+	var cr8: CoastRoad = m2.town.coast_road
+	var off_land := 0
+	for i in 360:
+		var a8 := deg_to_rad(i)
+		for dd in [CoastRoad.D_IN, CoastRoad.D_OUT + CoastRoad.PATH_W]:
+			var q8 := CoastRoad._pt(a8, dd)
+			var in_block := Town.BLOCKS.any(func(bl): return absf(q8.x - bl[0].x) < bl[1].x * 0.5 and absf(q8.z - bl[0].z) < bl[1].z * 0.5)
+			if not Island.on_land(q8) or in_block:
+				off_land += 1
+	check("coast road: goes all the way round, on land, clear of the buildings", parts.get("A08", 0) >= 900 and off_land == 0, "A08=%d bad=%d" % [parts.get("A08", 0), off_land])
+	var on_lane := []
+	for p in beach.palms:
+		if CoastRoad.covers(p.pos):
+			on_lane.append(p.pos)
+	for b8 in cr8.bodies:
+		if CoastRoad.covers(b8.position) or Town.is_road(b8.position):
+			on_lane.append(b8.position)
+	check("coast road: no palm, lamp or traffic light stands on a road", on_lane.is_empty(), str(on_lane.slice(0, 3)))
+	var tilted := cr8.bodies.filter(func(c): return c.global_basis.y.y < 0.995)
+	check("lamps and traffic lights stand upright on their own", cr8.lamps.size() >= 40 and cr8.signals.size() == 7 and tilted.is_empty(), "lamps=%d signals=%d tilted=%d" % [cr8.lamps.size(), cr8.signals.size(), tilted.size()])
+	var day_on := cr8.lamps.filter(func(l): return l.light.visible).size()
+	m2.town.set_night(1.0, 1.0)
+	var night_on: int = cr8.set_power(1.0)
+	var half_on: int = cr8.set_power(0.5)
+	m2.town.set_night(0.0, 0.0)
+	check("lamps are off by day, come on one after another, all lit at night", day_on == 0 and night_on == cr8.lamps.size() and half_on > 0 and half_on < night_on, "day=%d half=%d night=%d" % [day_on, half_on, night_on])
+	var clash := 0
+	for k in 390:
+		cr8.set_clock(k * 0.05)
+		var go := [false, false]
+		for sg in cr8.signals:
+			if sg.lens[0].get_instance_shader_parameter("lit") < 0.5:
+				go[sg.axis] = true
+		clash += 1 if go[0] and go[1] else 0
+	check("traffic lights: never green or amber both ways", clash == 0, "clashes=%d" % clash)
+	var tower_a := deg_to_rad(Beach.BEACH_A + 3.0)
+	var tw8 := Beach.at(tower_a, 9.0)
+	var near_palm: float = beach.palms.map(func(p): return Vector2(p.pos.x - tw8.x, p.pos.z - tw8.z).length()).min()
+	check("beach: palm crowns keep clear of the lifeguard tower", near_palm > 5.0, "nearest %.1f m" % near_palm)
 	# island (A06): land where the town stands, sea around it, nothing built on a street
 	check("island: ocean and coastline pieces exist", parts.get("A06", 0) >= 400, "A06=%d" % parts.get("A06", 0))
 	var sp: PhysicsDirectSpaceState3D = m2.get_world_3d().direct_space_state
@@ -186,6 +226,25 @@ func _initialize() -> void:
 				demo_gap = minf(demo_gap, _boom_gap(d.crane, AABB(p.global_position - p.half, p.half * 2.0)))
 	check("demo: swinging ball breaks the wall within 2.5 s", first_break > 0.0 and first_break < 2.5, "first break at %.2f s" % first_break)
 	check("demo: boom never comes near the tower", demo_gap >= Crane.CLEARANCE - 0.05, "min gap %.2f m" % demo_gap)
+	# rewind: the rope runs from the boom head to the ball in every frame, however fast the pose changes
+	d._start_rewind()
+	d.set_process(false)
+	var rope_gap := 0.0
+	for k in 12:
+		var fr: Array = d._rec[int((1.0 - k / 11.0) * (d._rec.size() - 1))]
+		d.crane.slew = fr[1][0]
+		d.crane.luff = fr[1][1]
+		d.crane._apply_pose()
+		var wb: WreckBall = d.crane.ball
+		wb.global_transform = fr[0][d._rec_nodes.find(wb)]
+		await process_frame
+		d.crane._process(0.0)
+		var segs: Array = d.crane.rope_segs
+		var first: Transform3D = segs[0].global_transform
+		var last: Transform3D = segs[-1].global_transform
+		rope_gap = maxf(rope_gap, (first.origin - first.basis.y * 0.5).distance_to(d.crane.hook_position()))
+		rope_gap = maxf(rope_gap, (last.origin + last.basis.y * 0.5).distance_to(wb.global_transform * Vector3(0, wb.radius + 0.3, 0)))
+	check("rewind: rope stays on the boom and the ball", rope_gap < 0.02, "max gap %.3f m" % rope_gap)
 	d.queue_free()
 	for i in 3: await physics_frame
 	quit(1 if fails > 0 else 0)
