@@ -17,6 +17,10 @@ var segs: Array = []             # StaticBody3D or null
 var jets: Array = []             # [drops, x, direction, mist, age]
 var pools: Array = []            # {mesh, y, top, rate}
 var mist: Mesh                   # soft round sprite, set by the scene
+var splashes := 0
+var _splash_live := 0
+var _splash_mat: ParticleProcessMaterial      # kept for the whole game, like BlastFx._mats
+var _splash_drop: SphereMesh
 var _tunnel_pool := false
 var _water: ShaderMaterial
 var _drop_mat: StandardMaterial3D
@@ -32,6 +36,25 @@ func _ready() -> void:
 	_drop_mat.emission_enabled = true
 	_drop_mat.emission = Color(0.55, 0.68, 0.78)
 	_drop_mat.emission_energy_multiplier = 0.35
+	_splash_mat = ParticleProcessMaterial.new()
+	_splash_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	_splash_mat.emission_ring_axis = Vector3.UP
+	_splash_mat.emission_ring_radius = 0.7
+	_splash_mat.emission_ring_inner_radius = 0.2
+	_splash_mat.emission_ring_height = 0.1
+	_splash_mat.direction = Vector3.UP
+	_splash_mat.spread = 28.0
+	_splash_mat.initial_velocity_min = 2.0
+	_splash_mat.initial_velocity_max = 5.5
+	_splash_mat.gravity = Vector3(0, -11, 0)
+	_splash_mat.scale_min = 0.5
+	_splash_mat.scale_max = 1.4
+	_splash_drop = SphereMesh.new()
+	_splash_drop.radius = 0.09
+	_splash_drop.height = 0.22
+	_splash_drop.radial_segments = 5
+	_splash_drop.rings = 2
+	_splash_drop.material = _drop_mat
 	for i in int(END * 2.0 / SEG):
 		var b := StaticBody3D.new()
 		var cs := CollisionShape3D.new()
@@ -127,6 +150,45 @@ func _pool(c: Vector3, size: Vector2, y: float, top: float, rate: float) -> void
 	add_child(mi)
 	mi.position = Vector3(c.x, y + pools.size() * 0.004, c.z)
 	pools.append({"mesh": mi, "top": top, "rate": rate})
+
+## A body that dives through a water surface this tick splashes and is slowed down. Returns true if so.
+func dip(b: RigidBody3D, dt: float) -> bool:
+	var v := b.linear_velocity
+	if v.y > -2.5:
+		return false
+	var p := b.global_position
+	for w in pools:
+		var s: Vector3 = w.mesh.position
+		if p.y > s.y or p.y - v.y * dt <= s.y:
+			continue
+		var half: Vector2 = w.mesh.mesh.size * 0.5
+		if absf(p.x - s.x) < half.x and absf(p.z - s.z) < half.y:
+			b.linear_velocity = v * 0.55
+			splash(Vector3(p.x, s.y, p.z), clampf(-v.y / 9.0 * pow(b.mass, 0.25), 0.4, 2.2))
+			return true
+	return false
+
+func splash(at: Vector3, power: float) -> void:
+	splashes += 1
+	if _splash_live >= 10:
+		return
+	_splash_live += 1
+	var p := GPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.amount = int(24 + 34 * power)
+	p.lifetime = 1.1
+	p.draw_pass_1 = _splash_drop
+	p.process_material = _splash_mat
+	p.speed_scale = 1.0
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-8, -4, -8), Vector3(16, 14, 16))
+	p.scale = Vector3.ONE * power
+	add_child(p)
+	p.position = at
+	p.emitting = true
+	p.finished.connect(func(): _splash_live -= 1)
+	p.finished.connect(p.queue_free)
 
 func _process(dt: float) -> void:
 	for j in jets:      # full pressure when it bursts, then the main runs low

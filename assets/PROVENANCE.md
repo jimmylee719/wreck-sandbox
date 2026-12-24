@@ -38,4 +38,9 @@
 | fuse_burning.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A dynamite fuse burning: a crackling sparkling hiss, close up. |
 | crane_diesel_idle.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A large construction crane diesel engine idling steadily, low rumbling motor hum, constant, no other sounds. |
 | ambience_wind_loop.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | wind, open field, seamless 12 s loop |
-| lamp_on_1.ogg、lamp_on_2.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | a heavy wall light switch clunk（seed 1、2） |
+| lamp_on_1.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | a heavy wall light switch clunk（seed 1） |
+| lamp_on_2.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | a heavy wall light switch clunk（seed 2） |
+| water_jet_loop.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | burst water main, powerful water jet spraying |
+| train_pass.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | train passing |
+| water_splash_1.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | big water splash, heavy object falls into water |
+| water_splash_2.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | big water splash, heavy object falls into water |

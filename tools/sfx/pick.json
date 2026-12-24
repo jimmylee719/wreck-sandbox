@@ -138,5 +138,32 @@
     "licence": "earshot 輸出可商用、免標示",
     "as_is": true,
     "prompt": "a heavy wall light switch clunk（seed 2）"
+  },
+  "water_jet_loop": {
+    "file": "water_jet_loop.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "burst water main, powerful water jet spraying",
+    "loop": true,
+    "start": 3.2,
+    "seconds": 4.0
+  },
+  "train_pass": {
+    "file": "train_pass.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "train passing"
+  },
+  "water_splash_1": {
+    "file": "water_splash_1.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "big water splash, heavy object falls into water"
+  },
+  "water_splash_2": {
+    "file": "water_splash_2.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "big water splash, heavy object falls into water"
   }
 }

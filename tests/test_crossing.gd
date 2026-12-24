@@ -96,6 +96,9 @@ func _initialize() -> void:
 	var floating: int = c.props.filter(func(b): return b.freeze and not c.terrain.solid_at(b.global_position + Vector3(0, -1, 0))).size()
 	check("nothing is left standing on air", floating == 0, "floating=%d" % floating)
 
+	check("things that fall into the water splash", c.water.splashes > 0, "splashes=%d" % c.water.splashes)
+	check("train, water jet and splash sounds load", c.sfx.has("train_pass") and c.sfx.has("water_jet_loop") and c.sfx.has("water_splash"))
+
 	# undermining: a tower whose ground is gone comes down, the far one stays
 	c = await fresh()
 	var s: Structure = c.towers[3]

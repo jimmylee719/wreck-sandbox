@@ -4,6 +4,7 @@ extends Node3D
 ## blast tears it open; the train keeps running until its front reaches missing track, then it derails.
 
 signal derailed(pos: Vector3, speed: float)
+signal passing            # the train is about to run under the crossing
 
 const FLOOR_Y := -9.0
 const INNER_W := 5.2
@@ -16,6 +17,7 @@ const CARS := 4
 const CAR_L := 13.0
 const GAP := 0.7
 const SPEED := 15.0
+const PASS_Z := -21.0            # 3.2 s before the middle of the train is under the crossing
 const C_CONC := Color(0.66, 0.66, 0.64)
 const C_DARK := Color(0.36, 0.36, 0.37)
 const C_RAIL := Color(0.52, 0.42, 0.36)
@@ -181,6 +183,8 @@ func _physics_process(dt: float) -> void:
 	if not running:
 		return
 	head += SPEED * dt
+	if head >= PASS_Z and head - SPEED * dt < PASS_Z:
+		passing.emit()
 	for i in cars.size():
 		cars[i].position = Vector3(0, _car_y(), head - CAR_L * 0.5 - i * (CAR_L + GAP))
 	if head - CARS * (CAR_L + GAP) > END + 8.0:

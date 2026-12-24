@@ -43,6 +43,9 @@ func _ready() -> void:
 func has(bank: String) -> bool:
 	return _banks.has(bank)
 
+func clip(bank: String) -> AudioStream:
+	return _banks[bank][0] if _banks.has(bank) else null
+
 func _now() -> float:
 	return Time.get_ticks_usec() / 1_000_000.0
 

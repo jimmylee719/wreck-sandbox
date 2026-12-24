@@ -52,6 +52,8 @@ var _quit_at := INF
 var _frames := 0
 var _slowest: Array = []
 var _acc := 0.0
+var _train_sound: AudioStreamPlayer3D
+var _jet_sound: AudioStreamPlayer3D
 var _loose: Array[RigidBody3D] = []     # tunnel and pipe bits
 
 func _ready() -> void:
@@ -91,11 +93,17 @@ func _ready() -> void:
 		sfx.play("collapse_rumble", p, 2.0, 1.25, 0.5)
 		add_trauma(0.3))
 	water.burst.connect(func(p: Vector3):
-		if sfx.has("water_jet_loop"):
-			var l := sfx.make_loop("water_jet_loop", water, -4.0) as AudioStreamPlayer3D
-			l.position = p)
-	if sfx.has("train_loop"):
-		sfx.make_loop("train_loop", subway.cars[0], -8.0)
+		if _jet_sound == null:
+			_jet_sound = sfx.make_loop("water_jet_loop", water, 0.0) as AudioStreamPlayer3D
+		_jet_sound.position = p)
+	_train_sound = AudioStreamPlayer3D.new()
+	_train_sound.stream = sfx.clip("train_pass")
+	_train_sound.unit_size = 24.0
+	subway.cars[1].add_child(_train_sound)
+	subway.passing.connect(func():
+		_train_sound.volume_db = -3.0 if subway.breached else -13.0      # muffled while it is underground
+		_train_sound.play())
+	subway.derailed.connect(func(_p: Vector3, _s: float): _train_sound.stop())
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	cam.near = 0.3
@@ -518,8 +526,26 @@ func _unhandled_input(e: InputEvent) -> void:
 func _key(k: Key) -> float:
 	return 1.0 if Input.is_physical_key_pressed(k) else 0.0
 
+## Things falling into the water splash.
+func _splashes(dt: float) -> void:
+	if water.pools.is_empty():
+		return
+	var lists: Array = [props, blast_fx.chunks, _loose, subway.cars]
+	for s in towers:
+		lists.append(s.dynamic)
+	for l in lists:
+		for b in l:
+			if is_instance_valid(b) and not b.freeze and not b.sleeping and water.dip(b, dt):
+				sfx.play("water_splash", b.global_position, -4.0, clampf(1.25 - b.mass * 0.012, 0.6, 1.2), 0.09, 0.12)
+
 func _physics_process(dt: float) -> void:
 	t += dt
+	_splashes(dt)
+	if _jet_sound:      # quieter as the pressure drops
+		var age: float = INF
+		for j in water.jets:
+			age = minf(age, j[4])
+		_jet_sound.volume_db = lerpf(0.0, -12.0, smoothstep(2.0, 7.0, age)) if age < INF else -60.0
 	for d in _drops:
 		if t >= d[0] and d.size() == 3:
 			d.append(true)
