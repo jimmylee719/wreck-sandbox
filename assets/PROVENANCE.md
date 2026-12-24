@@ -44,3 +44,9 @@
 | train_pass.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | train passing |
 | water_splash_1.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | big water splash, heavy object falls into water |
 | water_splash_2.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | big water splash, heavy object falls into water |
+| car_horn_1.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | car_horn/honk |
+| car_horn_2.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | car_horn/honk |
+| tyre_screech.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | tyres/screech |
+| scream_1.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | scream/person |
+| scream_2.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | scream/person |
+| city_street.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | city/street |

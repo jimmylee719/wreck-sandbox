@@ -165,5 +165,42 @@
     "maker": "earshot（程序化音效，本機）",
     "licence": "earshot 輸出可商用、免標示",
     "prompt": "big water splash, heavy object falls into water"
+  },
+  "car_horn_1": {
+    "file": "car_horn_1.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "car_horn/honk"
+  },
+  "car_horn_2": {
+    "file": "car_horn_2.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "car_horn/honk"
+  },
+  "tyre_screech": {
+    "file": "tyre_screech.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "tyres/screech"
+  },
+  "scream_1": {
+    "file": "scream_1.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "scream/person"
+  },
+  "scream_2": {
+    "file": "scream_2.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "scream/person"
+  },
+  "city_street": {
+    "file": "city_street.wav",
+    "maker": "earshot（程序化音效，本機）",
+    "licence": "earshot 輸出可商用、免標示",
+    "prompt": "city/street",
+    "as_is": true
   }
 }

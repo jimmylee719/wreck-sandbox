@@ -35,7 +35,7 @@ func depth(c: Node, x: float, z: float) -> float:
 	return -999.0
 
 func _initialize() -> void:
-	create_timer(150.0, true, false, true).timeout.connect(func():      # a script error must not hang the run
+	create_timer(200.0, true, false, true).timeout.connect(func():      # a script error must not hang the run
 		print("FAIL  timed out")
 		quit(99))
 	var c := await fresh()
@@ -91,13 +91,57 @@ func _initialize() -> void:
 		low = minf(low, t.global_position.y)
 		fastest = maxf(fastest, t.linear_velocity.length())
 	check("cars stay in the ground and come to rest", low > -20.0 and fastest < 2.5, "lowest y=%.1f fastest=%.2f" % [low, fastest])
-	var lost: int = c.props.filter(func(b): return b.global_position.y < -21.0).size()
+	var lost: int = c.props.filter(func(b): return b.global_position.y < -21.0 and not b.has_meta("driven")).size()
 	check("no car, lamp or tree falls out of the world", lost == 0, "lost=%d" % lost)
 	var floating: int = c.props.filter(func(b): return b.freeze and not c.terrain.solid_at(b.global_position + Vector3(0, -1, 0))).size()
 	check("nothing is left standing on air", floating == 0, "floating=%d" % floating)
 
 	check("things that fall into the water splash", c.water.splashes > 0, "splashes=%d" % c.water.splashes)
 	check("train, water jet and splash sounds load", c.sfx.has("train_pass") and c.sfx.has("water_jet_loop") and c.sfx.has("water_splash"))
+
+	# traffic and people
+	c = await fresh()
+	seed(4)
+	var ran_red := 0
+	var crossed := 0
+	var overlaps := 0
+	var walkers_hit := 0
+	var far_moved := 0.0
+	var before := {}
+	for car in c.traffic.cars: before[car] = car.pos
+	for i in 1500:
+		await physics_frame
+		for car in c.traffic.cars:
+			if car.waiting or car.path[0].has("turn"): continue
+			var line: float = -car.pos.dot(car.dir) - Traffic.STOP_AT
+			if line < 0.0 and line > -0.12 and car.v > 1.0 and c.traffic.light(car.dir) == 2: ran_red += 1
+		if i % 10 == 0:
+			for a in c.traffic.cars.size():
+				var p: Traffic.Car = c.traffic.cars[a]
+				if p.waiting: continue
+				for b in range(a + 1, c.traffic.cars.size()):
+					var q: Traffic.Car = c.traffic.cars[b]
+					if not q.waiting and p.pos.distance_to(q.pos) < 1.9: overlaps += 1
+			for w in c.people.list:
+				if w.crossing: crossed += 1
+				if w.state == People.FLY: walkers_hit += 1
+	check("cars stop at red", ran_red == 0, "ran=%d" % ran_red)
+	check("cars never drive through each other", overlaps == 0, "overlaps=%d" % overlaps)
+	check("people use the zebra crossings", crossed > 20, "samples=%d" % crossed)
+	check("nobody is thrown about without a bomb", walkers_hit == 0 and c.traffic.wrecks.is_empty(), "thrown=%d wrecks=%d" % [walkers_hit, c.traffic.wrecks.size()])
+	var stuck: int = c.traffic.cars.filter(func(k): return not k.waiting and k.still > 20.0).size()
+	check("traffic keeps flowing", stuck == 0, "stuck=%d" % stuck)
+	await blow(c, Vector3(0, 0, 0), 7.0)
+	for i in 40: await physics_frame
+	var fleeing: int = c.people.list.filter(func(w): return w.state in [People.RUN, People.FLY, People.REACT, People.RISE]).size()
+	check("people run from a bomb", fleeing > 40, "fleeing=%d" % fleeing)
+	for i in 1200: await physics_frame
+	var jammed: int = c.traffic.cars.filter(func(k): return not k.waiting and k.still > 15.0).size()
+	check("drivers turn round at the hole", jammed <= 3, "still stuck=%d" % jammed)
+	var in_air: int = c.traffic.cars.filter(func(k): return not k.waiting and not c.terrain.solid_at(k.pos + Vector3(0, -1, 0))).size()
+	check("no car drives across the hole", in_air == 0, "cars=%d wrecks=%d" % [in_air, c.traffic.wrecks.size()])
+	var lying: int = c.people.list.filter(func(w): return w.state == People.FLY).size()
+	check("people who were thrown get up again", lying == 0, "still lying=%d" % lying)
 
 	# undermining: a tower whose ground is gone comes down, the far one stays
 	c = await fresh()

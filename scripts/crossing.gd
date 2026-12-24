@@ -19,6 +19,9 @@ var subway: Subway
 var water: WaterMain
 var towers: Array[Structure] = []
 var props: Array[RigidBody3D] = []     # cars, lamps, trees: fixed ones let go when the ground under them goes
+var traffic: Traffic
+var people: People
+var blocks: Array[Rect2] = []          # scenery buildings near the site
 var fx: Fx
 var blast_fx: BlastFx
 var sfx: Sfx
@@ -89,6 +92,27 @@ func _ready() -> void:
 	for d in TOWERS:
 		_tower(d)
 	_street_things()
+	traffic = Traffic.new()
+	traffic.terrain = terrain
+	traffic.make_car = _car
+	add_child(traffic)
+	traffic.setup(26, func() -> RigidBody3D:
+		var b := _body(4.0, true)
+		_solid(b, Vector3(0.3, 5.8, 0.3), Vector3(0, 2.9, 0))
+		_solid(b, Vector3(0.62, 1.7, 0.36), Vector3(-3.5, 5.3, 0))
+		return b)
+	people = People.new()
+	people.terrain = terrain
+	people.towers = towers
+	people.blocks = blocks
+	people.traffic = traffic
+	add_child(people)
+	people.setup()
+	traffic.people = people
+	traffic.honk.connect(func(p: Vector3): sfx.play("car_horn", p, -8.0, 1.0, 0.5, 0.15))
+	traffic.screech.connect(func(p: Vector3): sfx.play("tyre_screech", p, -6.0, 1.0, 0.25, 0.12))
+	people.scream.connect(func(p: Vector3): sfx.play("scream", p, -10.0, 1.05, 0.35, 0.22))
+	sfx.make_loop("city_street", self, -20.0)
 	subway.derailed.connect(func(p: Vector3, _s: float):
 		sfx.play("collapse_rumble", p, 2.0, 1.25, 0.5)
 		add_trauma(0.3))
@@ -219,6 +243,8 @@ func _city() -> void:
 					var h := 3.0 * rng.randi_range(4, 11) + (18.0 if rng.randf() < 0.15 else 0.0)
 					var s := Vector3(rng.randf_range(9.5, 13.5), h, rng.randf_range(9.5, 13.5))
 					var col: Color = cols[rng.randi() % cols.size()]
+					if maxf(absf(c.x), absf(c.z)) < 130.0:
+						blocks.append(Rect2(c.x - s.x * 0.5 - 0.5, c.z - s.z * 0.5 - 0.5, s.x + 1.0, s.z + 1.0))
 					MeshUtil.add_box(bt, c + Vector3(0, h * 0.5, 0), s, col)
 					MeshUtil.add_box(bt, c + Vector3(rng.randf_range(-2, 2), h + 0.9, rng.randf_range(-2, 2)), Vector3(3.5, 1.8, 3.0), col.darkened(0.25))
 	var fm := ShaderMaterial.new()
@@ -254,12 +280,6 @@ func _tower(d: Array) -> void:
 			fx.puff(pos + Vector3(randf_range(-4, 4), 0, randf_range(-3, 3)), 2.4 * big + 0.8, 12, true))
 
 func _street_things() -> void:
-	var cars := [[2.7, 14.0, 0.0, Color(0.80, 0.20, 0.17)], [2.7, 21.0, 0.0, Color(0.92, 0.92, 0.92)], [-2.7, -15.0, PI, Color(0.20, 0.42, 0.66)],
-		[-2.7, -24.0, PI, Color(0.93, 0.74, 0.18)], [15.0, -2.7, PI * 0.5, Color(0.22, 0.24, 0.27)], [-15.5, 2.7, -PI * 0.5, Color(0.90, 0.90, 0.88)],
-		[-23.0, 2.7, -PI * 0.5, Color(0.26, 0.55, 0.42)], [1.5, 3.2, 0.5, Color(0.92, 0.92, 0.92)], [-2.6, -4.0, PI, Color(0.80, 0.20, 0.17)],
-		[27.0, -2.7, PI * 0.5, Color(0.85, 0.45, 0.16)], [-2.7, -33.0, PI, Color(0.9, 0.9, 0.9)], [2.7, 32.0, 0.0, Color(0.3, 0.34, 0.4)]]
-	for c in cars:
-		_car(Vector3(c[0], 0.02, c[1]), c[2], c[3])
 	for sx: float in [-1.0, 1.0]:
 		for i in 4:
 			_lamp(Vector3(6.2 * sx, 0, 11.0 * (i - 1.5) * 1.9), 0.0 if sx < 0 else PI)
@@ -286,7 +306,7 @@ func _solid(b: Node3D, size: Vector3, at: Vector3) -> void:
 	cs.position = at
 	b.add_child(cs)
 
-func _car(p: Vector3, a: float, col: Color) -> void:
+func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
 	var b := _body(5.0, false)
 	_solid(b, Vector3(1.85, 0.8, 4.3), Vector3(0, 0.62, 0))
 	_solid(b, Vector3(1.5, 0.6, 2.2), Vector3(0, 1.25, 0.1))
@@ -309,6 +329,8 @@ func _car(p: Vector3, a: float, col: Color) -> void:
 	b.add_child(mi)
 	b.position = p
 	b.rotation.y = a
+	b.set_meta("driven", true)
+	return b
 
 ## Side outline extruded along x; the top edge can be narrower (w1) than the bottom (w0).
 static func _extrude(st: SurfaceTool, pts: Array, w0: float, w1: float, col: Color) -> void:
@@ -419,6 +441,8 @@ func detonate(p: Vector3, r: float) -> void:
 func _on_carved(c: Vector3, r: float) -> void:
 	reacting += 1
 	var t0 := Time.get_ticks_usec()
+	traffic.blast(c, r)
+	people.blast(c, r)
 	_loose.append_array(subway.blast(c, r))
 	_loose.append_array(water.blast(c, r, subway.breached, terrain.solid_at))
 	while _loose.size() > 150:
