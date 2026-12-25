@@ -1,5 +1,5 @@
 class_name City
-## Where everything is (C13): an island with a district of 8 x 8 blocks on it. Only numbers, no nodes;
+## Where everything is in the city (C13): a district of 8 x 8 blocks; the island around it is in land.gd. Only numbers, no nodes;
 ## the same every time. The other scripts ask it for streets, buildings, trees and the height of the land.
 
 const BLOCK := 68.0              # from the middle of one street to the next
@@ -7,7 +7,7 @@ const R := 4                     # streets run at -R..R times BLOCK, both ways
 const EDGE := BLOCK * R          # the outermost streets: a ring road
 const CURB := 5.4
 const WALK := 9.2                # outer edge of the pavement
-const COAST := 345.0             # half width of the island (a rounded square)
+const COAST := 345.0             # half width of the land the city stands on (a rounded square), before the island grew
 const FLAT := 290.0              # inside this square the ground is flat and at height 0
 const SLOPE := 44.0              # width of the beach, down to the sea floor
 const SEA_Y := -0.9
@@ -61,12 +61,13 @@ class Building:
 	func basis() -> Basis:
 		return Basis(Vector3.UP, turn * PI * 0.5)
 	func key() -> String:
-		return "%d_%s_%d_%.1f" % [works, local_bays(), floors, bay]
+		return "%d_%s_%d_%.1f_%.1f" % [works, local_bays(), floors, bay, storey]
 	func rect(margin := 0.0) -> Rect2:
 		var s := size()
 		return Rect2(pos.x - s.x * 0.5 - margin, pos.z - s.z * 0.5 - margin, s.x + margin * 2.0, s.z + margin * 2.0)
 
 static var buildings: Array[Building] = []
+static var in_town_count := 0        # the first so many are in the city, the others outside (outskirts.gd)
 static var by_block := {}        # Vector2i -> Array[Building]
 static var street_trees: Array[Vector3] = []
 static var park_trees: Array[Vector3] = []
@@ -75,20 +76,22 @@ static var lamps: Array = []     # [place, yaw]
 
 # ---------------------------------------------------------------- the land
 
-## Distance from the middle of the island to the edge of the land in direction `a`.
+## Distance from the middle of the city to the edge of the land in direction `a`.
 static func coast(a: float) -> float:
-	var c := absf(cos(a))
-	var s := absf(sin(a))
-	return COAST / pow(pow(c, 5.0) + pow(s, 5.0), 0.2) + 5.0 * sin(a * 5.0 + 0.6) + 3.0 * sin(a * 9.0 + 2.0)
+	return Land.coast(a)
 
 ## Metres outside the edge of the land (negative: inland).
 static func shore(x: float, z: float) -> float:
-	return Vector2(x, z).length() - coast(atan2(z, x))
+	return Land.shore(x, z)
 
 static func height(x: float, z: float) -> float:
 	if maxf(absf(x), absf(z)) < FLAT:
 		return 0.0
-	return lerpf(0.0, FLOOR_Y, smoothstep(0.0, SLOPE, shore(x, z)))
+	return Land.height(x, z)
+
+## On the street grid of the city, its outer pavement included?
+static func in_streets(x: float, z: float) -> bool:
+	return maxf(absf(x), absf(z)) < EDGE + WALK
 
 # ---------------------------------------------------------------- streets
 
@@ -153,6 +156,7 @@ static func gap(b: Building, c: Vector3) -> float:
 static func plan() -> void:
 	if not buildings.is_empty():
 		return
+	Land.plan()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
 	for d in MIDDLE:
@@ -196,6 +200,8 @@ static func plan() -> void:
 				b.door -= b.out * (b.bay - 0.1)
 				if b.works == Works.TIMBER:
 					b.door += b.out * 0.2
+	in_town_count = buildings.size()
+	Outskirts.plan()
 
 ## Puts the front door in the wall nearest to a street, where no tree and no railway stairs are in the way.
 static func _door(b: Building) -> void:
@@ -376,12 +382,14 @@ static func _streets() -> void:
 					lamps.append([Vector3(k * BLOCK + u, 0, i * BLOCK + 6.2 * s), -PI * 0.5 if s > 0 else PI * 0.5])
 
 static func _shore(rng: RandomNumberGenerator) -> void:
-	for i in 420:
+	for i in 1100:
 		var a := rng.randf() * TAU
 		var d := rng.randf_range(-44.0, 5.0)
 		var rad := coast(a) + d
 		var p := Vector3(cos(a) * rad, 0, sin(a) * rad)
 		if maxf(absf(p.x), absf(p.z)) < EDGE + WALK + 4.0 or palms.any(func(q): return q.distance_to(p) < 7.5):
+			continue
+		if Land.HARBOUR.grow(12.0).has_point(Vector2(p.x, p.z)) or Land.near_river(p.x, p.z) < 4.0 or Land.near_road(p.x, p.z) < 7.0:
 			continue
 		p.y = height(p.x, p.z)
 		palms.append(p)

@@ -16,7 +16,7 @@ const TOTAL := 190               # at the busiest time of day
 const RIDERS := 56               # so many start out on the trains
 const UNDER := 85                # and so many more are kept for the metro station one can look into
 
-enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD }
+enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE }
 
 class Person:
 	var node: MeshInstance3D
@@ -42,6 +42,9 @@ class Person:
 	var hurry := false
 	var dest := -1               # number of the building they are going to
 	var gate: Railway.Station    # ... or first to this station
+	var road: Land.Road          # out in the country: along this road,
+	var along := Vector3.ZERO    # x: metres, y: which way, z: which side of it
+	var field: Rect2             # or at work in this field
 	func on_ground() -> bool:
 		return state not in [4, 7, 10] and floor_y < 2.0 and floor_y > -1.5
 
@@ -131,8 +134,104 @@ static func _arms(corner: Vector3) -> Array:
 	var at := City.crossing_at(corner)
 	return [Vector3(signf(corner.x - at.x), 0, 0), Vector3(0, 0, signf(corner.z - at.z))]
 
+static func _outside(p: Vector3) -> bool:
+	return maxf(absf(p.x), absf(p.z)) > City.EDGE + 30.0
+
+## Comes into the picture beside a country road, or in a field.
+func _stroll(p: Person, far: float) -> bool:
+	p.st = null
+	p.gate = null
+	p.dest = -1
+	p.crossing = false
+	p.field = Rect2()
+	p.road = null
+	var here := Vector2(focus.x, focus.z)
+	if randf() < 0.3 and life.night() < 0.5:
+		var near := Land.fields.filter(func(f): return f[1] != Land.LAWN and f[0].get_center().distance_to(here) < NEAR)
+		if not near.is_empty():
+			p.field = near.pick_random()[0].grow(-3.0)
+			p.goal = _in_field(p)
+			p.pos = _in_field(p)
+	if p.field.size == Vector2.ZERO:
+		var near := []
+		for r in Land.roads:
+			for i in range(1, r.pts.size() - 1, 3):
+				var d := r.pts[i].distance_to(here)
+				if d < NEAR and d > far * 0.8:
+					near.append([r, r.len * i / (r.pts.size() - 1)])
+		if near.is_empty():
+			return false
+		var w: Array = near.pick_random()
+		p.road = w[0]
+		p.along = Vector3(w[1], [1.0, -1.0].pick_random(), [1.0, -1.0].pick_random())
+		if not _verge(p, p.along.x):
+			return false
+		p.pos = p.goal
+		p.along.x += p.along.y * 6.0
+		_verge(p, p.along.x)
+	if _inside(p.pos):
+		return false
+	p.floor_y = City.height(p.pos.x, p.pos.z)
+	p.state = LANE
+	p.time = 0.0
+	p.node.visible = true
+	p.dir = (p.goal - p.pos).normalized() if p.goal != p.pos else Vector3.FORWARD
+	p.node.position = p.pos + Vector3(0, p.floor_y, 0)
+	_show(p, 0.0, 0.0)
+	p.node.reset_physics_interpolation()
+	return true
+
+static func _in_field(p: Person) -> Vector3:
+	return Vector3(randf_range(p.field.position.x, p.field.end.x), 0, randf_range(p.field.position.y, p.field.end.y))
+
+## The next place on the verge of the road. False: the road ends, or a bridge begins.
+func _verge(p: Person, s: float) -> bool:
+	if s < 9.0 or s > p.road.len - 9.0:
+		return false
+	for b in p.road.bridges:
+		if s > b[0] - 9.0 and s < b[1] + 9.0:
+			return false
+	var a := p.road.at(s - 1.0)
+	var b := p.road.at(s + 1.0)
+	var q := p.road.at(s) + (b - a).cross(Vector3.UP).normalized() * p.along.z * 4.75
+	p.goal = Vector3(q.x, 0, q.z)
+	return true
+
+func _along_lane(p: Person, dt: float, think: bool) -> void:
+	if p.field.size != Vector2.ZERO:      # a few steps, then bent over the plants for a while
+		if p.pos.distance_to(p.goal) < 0.5:
+			if p.time > 6.0:
+				p.goal = _in_field(p) if randf() < 0.2 else p.pos + Vector3(randf_range(-2.5, 2.5), 0, randf_range(-2.5, 2.5))
+				p.goal = p.goal.clamp(Vector3(p.field.position.x, 0, p.field.position.y), Vector3(p.field.end.x, 0, p.field.end.y))
+				p.time = 0.0
+			_show(p, 0.0, 0.35 + 0.35 * sin(p.time * 3.0))
+			return
+	elif p.pos.distance_to(p.goal) < 0.4:
+		p.along.x += p.along.y * 6.0
+		if not _verge(p, p.along.x):
+			p.along.y = -p.along.y
+			p.along.x += p.along.y * 12.0
+			if not _verge(p, p.along.x):
+				_leave(p)
+				return
+	p.dir = (p.goal - p.pos).normalized()
+	if think:
+		var g := _ground(p, p.pos + p.dir * 0.6)
+		if g == 2:
+			return
+		if g == 1:
+			if not _steer(p, p.dir):
+				return
+			p.pos += p.dir * 0.3
+			if randf() < 0.1:
+				_leave(p)
+				return
+	_step(p, p.speed, dt, 0.55, 0.0)
+
 ## Comes into the picture on some pavement, at least `far` metres from where the player looks.
 func _arrive(p: Person, far: float) -> bool:
+	if _outside(focus):
+		return _stroll(p, far)
 	if (railway.service or metro.service) and randf() < 0.05 + 0.12 * life.busy(CityLife.RAIL) and _wait_somewhere(p, far):
 		return true
 	if far > 0.0 and randf() < 0.8:
@@ -168,7 +267,7 @@ func _stands(b: int) -> bool:
 	return c.out != Vector3.ZERO and (not buildings.real.has(c) or Buildings.unhurt(buildings.real[c]))
 
 func _count() -> void:
-	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()))
+	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()) * (0.24 if _outside(focus) else 1.0))
 	out = list.reduce(func(n, p): return n + (0 if p.state in [AWAY, ABOARD] or p.floor_y < -3.0 else 1), 0)
 
 ## Nobody sees the people in a closed station, so there are none. Once one can look in, they have been there all along.
@@ -235,7 +334,7 @@ func _come_out(p: Person) -> bool:
 		if t == null or t.z == CityLife.CAR:      # nobody goes out now, or they drive out of the car park
 			continue
 		p.gate = _nearest_gate(b.door) if t.z == CityLife.RAIL else null
-		p.dest = t.y if City.buildings[t.y].out != Vector3.ZERO else life.place_near(b.door)
+		p.dest = t.y if City.buildings[t.y].out != Vector3.ZERO and t.y < City.in_town_count else life.place_near(b.door)
 		p.pos = b.door - b.out * 0.45
 		p.floor_y = 0.0
 		p.dir = b.out
@@ -420,6 +519,8 @@ func _physics_process(dt: float) -> void:
 					_throw(p, Vector3.ZERO)
 			ROUTE:
 				_follow(p, dt, think)
+			LANE:
+				_along_lane(p, dt, think)
 			PLATFORM:
 				if think:
 					_on_platform(p)
@@ -502,6 +603,9 @@ func _nudge(p: Person) -> bool:
 	return true
 
 func _calm(p: Person) -> void:
+	if _outside(p.pos):
+		_leave(p)
+		return
 	p.dest = -1
 	p.gate = null
 	p.state = WALK
@@ -533,7 +637,7 @@ func blast(at: Vector3, r: float) -> void:
 			_throw(p, (out * 0.9 + Vector3.UP * 0.8) * f * (9.0 + r * 1.2))
 			if randf() < 0.25:
 				scream.emit(p.pos)
-		elif d < 95.0 and p.state in [WALK, WAIT, REACT, RUN]:
+		elif d < 95.0 and p.state in [WALK, WAIT, REACT, RUN, LANE]:
 			if p.state != RUN:
 				p.state = REACT
 			p.time = 0.0

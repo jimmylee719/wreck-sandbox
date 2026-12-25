@@ -1,14 +1,22 @@
 shader_type spatial;
 // The ground, painted by where it is: street markings on top, then asphalt, gravel, soil, clay and rock.
-// A hole cuts through the paint and shows the layers. The same shader covers the city around the site.
+// A hole cuts through the paint and shows the layers. Outside the city, maps from land.gd say what lies there.
 uniform vec4 burn[16];           // craters: xyz centre, w radius (soot)
 uniform float block = 68.0;      // distance between two streets
 uniform vec2 parks[4];           // middle of each park
 uniform sampler2D power_tex : filter_nearest, repeat_disable;      // one pixel per block: has it electricity?
 uniform vec4 cut = vec4(0.0);     // the part of the street taken off to look below: half width, z from, z to
+uniform sampler2D road_tex : filter_linear, repeat_disable;         // r: distance to a country road / 16 m, g: which side of its middle, b: distance to the river
+uniform sampler2D cover_tex : filter_nearest, repeat_disable;       // what grows there
+uniform sampler2D shore_tex : filter_linear, repeat_disable;        // metres outside the coast
+uniform sampler2D slope_tex : filter_linear, repeat_disable;        // how much the ground faces up, evened out
+uniform sampler2D glow_tex : filter_linear, repeat_disable;         // light of the lamps outside the city
 global uniform float night;
+const float HALF = 1216.0;       // Land.HALF
+const float LANE = 4.2;          // Land.ROAD
 varying vec3 wpos;
 varying vec3 wnrm;
+varying float dep;               // metres above the untouched land (below it: negative)
 
 const float ROAD = 5.4;          // half width of a street
 const float WALK = 9.2;          // outer edge of the pavement
@@ -31,14 +39,6 @@ vec2 streets(vec2 p) {
 	if (a.y > EDGE + WALK) { q.x = 1000.0; }
 	if (a.x > EDGE + WALK) { q.y = 1000.0; }
 	return q;
-}
-
-// metres outside the edge of the land (City.shore)
-float shore(vec2 p) {
-	float r = length(p);
-	vec2 d = abs(p) / max(r, 1.0);
-	float a = atan(p.y, p.x);
-	return r - (345.0 / pow(pow(d.x, 5.0) + pow(d.y, 5.0), 0.2) + 5.0 * sin(a * 5.0 + 0.6) + 3.0 * sin(a * 9.0 + 2.0));
 }
 
 vec3 sand(float n, float d) {
@@ -69,9 +69,53 @@ vec3 yard(vec2 p, float n, float w) {
 	return lawn(n);
 }
 
+vec3 asphalt(float n) { return lin(vec3(0.27, 0.29, 0.33)) * (0.88 + 0.24 * n); }
+
+// fields, woods, bare rock, country roads
+vec3 country(vec2 p, float high, float up, float n, float w) {
+	vec2 uv = (p + HALF) / (HALF * 2.0);
+	vec4 m = texture(road_tex, uv);
+	float road = m.r * 16.0;
+	if (road < LANE) {
+		vec3 c = asphalt(n);
+		float side = abs(m.g - 0.5) * 8.0;
+		if (road < 1.0) { c = mix(c, lin(vec3(0.95, 0.76, 0.2)), band(side, 0.10, 0.24, w)); }
+		return mix(c, lin(vec3(0.86)), band(road, LANE - 0.45, LANE - 0.28, w));
+	}
+	int kind = int(texture(cover_tex, uv).r * 255.0 + 0.5);
+	vec3 c = lawn(n);
+	float near = 1.0 - smoothstep(0.1, 0.5, w);
+	if (kind == 1) {          // wheat
+		c = mix(lin(vec3(0.93, 0.78, 0.30)), lin(vec3(0.80, 0.62, 0.20)), smoothstep(0.3, 0.7, abs(fract(p.x / 1.8) - 0.5) * 2.0) * mix(0.5, 1.0, near));
+	} else if (kind == 2) {   // rice standing in water
+		c = mix(lin(vec3(0.36, 0.70, 0.30)), lin(vec3(0.42, 0.62, 0.62)), smoothstep(0.55, 0.75, abs(fract(p.y / 1.5) - 0.5) * 2.0) * mix(0.4, 1.0, near));
+	} else if (kind == 3) {   // ploughed
+		c = mix(lin(vec3(0.50, 0.33, 0.21)), lin(vec3(0.38, 0.24, 0.15)), smoothstep(0.35, 0.65, abs(fract(p.x / 2.0) - 0.5) * 2.0) * mix(0.5, 1.0, near));
+	} else if (kind == 4) {   // cabbages
+		vec2 q = fract(p / 1.6) - 0.5;
+		c = mix(lin(vec3(0.46, 0.32, 0.20)), lin(vec3(0.44, 0.74, 0.40)), mix(0.6, 1.0 - smoothstep(0.28, 0.36, length(q)), near));
+	} else if (kind == 6 || kind == 8) {      // concrete yard
+		vec2 g = abs(fract(p / 6.0) - 0.5);
+		c = lin(vec3(0.60, 0.61, 0.61)) * (0.92 + 0.14 * n) * (1.0 - 0.15 * smoothstep(0.485, 0.492, max(g.x, g.y)) * near);
+	} else if (kind == 9) {   // a pool
+		c = lin(vec3(0.30, 0.74, 0.86)) * (0.94 + 0.12 * n);
+	} else if (kind == 7) {
+		c = lin(vec3(0.72, 0.66, 0.55)) * (0.86 + 0.26 * n);
+	} else {                  // the higher and the steeper, the more rock looks out
+		up = texture(slope_tex, ((p + HALF + 0.5) / 4.0 + 0.5) / 609.0).r;
+		float rock = smoothstep(0.80, 0.72, up + (n - 0.5) * 0.06 - smoothstep(60.0, 150.0, high) * 0.16);
+		vec3 stone = mix(lin(vec3(0.50, 0.50, 0.53)), lin(vec3(0.62, 0.60, 0.58)), smoothstep(0.3, 0.7, vnoise(vec3(p.x, high * 3.0, p.y) * 0.12)));
+		c = mix(mix(c, c * vec3(0.72, 0.84, 0.70), smoothstep(6.0, 40.0, high)), stone * (0.9 + 0.2 * n), rock);
+	}
+	c = mix(c, lin(vec3(0.66, 0.60, 0.48)) * (0.85 + 0.3 * n), (1.0 - smoothstep(LANE + 0.5, LANE + 1.0, road)) * 0.8);      // shoulder
+	float river = m.b * 64.0 - 32.0 + (n - 0.5) * 2.0;
+	return mix(c, mix(lin(vec3(0.44, 0.42, 0.34)), lin(vec3(0.80, 0.73, 0.56)), smoothstep(-3.0, 0.5, river)) * (0.85 + 0.3 * n), 1.0 - smoothstep(2.0, 2.8, river));
+}
+
 vec3 street(vec2 p, float n, float w) {
 	vec2 q = streets(p);
 	float near = min(q.x, q.y);
+	if (max(abs(p.x), abs(p.y)) > EDGE + ROAD - 0.5 && texture(road_tex, (p + HALF) / (HALF * 2.0)).r * 16.0 < LANE) { return asphalt(n); }      // a country road begins
 	if (near < ROAD) {
 		vec3 c = lin(vec3(0.27, 0.29, 0.33)) * (0.88 + 0.24 * n);
 		float along = q.x < q.y ? p.y : p.x;     // metres along the street
@@ -102,6 +146,7 @@ vec3 street(vec2 p, float n, float w) {
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = NORMAL;
+	dep = UV.x;
 }
 
 void fragment() {
@@ -113,16 +158,26 @@ void fragment() {
 	float rough = 0.95;
 	float w = fwidth(wpos.x) + fwidth(wpos.z);
 	float d = -100.0;
-	if (max(abs(wpos.x), abs(wpos.z)) > 285.0) { d = shore(wpos.xz) + (n - 0.5) * 5.0; }
-	if (d > -9.0 && wpos.y > -6.0 - 0.1 * d && wnrm.y > 0.3) {
-		c = mix(yard(wpos.xz, n, w), sand(n, d), smoothstep(-9.0, -8.0, d));
+	bool town = max(abs(wpos.x), abs(wpos.z)) < 285.0;
+	float road = 100.0;
+	if (!town) {
+		vec2 uv = (wpos.xz + HALF) / (HALF * 2.0);
+		d = texture(shore_tex, uv).r + (n - 0.5) * 5.0;
+		if (d < 30.0 && int(texture(cover_tex, uv).r * 255.0 + 0.5) == 6) { d = -100.0; }
+		road = texture(road_tex, uv).r * 16.0;
+	}
+	if (d > -9.0 && dep > -0.6 && wnrm.y > 0.3) {
+		c = mix(country(wpos.xz, wpos.y, wnrm.y, n, w), sand(n, d), smoothstep(-9.0, -8.0, d));
+	} else if (!town && dep > -0.05 && dep < 0.06) {
+		c = country(wpos.xz, wpos.y, wnrm.y, n, w);
 	} else if (d > -9.0) {
-		c = sand(n, 14.0 - wpos.y) * (0.75 + 0.2 * vnoise(wpos * vec3(0.5, 3.0, 0.5)));
-	} else if (wpos.y > -0.05 && wpos.y < 0.06 && wnrm.y > 0.8) {
+		c = sand(n, 14.0 - dep) * (0.75 + 0.2 * vnoise(wpos * vec3(0.5, 3.0, 0.5)));
+	} else if (dep > -0.05 && dep < 0.06 && wnrm.y > 0.8) {
 		c = street(wpos.xz, n, w);
 	} else {
 		float fine = vnoise(wpos * 6.0);
-		float y = wpos.y + (n - 0.5) * 0.9 * smoothstep(-0.8, -3.0, wpos.y);
+		float y = dep + (n - 0.5) * 0.9 * smoothstep(-0.8, -3.0, dep);
+		near = town ? near : (road < LANE ? 0.0 : 100.0);
 		float top = near < ROAD ? 0.5 : (near < WALK ? 0.28 : 0.0);      // slab thickness
 		vec3 slab = near < ROAD ? lin(vec3(0.17, 0.18, 0.20)) : lin(vec3(0.66, 0.65, 0.63));
 		vec3 gravel = lin(vec3(0.62, 0.59, 0.54)) * (0.65 + 0.6 * step(0.5, vnoise(wpos * 5.0)));
@@ -136,9 +191,9 @@ void fragment() {
 		c = mix(c, clay * stones, smoothstep(-10.6, -10.3, y));
 		c = mix(c, soil * stones, smoothstep(-5.6, -5.2, y));
 		c = mix(c, loam, smoothstep(-2.3, -2.0, y));
-		c = mix(c, gravel, smoothstep(gravel_y - 0.05, gravel_y + 0.05, wpos.y));
-		if (wpos.y > -top && wpos.y < 0.06) { c = slab; }
-		if (wpos.y >= 0.05) { c = mix(soil, loam, n) * stones; }      // soil thrown out of a hole
+		c = mix(c, gravel, smoothstep(gravel_y - 0.05, gravel_y + 0.05, dep));
+		if (dep > -top && dep < 0.06) { c = slab; }
+		if (dep >= 0.05) { c = mix(soil, loam, n) * stones; }      // soil thrown out of a hole
 		c *= 0.86 + 0.28 * fine;
 	}
 	float soot = 0.0;
@@ -155,6 +210,10 @@ void fragment() {
 		vec2 s = vec2(length(vec2(q.x - 4.5, a.x)), length(vec2(q.y - 4.5, a.y)));
 		float lamp = max(exp(-s.x * s.x / 22.0), exp(-s.y * s.y / 22.0));
 		EMISSION = ALBEDO * vec3(1.0, 0.66, 0.34) * lamp * far * 2.2 * texture(power_tex, (floor(wpos.xz / block) + 5.5) / 10.0).r;
+	}
+	if (far > 0.0 && !town) {
+		float lamp = texture(glow_tex, (wpos.xz + HALF) / (HALF * 2.0)).r;
+		EMISSION = ALBEDO * vec3(1.0, 0.66, 0.34) * lamp * far * 2.2 * texture(power_tex, (clamp(floor(wpos.xz / block), -4.0, 3.0) + 5.5) / 10.0).r;
 	}
 	ROUGHNESS = rough;
 	SPECULAR = 0.15;

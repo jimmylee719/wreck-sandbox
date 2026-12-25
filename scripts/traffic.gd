@@ -38,12 +38,14 @@ class Car:
 	var back := 0.0              # seconds left of backing away from a dead end
 	var waiting := false         # off the map until its lane is free
 	var dest := Vector3.INF      # the crossing nearest to where the driver is going
+	var slot: Country.Slot       # it leaves the city there, for this parking place
 	func along() -> float:       # metres past the middle of the crossing (negative: still before it)
 		return (pos - at).dot(dir)
 
 var terrain: DigTerrain
 var people: People
 var life: CityLife
+var country: Country
 var wanted := 0                  # so many cars are on the road at this time of day
 var driving := 0
 var make_car: Callable           # (pos, yaw, colour) -> RigidBody3D
@@ -185,9 +187,9 @@ func _park(c: Car) -> void:
 func _enter(c: Car, far: float) -> bool:
 	var d: Vector3 = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT].pick_random()
 	c.at = Vector3(randi_range(-City.R, City.R), 0, randi_range(-City.R, City.R)) * City.BLOCK
-	var t = life.trip(CityLife.CAR) if life else null
+	var t = _errand() if life else null
 	if t:                        # leaves from the block it lives in
-		c.dest = City.crossing_at(City.buildings[t.y].pos)
+		_aim(c, t.y)
 		if randf() < 0.7:
 			c.at = City.crossing_at(City.buildings[t.x].pos)
 	if not City.is_crossing(c.at - d * City.BLOCK):
@@ -219,15 +221,21 @@ func _plan(c: Car, p: Vector3) -> void:
 		d = -d                   # after turning round
 	var r := right(d)
 	var far := -(p - c.at).dot(d)
-	if life and (c.dest == Vector3.INF or c.dest == c.at):      # there: off to the next errand
-		var t = life.trip(CityLife.CAR)
-		c.dest = City.crossing_at(City.buildings[t.y].pos) if t else Vector3.INF
+	if c.slot and c.slot.car:    # somebody else was faster
+		c.slot = null
+	if life and (c.dest == Vector3.INF or c.dest == c.at and c.slot == null):      # there: off to the next errand
+		var t = _errand()
+		c.dest = Vector3.INF
+		if t:
+			_aim(c, t.y)
 	var ways := []
 	for w in [[d, 0.6], [r, 0.22], [-r, 0.18]]:
 		if City.is_crossing(c.at + w[0] * City.BLOCK):
 			if c.dest != Vector3.INF:
-				w[1] *= 3.0 if (c.dest - c.at).dot(w[0]) > 1.0 else 0.5
+				w[1] *= (30.0 if c.slot else 3.0) if (c.dest - c.at).dot(w[0]) > 1.0 else 0.5
 			ways.append(w)
+	if c.slot and c.at == c.slot.gate.at and c.slot.gate.d != -d:      # out of the city
+		ways = [[c.slot.gate.d, 1.0]]
 	var pick: float = randf() * ways.reduce(func(a, w): return a + w[1], 0.0)
 	var way: Vector3 = ways[-1][0]
 	for w in ways:
@@ -250,6 +258,55 @@ func _plan(c: Car, p: Vector3) -> void:
 		c.path.append({"p": p, "d": d, "len": l})
 		c.path.append({"p": p + d * l, "d": d, "len": R * PI * 0.5, "turn": -1.0, "r": R})
 		c.path.append({"p": c.at + r * (LANE - R) + d * LANE, "d": -r, "len": OUT - R + LANE})
+
+## A trip somebody makes by car about now. One car in four is on a road out of the city, if anybody has to go there.
+func _errand():
+	var t = life.trip(CityLife.CAR)
+	if country and randf() < 0.25:
+		for i in 40:
+			if t == null or t.y >= City.in_town_count and t.x < City.in_town_count:
+				break
+			t = life.trip(CityLife.CAR)
+	return t
+
+## Where to: a crossing, or a place outside the city and the crossing where the road to it begins.
+func _aim(c: Car, b: int) -> void:
+	c.slot = country.free_slot(b) if country and b >= City.in_town_count else null
+	if c.slot and country.closed.has(c.slot.gate.road):
+		c.slot = null
+	c.dest = c.slot.gate.at if c.slot else City.crossing_at(City.buildings[b].pos)
+
+## How far the last car waiting on a road into the city stands from the middle of the crossing.
+func tail(g: Dictionary) -> float:
+	var far := 0.0
+	for c in cars:
+		if not c.waiting and c.at == g.at and c.dir.dot(g.d) < -0.9:
+			far = maxf(far, -c.along())
+	return far
+
+## A car from outside drives into the city. False: no room yet.
+func adopt(body: RigidBody3D, g: Dictionary, left: float, v: float, town: int) -> bool:
+	if tail(g) > left - 5.6:
+		return false
+	for o in cars:               # one that stands by drives home instead
+		if o.waiting:
+			o.body.queue_free()
+			cars.erase(o)
+			break
+	var c := Car.new()
+	c.body = body
+	c.vmax = randf_range(9.0, 12.5)
+	c.v = v
+	c.at = g.at
+	c.dir = -g.d
+	c.pos = c.at + g.d * left + right(c.dir) * LANE
+	if town >= 0:
+		_aim(c, town)
+	cars.append(c)
+	_plan(c, c.pos)
+	_place(c)
+	_move(c)
+	return true
 
 func _turn_round(c: Car) -> void:
 	var d := c.dir
@@ -319,6 +376,8 @@ func _physics_process(dt: float) -> void:
 		_rush(cars.size())
 		driving = cars.reduce(func(a, c): return a + (0 if c.waiting else 1), 0)
 	for i in range(cars.size() - 1, -1, -1):
+		if i >= cars.size():
+			continue
 		var c := cars[i]
 		if c.waiting:
 			if (_tick + i) % 20 == 0 and driving < wanted and _enter(c, 130.0):
@@ -443,6 +502,11 @@ func _drive(c: Car, dt: float) -> void:
 		var rest: float = c.s - c.path[0].len
 		c.path.pop_front()
 		c.s = rest
+		if c.path.is_empty() and c.slot and c.at == c.slot.gate.at and c.dir.dot(c.slot.gate.d) > 0.9:
+			cars.erase(c)
+			country.take(c.body, c.v, c.slot, c.slot.gate)
+			_new_car(false)
+			return
 		if c.path.is_empty():      # across: on to the next crossing
 			c.at = (c.at + c.dir.round() * City.BLOCK).round()
 			_plan(c, c.at - c.dir.round() * (City.BLOCK - OUT) + right(c.dir.round()) * LANE)

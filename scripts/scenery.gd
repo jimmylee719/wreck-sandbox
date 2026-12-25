@@ -11,6 +11,7 @@ class Item:
 	var yaw := 0.0
 	var size := 1.0
 	var index := 0
+	var group := Vector3i.ZERO
 	var body: RigidBody3D
 	func standing() -> bool:
 		return body == null or (is_instance_valid(body) and body.freeze)
@@ -18,13 +19,18 @@ class Item:
 var items: Array[Item] = []
 var make: Callable               # (item) -> RigidBody3D with its shapes, without a picture
 var out: Array[Item] = []        # the ones that are real now
-var _mm := {}                    # mesh name -> MultiMesh
+var _mm := {}                    # [number of the mesh, area] -> MultiMeshes: from close by, from far away
 var _meshes := {}
 var _mats := {}
+var _far := {}                   # simpler meshes for a distance
+const AREA := 204.0              # each area is drawn by itself, so what is off the screen costs nothing
+const NEAR := 260.0
 var _cells := {}                 # Vector2i -> Array[Item]
 var _tick := 0
 
-func add_mesh(name: String, mesh: Mesh, mat: Material = null) -> void:
+func add_mesh(name: String, mesh: Mesh, mat: Material = null, far: Mesh = null) -> void:
+	if far:
+		_far[name] = far
 	_meshes[name] = mesh
 	_mats[name] = mat
 
@@ -40,32 +46,44 @@ func add(kind: String, mesh: String, at: Vector3, yaw: float, size := 1.0) -> It
 
 func finish() -> void:
 	var count := {}
+	var names := _meshes.keys()
 	for i in items:
-		i.index = count.get(i.mesh, 0)
-		count[i.mesh] = i.index + 1
+		i.group = Vector3i(names.find(i.mesh), floori(i.at.x / AREA), floori(i.at.z / AREA))
+		i.index = count.get(i.group, 0)
+		count[i.group] = i.index + 1
 		var c := City.block_of(i.at.x, i.at.z)
 		if not _cells.has(c):
 			_cells[c] = []
 		_cells[c].append(i)
-	for name in count:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _meshes[name]
-		mm.instance_count = count[name]
-		var mi := MultiMeshInstance3D.new()
-		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		mi.multimesh = mm
-		mi.material_override = _mats[name]
-		add_child(mi)
-		_mm[name] = mm
+	for key: Vector3i in count:
+		var name: String = names[key.x]
+		var both := [_multi(name, _meshes[name], count[key])]
+		if _far.has(name):
+			both.append(_multi(name, _far[name], count[key]))
+			both[0].visibility_range_end = NEAR
+			both[1].visibility_range_begin = NEAR
+		_mm[key] = both.map(func(mi): return mi.multimesh)
 	for i in items:
 		_draw(i, true)
+
+func _multi(name: String, mesh: Mesh, n: int) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = n
+	var mi := MultiMeshInstance3D.new()
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.multimesh = mm
+	mi.material_override = _mats[name]
+	add_child(mi)
+	return mi
 
 static func xform(i: Item) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, i.yaw).scaled(Vector3.ONE * i.size), i.at)
 
 func _draw(i: Item, on: bool) -> void:
-	_mm[i.mesh].set_instance_transform(i.index, xform(i) if on else Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -90, 0)))
+	for mm: MultiMesh in _mm[i.group]:
+		mm.set_instance_transform(i.index, xform(i) if on else Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), i.at))
 
 func near(c: Vector3, r: float) -> Array[Item]:
 	var found: Array[Item] = []

@@ -13,13 +13,15 @@
 ## 怎麼開
 
 1. 打開 Godot（`/Applications/Godot.app`）→ Import → 選這個資料夾的 `project.godot`
-2. 按 **F5**（或右上角 ▶）就能玩
+2. 按 **F5**（或右上角 ▶）就能玩，開的是新的城市（`crossing.tscn`）
 
 不開編輯器、直接玩：
 
 ```bash
 /Applications/Godot.app/Contents/MacOS/Godot --path ~/AI_Project/wreck-sandbox
 ```
+
+舊的鐵球版還在，要玩的話最後面加 `res://main.tscn`。
 
 ## 怎麼玩
 
@@ -48,7 +50,7 @@
 
 ## 城區原型（`crossing.tscn`，還在試做）
 
-一座約 690 公尺寬的島，上面是 8×8 個街區的城市：465 棟大樓、81 個路口、最多 170 輛車、環島高架鐵路、照作息過日子的 8,000 個居民、公園、海灘。從樓頂到岩層都能炸：地面炸得出真的坑，底下有捷運站、地下街、共同管道、水管和下水道，大樓被掏空會倒進坑裡。
+一座約 1.5 公里寬的島。東邊是 8×8 個街區的城市：465 棟大樓、81 個路口、最多 170 輛車、環島高架鐵路、照作息過日子的 8,000 個居民、公園、海灘。城外有一座 150 多公尺高的山和森林、一條從山上流到海的河、三座橋、郊區的透天厝和院子、農田和農舍、貨櫃港和工業區。從樓頂到岩層都能炸：地面炸得出真的坑，底下有捷運站、地下街、共同管道、水管和下水道，大樓被掏空會倒進坑裡。
 
 ```bash
 /Applications/Godot.app/Contents/MacOS/Godot --path ~/AI_Project/wreck-sandbox res://crossing.tscn
@@ -59,7 +61,7 @@
 | 丟炸彈（往滑鼠點的位置） | 滑鼠左鍵 |
 | 炸彈大小：小（路面和管線）／大（炸穿到地下街）／鑽地彈（炸到月台那層） | 1 / 2 / 3 |
 | 慢動作開關 | 空白鍵 |
-| 移動鏡頭 | W A S D |
+| 移動鏡頭（拉遠後可以走遍全島，上山會跟著爬高） | W A S D |
 | 轉視角／拉近拉遠 | 右鍵拖曳或方向鍵／滾輪 |
 | 跳到早上／晚上 | N |
 | 時鐘：正常 → 10 倍快 → 停住 | T |
@@ -70,6 +72,9 @@
 
 怎麼做的：
 - **城區**（`city.gd`）是一份藍圖：海岸、街道、每棟樓、每棵樹、每盞燈的位置都由它算出來，其他程式都問它。
+- **島的地形**（`land.gd`）：海岸線、山、河床、路基、農田、樹林先算成一張高度表，地面、海、河、上色都看同一張。山坡和平地一樣挖得出坑。
+- **城外**（`outskirts.gd`、`works_out.gd`）：透天厝是鋼筋混凝土框架加磚牆，三樓的那種屋頂有水塔和鐵皮加蓋；工廠是鋸齒屋頂；橋式起重機的吊臂靠鋼索拉著。三座橋三種做法：鋼拱橋和石拱橋的拱圈互相頂著，斷一節就整座垮；混凝土梁橋一段一段架在橋墩上。油槽被炸破會爆炸，再引爆旁邊的油槽。
+- **城外的車**（`country.gd`）：停在家門口的車，屋主有行程才開出來，沿鄉間道路進城交給市區車流，也有人從城裡開出來。橋斷了會掉頭。
 - **遠近兩版**：沒被破壞的東西只是「畫出來」的，很省；炸彈落下時，附近的大樓（`buildings.gd`）、路燈、樹、紅綠燈（`scenery.gd`）才換成幾百塊能碎的真物件，沒受傷的過一陣子再換回去。會不會換是看有沒有要被破壞，和鏡頭遠近無關。
 - **太多東西同時倒的時候**，遊戲時間會變慢一點，畫面不會一格一格卡住。
 - **地面**（`dig_terrain.gd`）是 1 公尺一格的立體格子，每格記「離土壤表面多深」。爆炸挖掉一塊後，在另一條執行緒重算那附近的表面和碰撞，畫面不會停住。柏油、碎石、土、黏土、岩石由 `soil.gdshader` 依深度上色，所以挖到哪都看得到分層。
@@ -159,9 +164,10 @@ cd ~/AI_Project/wreck-sandbox
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_city_life.gd   # 城區原型：作息、尖峰、夜晚
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_underground.gd   # 城區原型：捷運站、地下街、管線
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_works.gd   # 城區原型：十種工法怎麼站、怎麼倒，室內
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_island.gd   # 城區原型：全島地形、城外的房子和橋、鄉間行車
 ```
 
-後七支可以分段同時跑，比較快：後面加 `-- --part=1`、`2`（`test_crossing.gd`、`test_railway.gd`、`test_underground.gd` 和 `test_works.gd` 還有 `3`）。
+後八支可以分段同時跑，比較快：後面加 `-- --part=1`、`2`（`test_crossing.gd`、`test_railway.gd`、`test_underground.gd` 、`test_works.gd` 和 `test_island.gd` 還有 `3`）。
 
 `test_structure.gd` 和 `test_game.gd` 共 46 項全部通過：環島公路整圈接得起來、不壓到大樓和海；路燈和紅綠燈不站在路上、自己站得直；白天路燈全關、晚上一盞盞亮；兩條街不會同時綠燈；倒帶時吊索一直連著吊臂和球；吊車的球是單擺、不會自己變快；吊臂往大樓轉＋放低時停在 1.5 m 外；示範影片 2.5 秒內球就打斷牆、整段吊臂不靠近大樓；城鎮每一塊都標了 ROADMAP 項目編號；建造影片繞圈時不會把馬路藏起來；建造影片裡大樓 266 塊都會落回原位、首尾兩格什麼都還沒蓋；放著不動零斷裂、140 扇窗全完整；破壞球打到的窗會破、碎片往外噴、窗框變空、倒帶時窗能復原；破壞球打牆時牆會斷、柱子最多斷 2 條、大樓不倒；整個一樓炸掉後上半部掉下來（頂樓從 21 m 降到 4–10 m）；炸掉一樓同一側後大樓倒下；吊車掛球、繩長正確；空白鍵放球、再掛新球；TNT 會打斷連結並炸破窗戶；重置後大樓恢復成 266 塊、0 條斷裂。
 
@@ -184,12 +190,12 @@ cd ~/AI_Project/wreck-sandbox
 自己重跑：
 
 ```bash
-/Applications/Godot.app/Contents/MacOS/Godot --path ~/AI_Project/wreck-sandbox -- --bench=4 --seconds=11 --out=/tmp/bench.json
+/Applications/Godot.app/Contents/MacOS/Godot --path ~/AI_Project/wreck-sandbox res://main.tscn -- --bench=4 --seconds=11 --out=/tmp/bench.json
 ```
 
 ## 錄影
 
-正式素材用上面的 `tools/record_release.sh`。`media/wreck_sandbox_demo.mp4` 是 0.1.0 的舊示範（18 秒、1600×900），`--demo` 模式還在，可以照舊錄：`Godot --path . --write-movie media/demo.avi -- --demo --quit-after=18`。
+正式素材用上面的 `tools/record_release.sh`。`media/wreck_sandbox_demo.mp4` 是 0.1.0 的舊示範（18 秒、1600×900），`--demo` 模式還在，可以照舊錄：`Godot --path . --write-movie media/demo.avi res://main.tscn -- --demo --quit-after=18`。
 
 ## 目前的限制
 

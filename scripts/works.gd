@@ -4,8 +4,11 @@ class_name Works
 ## the untouched picture of it (buildings.gd), so nobody sees the one take the place of the other.
 ## Everything is laid out with the street at -Z; the building is turned afterwards.
 
-enum { RC, CORE, TOWER, STEEL, BRICK, PRECAST, HALL, TIMBER, SITE, DECK }
-const NAMES := ["rc", "core", "tower", "steel", "brick", "precast", "hall", "timber", "site", "deck"]
+enum { RC, CORE, TOWER, STEEL, BRICK, PRECAST, HALL, TIMBER, SITE, DECK,
+	HOUSE, DEPOT, MILL, TANK, SILO, STACK, CRANE, SHIP, ARCH, STONE, BEAMS }      # these are in works_out.gd
+const NAMES := ["rc", "core", "tower", "steel", "brick", "precast", "hall", "timber", "site", "deck",
+	"house", "depot", "mill", "tank", "silo", "stack", "crane", "ship", "arch", "stone", "beams"]
+const GEARS := [TANK, SILO, STACK, CRANE, SHIP, ARCH, STONE, BEAMS]      # nobody lives or works in these
 enum { POST, BEAM, BRACE, SKIN, GEAR }      # what a part does: carries down, spans, stops swaying, keeps the rain out, stands about
 const COLUMN := 0                # the same numbers as in structure.gd
 const SLAB := 1
@@ -146,10 +149,11 @@ static func plan(kind: int, bays: Vector2i, floors: int, bay: float, storey: flo
 		STEEL: _steel(p)
 		BRICK: _brick(p)
 		PRECAST: _precast(p)
-		HALL: _hall(p)
+		HALL, DEPOT: _hall(p)
 		TIMBER: _timber(p)
 		SITE: _site(p)
 		DECK: _deck(p)
+		_: WorksOut.fill(p)
 	return p
 
 ## Number of blocks per storey, to keep a building breakable without stutter.
@@ -730,6 +734,13 @@ static func _hall(p: Plan) -> void:
 			p.join(g, id, 160.0, true)
 			p.parts[g].need = 1
 	var d := p.d()
+	p.hollow.append(AABB(Vector3(-half + 0.1, 0, -d * 0.5 + 0.1), Vector3(w - 0.2, p.h + 0.9, d - 0.2)))
+	p.hollow.append(AABB(Vector3(-half * 0.5, 0, -d * 0.5 + 0.1), Vector3(half, p.h + 2.0, d - 0.2)))
+	if p.kind == DEPOT:          # crates and hay instead of a court
+		p.fixed.append([Vector3(0, 0.03, 0), Vector3(w, 0.06, d), Color(0.60, 0.58, 0.54), null])
+		for q in 12:
+			p.fixed.append([Vector3((q % 4 - 1.5) * w * 0.2, 0.55 + 0.5 * (q % 3), (q / 4 - 1) * d * 0.27), Vector3(1.3, 1.1 + (q % 3), 1.3), [WOOD, Color(0.86, 0.72, 0.36), WOOD.darkened(0.2)][q % 3], null])
+		return
 	# the court
 	p.fixed.append([Vector3(0, 0.03, 0), Vector3(w, 0.06, d), Color(0.42, 0.56, 0.62), null])
 	p.fixed.append([Vector3(0, 0.05, 0), Vector3(15, 0.06, 26), Color(0.86, 0.62, 0.36), null])
@@ -741,8 +752,6 @@ static func _hall(p: Plan) -> void:
 	for q in 4:
 		for x: float in [-1.0, 1.0]:
 			p.fixed.append([Vector3(x * (8.4 + q * 0.7), 0.25 + q * 0.2, 0), Vector3(0.7, 0.5 + q * 0.4, 24), [Color(0.85, 0.30, 0.22), Color(0.92, 0.92, 0.9)][q % 2], null])
-	p.hollow.append(AABB(Vector3(-half + 0.1, 0, -d * 0.5 + 0.1), Vector3(w - 0.2, p.h + 0.9, d - 0.2)))
-	p.hollow.append(AABB(Vector3(-half * 0.5, 0, -d * 0.5 + 0.1), Vector3(half, p.h + 2.0, d - 0.2)))
 
 # ---------------------------------------------------------------- a timber temple
 
@@ -1145,7 +1154,7 @@ static func bake(p: Plan, least := 0.0) -> Array:
 							break
 					if not hidden:
 						for q in around:
-							if q.has_point(probe):
+							if q.has_point(probe) and _covers(q, at, hs, a, turn):
 								hidden = true
 								break
 					if hidden:
@@ -1167,6 +1176,16 @@ static func bake(p: Plan, least := 0.0) -> Array:
 	out[Mesh.ARRAY_CUSTOM0] = cols
 	out[Mesh.ARRAY_INDEX] = index
 	return out
+
+## Does this block hide a whole face, or does it only stand in the middle of a big one (a funnel on a deck)?
+static func _covers(q: AABB, at: Vector3, hs: Vector3, a: int, turn: Basis) -> bool:
+	var b := (a + 1) % 3
+	var c := (a + 2) % 3
+	if hs[b] * hs[c] < 3.0 or turn != Basis.IDENTITY:
+		return true
+	var x := minf(at[b] + hs[b], q.end[b]) - maxf(at[b] - hs[b], q.position[b])
+	var y := minf(at[c] + hs[c], q.end[c]) - maxf(at[c] - hs[c], q.position[c])
+	return x * y > hs[b] * hs[c] * 4.0 * 0.92
 
 static func baked_mesh(arrays: Array) -> ArrayMesh:
 	var m := ArrayMesh.new()

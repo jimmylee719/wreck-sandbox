@@ -43,7 +43,7 @@ echo "== build part: $PART $TITLE"
 record() {  # name width height seconds extra-args...
   local name=$1 w=$2 h=$3 secs=$4; shift 4
   printf '[display]\nwindow/size/viewport_width=%s\nwindow/size/viewport_height=%s\nwindow/stretch/mode="canvas_items"\n' $w $h > override.cfg
-  $G --path . --write-movie $PWD/$OUT/_$name.avi -- --demo-length=$secs --hud=links --stats-out=$PWD/$OUT/stats_$name.json "$@" 2>&1 | grep -E "frames at|SCRIPT ERROR" || true
+  $G --path . --write-movie $PWD/$OUT/_$name.avi res://main.tscn -- --demo-length=$secs --hud=links --stats-out=$PWD/$OUT/stats_$name.json "$@" 2>&1 | grep -E "frames at|SCRIPT ERROR" || true
   rm -f override.cfg
   if [[ $name == short || $name == build ]]; then
     # loop check on the lossless recording (H.264 adds its own differences): first vs last frame, >40 dB = seamless

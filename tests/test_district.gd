@@ -69,7 +69,7 @@ func swapping() -> void:
 	check("the middle did not notice", Buildings.unhurt(c.towers[0]) and Buildings.unhurt(c.towers[1]))
 	var air := 0
 	for i in c.scenery.items:
-		if i.standing() and not c.terrain.solid_at(i.at + Vector3(0, -1.0, 0)): air += 1
+		if i.standing() and not (i.kind == "box" and i.at.y > 1.0) and not c.terrain.solid_at(i.at + Vector3(0, -1.0, 0)): air += 1      # containers stand on one another
 	check("no lamp, tree or light is left hanging over the hole", air == 0, "in the air=%d" % air)
 	var twice: int = all.filter(func(x): return c.buildings.real.has(x) == c.buildings._bodies.has(x)).size()
 	check("every building is there exactly once", twice == 0, "wrong=%d" % twice)

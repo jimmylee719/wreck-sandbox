@@ -2,7 +2,7 @@ extends Node3D
 ## Wreck Sandbox — vertical slice.
 ## Modes (user args after `--`):  (none) play  |  --demo  scripted showcase  |  --bench=N  perf test
 ##   --build-demo --build-part=A02 [--build-title=...] --demo-length=19.5   town assembling (loops)
-## Example: godot --path . -- --bench=4 --seconds=12 --out=/tmp/bench.json
+## Example: godot --path . res://main.tscn -- --bench=4 --seconds=12 --out=/tmp/bench.json
 
 const BALL_MASS := 70.0     # crane ball: a real wrecking ball outweighs the wall it hits many times over
 const HEAVY_MASS := 25.0

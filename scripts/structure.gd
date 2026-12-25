@@ -161,7 +161,7 @@ func _build_plan() -> void:
 	for k in floors:
 		columns_by_storey.append([])
 		walls_by_storey.append([])
-	var by_storey := works in [Works.STEEL, Works.SITE, Works.DECK]
+	var by_storey := works in [Works.STEEL, Works.SITE, Works.DECK, Works.HOUSE, Works.TANK, Works.SILO, Works.STACK, Works.CRANE]
 	for q in plan.parts:
 		var p := _make_piece(q.kind, q.level, q.pos, q.size, Works.mesh_of(q, wall_col, stripe_col))
 		p.basis = q.turn
@@ -205,7 +205,7 @@ func _on_ground(mesh: Mesh, at: Vector3, where: Vector3, room := -1) -> void:
 ## Fills the storeys with rooms. A room stands on its floor and goes wherever that goes.
 ## Nobody can see them through whole walls, so they are only drawn from the first damage on (_unpack).
 func _furnish() -> void:
-	if use < 0 or works in [Works.HALL, Works.TIMBER, Works.SITE, Works.DECK]:
+	if use < 0 or works in [Works.HALL, Works.TIMBER, Works.SITE, Works.DECK, Works.DEPOT, Works.MILL] or works in Works.GEARS:
 		return
 	var low := storey * 0.5 if works == Works.TOWER else storey
 	var high := low - SLAB_T - 0.06
@@ -277,7 +277,7 @@ func _room_mesh(p: Piece, empty: bool) -> ArrayMesh:
 
 ## Steel bars that stick out of broken concrete.
 func _bars(p: Piece) -> void:
-	if _bared > 90 or p.has_meta("bars") or works in [Works.STEEL, Works.BRICK, Works.HALL, Works.TIMBER] or p.skin or p.kind == WALL and p.part == null:
+	if _bared > 90 or p.has_meta("bars") or works in [Works.STEEL, Works.BRICK, Works.HALL, Works.TIMBER, Works.DEPOT, Works.MILL, Works.TANK, Works.SILO, Works.CRANE, Works.SHIP, Works.ARCH, Works.STONE] or p.skin or p.kind == WALL and p.part == null:
 		return
 	_bared += 1
 	p.set_meta("bars", true)
@@ -685,7 +685,7 @@ func undermine(solid: Callable, center: Vector3, radius: float) -> void:
 			if p.freeze and p.global_position.distance_to(center) < radius * 1.5:
 				_wake(p)
 			continue
-		if p.level > 0:
+		if p.level > 0 or works == Works.SHIP:
 			continue
 		for l: Link in p.links:
 			if l.b == null and not l.broken:

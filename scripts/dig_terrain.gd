@@ -5,12 +5,14 @@ extends Node3D
 ## it turns it into a grid of samples that say how far each point is inside solid ground (> 0 solid,
 ## <= 0 air); the surface between them is rebuilt as flat-shaded triangles (surface nets). Carving and
 ## meshing run on a worker thread, so a blast does not freeze the game.
+## All heights in here are measured from the land before anybody dug (Land.height): the samples of a mountain look
+## like those of a street, and the hills are only added when the triangles are made.
 ## What the ground is made of (asphalt, gravel, soil, clay, rock) is painted by depth in soil.gdshader.
 
 signal carved(center: Vector3, radius: float)   # the new hole is in place (mesh and collision)
 
 const CHUNK := 16                # metres (and samples) along the side of a chunk
-const HALF := 400                # chunks cover -HALF..HALF
+const HALF := 1216               # chunks cover -HALF..HALF
 const W := HALF * 2 / CHUNK      # chunks per side
 const Y0 := -20                  # lowest sample
 const NY := 24                   # samples from Y0 up to +3
@@ -55,15 +57,24 @@ func setup(hollow: Array[AABB]) -> void:
 	for p in City.PARKS:
 		parks.append(Vector2(p) * City.BLOCK + Vector2.ONE * City.BLOCK * 0.5)
 	mat.set_shader_parameter("parks", parks)
+	mat.set_shader_parameter("road_tex", ImageTexture.create_from_image(Land.road_map))
+	mat.set_shader_parameter("cover_tex", ImageTexture.create_from_image(Land.cover_map))
+	mat.set_shader_parameter("shore_tex", ImageTexture.create_from_image(Land.shore_map))
+	mat.set_shader_parameter("slope_tex", ImageTexture.create_from_image(Land.slope_map))
+	mat.set_shader_parameter("glow_tex", ImageTexture.create_from_image(_lamp_light()))
 	_solid_chunk.resize(CHUNK * CHUNK * NY)
 	for j in NY:
 		for n in CHUNK * CHUNK:
 			_solid_chunk[CHUNK * CHUNK * j + n] = -float(j + Y0)
 	for c in open:
 		_apply(c, mesh_chunk({}, c))
-	for rx in ceili(W / float(REGION)):
-		for rz in ceili(W / float(REGION)):
-			_draw_region(Vector2i(rx, rz))
+	const R := W / REGION
+	var made := []
+	made.resize(R * R)
+	var task := WorkerThreadPool.add_group_task(func(n: int): made[n] = _region(Vector2i(n / R, n % R)), R * R)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	for n in R * R:
+		_draw_region(Vector2i(n / R, n % R), made[n])
 	# the sea floor further out
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
@@ -79,7 +90,7 @@ static func chunk_of(x: float, z: float) -> Vector2i:
 
 ## Solid ground before anybody dug?
 static func _virgin(p: Vector3) -> bool:
-	if p.y >= City.height(p.x, p.z) - 0.001:
+	if p.y >= -0.001:
 		return false
 	for b: AABB in voids.get(chunk_of(roundf(p.x), roundf(p.z)), []):
 		if b.has_point(p):
@@ -88,7 +99,7 @@ static func _virgin(p: Vector3) -> bool:
 
 func solid_at(p: Vector3) -> bool:
 	var i := roundi(p.x) + HALF
-	var j := roundi(p.y) - Y0
+	var j := roundi(p.y - City.height(p.x, p.z)) - Y0
 	var k := roundi(p.z) + HALF
 	if j < 0:
 		return true
@@ -143,6 +154,19 @@ func _process(_dt: float) -> void:
 		_queue.clear()
 		_task = WorkerThreadPool.add_task(_work.bind(_job), true, "dig")
 
+## Where the street lamps outside the city shine: painted on the ground when they are far away.
+static func _lamp_light() -> Image:
+	var img := Image.create_empty(Land.FINE, Land.FINE, false, Image.FORMAT_R8)
+	for l in Outskirts.lamps:
+		var p: Vector3 = l[0] + Vector3(1.7, 0, 0).rotated(Vector3.UP, l[1])
+		var u := int((p.x + Land.HALF) * 0.5)
+		var v := int((p.z + Land.HALF) * 0.5)
+		for i in range(u - 5, u + 6):
+			for k in range(v - 5, v + 6):
+				var d := Vector2(i * 2.0 + 1.0 - Land.HALF - p.x, k * 2.0 + 1.0 - Land.HALF - p.z).length_squared()
+				img.set_pixel(i, k, Color(maxf(img.get_pixel(i, k).r, exp(-d / 26.0)), 0, 0))
+	return img
+
 func _exit_tree() -> void:
 	if _task != -1:
 		WorkerThreadPool.wait_for_task_completion(_task)
@@ -150,18 +174,10 @@ func _exit_tree() -> void:
 
 # ---------------------------------------------------------------- untouched ground
 
-## One mesh and one body for the untouched chunks of a region.
-func _draw_region(r: Vector2i) -> void:
-	if _regions.has(r):
-		for n in _regions[r]:
-			n.queue_free()
-		_regions.erase(r)
+## The triangles of the untouched chunks of a region: [vertices, normals, those that need a collider, flat chunks]
+func _region(r: Vector2i) -> Array:
 	var vs := PackedVector3Array()
 	var ns := PackedVector3Array()
-	var body := StaticBody3D.new()
-	var pm := PhysicsMaterial.new()
-	pm.friction = 0.9
-	body.physics_material_override = pm
 	var slopes := PackedVector3Array()
 	var flat: Array[Vector2i] = []
 	for cx in range(r.x * REGION, mini((r.x + 1) * REGION, W)):
@@ -171,33 +187,52 @@ func _draw_region(r: Vector2i) -> void:
 				continue
 			var x := float(cx * CHUNK - HALF) - 0.5
 			var z := float(cz * CHUNK - HALF) - 0.5
-			if maxf(maxf(absf(x), absf(x + CHUNK)), maxf(absf(z), absf(z + CHUNK))) < City.FLAT:
+			if City.shore(x + 8.0, z + 8.0) > City.SLOPE + 14.0:
+				continue
+			if _level(c):
 				flat.append(c)
 				for v in [Vector3(x, 0, z), Vector3(x + CHUNK, 0, z), Vector3(x + CHUNK, 0, z + CHUNK), Vector3(x, 0, z), Vector3(x + CHUNK, 0, z + CHUNK), Vector3(x, 0, z + CHUNK)]:
 					vs.append(v)
 					ns.append(Vector3.UP)
-			elif City.shore(x + 8.0, z + 8.0) < City.SLOPE + 14.0:
+			else:
 				const S := 4.0
+				var q := PackedVector3Array()
+				for i in 5:
+					for k in 5:
+						q.append(Vector3(x + i * S, City.height(x + i * S, z + k * S), z + k * S))
 				for i in 4:
 					for k in 4:
-						var q := []
-						for o in [[0, 0], [1, 0], [1, 1], [0, 1]]:
-							var px: float = x + (i + o[0]) * S
-							var pz: float = z + (k + o[1]) * S
-							q.append(Vector3(px, City.height(px, pz), pz))
-						for t in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]:
-							var n: Vector3 = (t[2] - t[0]).cross(t[1] - t[0]).normalized()
-							for v in t:
-								vs.append(v)
-								ns.append(n)
-								slopes.append(v)
-	if vs.is_empty():
-		body.free()
+						var a := q[i * 5 + k]
+						var b := q[i * 5 + 5 + k]
+						var d := q[i * 5 + 6 + k]
+						var e := q[i * 5 + 1 + k]
+						var n1 := (d - a).cross(b - a).normalized()
+						var n2 := (e - a).cross(d - a).normalized()
+						vs.append_array([a, b, d, a, d, e])
+						ns.append_array([n1, n1, n1, n2, n2, n2])
+						slopes.append_array([a, b, d, a, d, e])
+	return [vs, ns, slopes, flat]
+
+## One mesh and one body for the untouched chunks of a region.
+func _draw_region(r: Vector2i, made: Array = []) -> void:
+	if _regions.has(r):
+		for n in _regions[r]:
+			n.queue_free()
+		_regions.erase(r)
+	if made.is_empty():
+		made = _region(r)
+	if made[0].is_empty():
 		return
+	var slopes: PackedVector3Array = made[2]
+	var flat: Array[Vector2i] = made[3]
+	var body := StaticBody3D.new()
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.9
+	body.physics_material_override = pm
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
-	a[Mesh.ARRAY_VERTEX] = vs
-	a[Mesh.ARRAY_NORMAL] = ns
+	a[Mesh.ARRAY_VERTEX] = made[0]
+	a[Mesh.ARRAY_NORMAL] = made[1]
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	m.surface_set_material(0, mat)
@@ -234,12 +269,6 @@ static func _fresh_chunk(c: Vector2i) -> PackedFloat32Array:
 	var x0 := c.x * CHUNK - HALF
 	var z0 := c.y * CHUNK - HALF
 	var f := _solid_chunk.duplicate()
-	if maxi(maxi(absi(x0), absi(x0 + CHUNK)), maxi(absi(z0), absi(z0 + CHUNK))) >= City.FLAT:
-		for k in CHUNK:
-			for i in CHUNK:
-				var h := City.height(x0 + i, z0 + k)
-				for j in NY:
-					f[i + CHUNK * (k + CHUNK * j)] += h
 	for b: AABB in voids.get(c, []):
 		var m := b.get_center()
 		var h := b.size * 0.5
@@ -268,7 +297,8 @@ func _work(job: Dictionary) -> void:
 		job.out[c] = mesh_chunk(s, c)
 	job.ms = (Time.get_ticks_usec() - t0) / 1000.0
 
-func _cut(s: Dictionary, c: Vector3, r: float, dirty: Dictionary) -> void:
+func _cut(s: Dictionary, at: Vector3, r: float, dirty: Dictionary) -> void:
+	var c := at - Vector3(0, City.height(at.x, at.z), 0)
 	var reach := r * 1.75
 	var lim := HALF - CHUNK
 	var x0 := clampi(floori(c.x - reach), -lim, lim)
@@ -310,10 +340,9 @@ func _cut(s: Dictionary, c: Vector3, r: float, dirty: Dictionary) -> void:
 						var hgt := r * 0.3 * sin(PI * pow(u, 0.6)) * (_noise.get_noise_2d(x * 1.7, z * 1.7 + 50.0) - 0.02)
 						if hgt > 0.2 and f[col + CHUNK * CHUNK * (-1 - Y0)] > 0.0 and City.building_at(x, z, 0.3) == null:
 							changed = true
-							var base := City.height(x, z)
 							for j in range(-Y0 - 6, NY):
 								var n := col + CHUNK * CHUNK * j
-								f[n] = maxf(f[n], base + hgt - float(j + Y0))
+								f[n] = maxf(f[n], hgt - float(j + Y0))
 			if changed:
 				s[id] = f
 				for a in range(-1, 2):      # neighbours share the edge, their skin changes too
@@ -340,6 +369,7 @@ func _apply(c: Vector2i, verts: Array) -> void:
 	a.resize(Mesh.ARRAY_MAX)
 	a[Mesh.ARRAY_VERTEX] = verts[0]
 	a[Mesh.ARRAY_NORMAL] = verts[1]
+	a[Mesh.ARRAY_TEX_UV] = verts[2]
 	var m := ArrayMesh.new()
 	if verts[0].size() > 0:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
@@ -370,7 +400,19 @@ static func _padded(s: Dictionary, c: Vector2i) -> PackedFloat32Array:
 			f.append(near[row * 3 + 2][n])
 	return f
 
-## Triangles of one chunk: [vertices, normals].
+## Is all of this chunk, edges included, at height 0?
+static func _level(c: Vector2i) -> bool:
+	var x := c.x * CHUNK - HALF - 0.5
+	var z := c.y * CHUNK - HALF - 0.5
+	if maxf(maxf(absf(x), absf(x + CHUNK)), maxf(absf(z), absf(z + CHUNK))) < City.FLAT:
+		return true
+	for i in 5:
+		for k in 5:
+			if City.height(x + i * 4.0, z + k * 4.0) != 0.0:
+				return false
+	return true
+
+## Triangles of one chunk: [vertices, normals, how far below the untouched land].
 static func mesh_chunk(s: Dictionary, c: Vector2i) -> Array:
 	var f := _padded(s, c)
 	var ox := c.x * CHUNK - HALF - 1
@@ -422,7 +464,19 @@ static func mesh_chunk(s: Dictionary, c: Vector2i) -> Array:
 					_quad(vs, ns, at[q - DU - DW], at[q - DW], at[q], at[q - DU], Vector3(0, 1 if in_ground else -1, 0))
 				if in_ground != (f[n + PAD] > 0.0):
 					_quad(vs, ns, at[q - DU - DJ], at[q - DJ], at[q], at[q - DU], Vector3(0, 0, 1 if in_ground else -1))
-	return [vs, ns]
+	var deep := PackedVector2Array()
+	deep.resize(vs.size())
+	for i in vs.size():
+		deep[i] = Vector2(vs[i].y, 0)
+	if not _level(c) or not _level(c + Vector2i(1, 0)) or not _level(c + Vector2i(0, 1)) or not _level(c - Vector2i(1, 0)) or not _level(c - Vector2i(0, 1)):
+		for i in vs.size():
+			vs[i].y += City.height(vs[i].x, vs[i].z)
+		for i in range(0, vs.size(), 3):
+			var n := (vs[i + 2] - vs[i]).cross(vs[i + 1] - vs[i]).normalized()
+			ns[i] = n
+			ns[i + 1] = n
+			ns[i + 2] = n
+	return [vs, ns, deep]
 
 static func _quad(vs: PackedVector3Array, ns: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3, out: Vector3) -> void:
 	# clockwise seen from the air side

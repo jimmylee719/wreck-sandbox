@@ -40,13 +40,17 @@ func setup() -> void:
 			u = OFFICE
 		elif b.works in [Works.HALL, Works.TIMBER]:
 			u = SHOP
+		elif b.works in [Works.MILL, Works.DEPOT]:
+			u = OFFICE
+		elif b.works == Works.HOUSE:
+			u = HOME
 		elif b.works == Works.PRECAST or (b.works == Works.BRICK and u == OFFICE):
 			u = HOME
 		use.append(u)
 		var size := b.floors * b.bays.x * b.bays.y
 		room.append(size * (1.6 if u == HOME else 2.2))
 		var i := use.size() - 1
-		if b.works in [Works.SITE, Works.DECK]:      # nobody lives or works there
+		if b.works in [Works.SITE, Works.DECK] or b.works in Works.GEARS:      # nobody lives or works there
 			continue
 		for k in maxi(size / 9, 1):      # large ones come up more often
 			(homes if u == HOME else (works if u == OFFICE else shops)).append(i)
