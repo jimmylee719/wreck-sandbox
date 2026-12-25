@@ -355,6 +355,8 @@ func _take_turns(at: Vector3, dt: float) -> void:
 	var next: Car = null
 	for c: Car in here:
 		var to_line := -c.along() - STOP_AT
+		if to_line < -0.5 and c.along() < 11.0 and c.still < 4.0:      # still inside, from before the lights went out: let it get away
+			return
 		if c.back <= 0.0 and to_line > -0.5 and to_line < 1.2 and not c.path[0].has("turn") and c.still > longest and c.why not in ["hole", "rubble", "car"]:
 			longest = c.still
 			next = c

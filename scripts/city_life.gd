@@ -36,10 +36,18 @@ func setup() -> void:
 		var out := Vector2(b.pos.x, b.pos.z).distance_to(City.DOWNTOWN) / 270.0
 		var r := rng.randf()
 		var u := OFFICE if r < 0.85 - out * 1.5 else (SHOP if r > 0.90 else HOME)
+		if b.works in [Works.TOWER, Works.CORE]:
+			u = OFFICE
+		elif b.works in [Works.HALL, Works.TIMBER]:
+			u = SHOP
+		elif b.works == Works.PRECAST or (b.works == Works.BRICK and u == OFFICE):
+			u = HOME
 		use.append(u)
 		var size := b.floors * b.bays.x * b.bays.y
 		room.append(size * (1.6 if u == HOME else 2.2))
 		var i := use.size() - 1
+		if b.works in [Works.SITE, Works.DECK]:      # nobody lives or works there
+			continue
 		for k in maxi(size / 9, 1):      # large ones come up more often
 			(homes if u == HOME else (works if u == OFFICE else shops)).append(i)
 	for d in 2:

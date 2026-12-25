@@ -16,6 +16,12 @@ var rank := 0.0            # its light is on while more than this share of the b
 var lit := true
 var glass := false      # wall with an unbroken window pane
 var along_x := false
+var part: Works.Part   # its drawing in the plan (none: the plain concrete building of structure.gd)
+var role := 0          # what it does (Works.POST...)
+var skin := false
+var room := -1         # a floor: what is standing on it (rooms.gd)
+var need := 0          # this many of the parts it rests on must be there
+var rests: Array = []  # the links to them
 
 func intact_count() -> int:
 	var n := 0

@@ -21,6 +21,10 @@ var _turn := 0
 var towers: Array[Structure]     # everybody's list of real buildings (shared with the scene)
 var _mm: MultiMesh
 var _roof: MultiMesh
+var plans := {}                  # City.Building.key() -> Works.Plan, shared by all buildings of that shape
+var _drawn := {}                 # City.Building -> [close by, far away, its shadow]
+const DETAIL := 110.0            # metres: beyond this no window frames and railings are drawn
+var hold: City.Building          # the player is looking into this one: it stays real
 var _roof_at := {}               # City.Building -> index of its first roof box
 var _bodies := {}
 var _queue: Array[City.Building] = []
@@ -38,6 +42,7 @@ func setup(list: Array[Structure]) -> void:
 	for b in all:
 		_roof_at[b] = n
 		n += b.roof.size()
+	_draw_plans()
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	MeshUtil.add_box(st, Vector3.ZERO, Vector3.ONE, Color.WHITE)
@@ -71,7 +76,54 @@ func _multimesh(mesh: Mesh, n: int, custom: bool) -> MultiMesh:
 	add_child(mi)
 	return mm
 
+## One picture per shape of building, however many there are of it. Worked out side by side on all cores.
+func _draw_plans() -> void:
+	var by_key := {}
+	for b in City.buildings:
+		if b.works != Works.RC:
+			if not by_key.has(b.key()):
+				by_key[b.key()] = []
+			by_key[b.key()].append(b)
+	var keys := by_key.keys()
+	var done := []
+	done.resize(keys.size())
+	var drawn := []
+	drawn.resize(keys.size())
+	var plain := []
+	plain.resize(keys.size())
+	var task := WorkerThreadPool.add_group_task(func(i: int):
+		var b: City.Building = by_key[keys[i]][0]
+		done[i] = Works.plan(b.works, b.local_bays(), b.floors, b.bay, b.storey)
+		drawn[i] = Works.bake(done[i])
+		plain[i] = Works.bake(done[i], 0.0 if b.works == Works.SITE else 0.35)
+	, keys.size())
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/plan.gdshader")
+	for i in keys.size():
+		plans[keys[i]] = done[i]
+		var full := Works.baked_mesh(drawn[i])
+		var bare := Works.baked_mesh(plain[i])
+		for b: City.Building in by_key[keys[i]]:
+			var three: Array[MeshInstance3D] = []
+			for q in 3:
+				var mi := MeshInstance3D.new()
+				mi.mesh = full if q == 0 else bare
+				mi.material_override = m
+				mi.transform = Transform3D(b.basis(), b.pos)
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if q == 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				three.append(mi)
+				add_child(mi)
+			three[0].visibility_range_end = DETAIL
+			three[1].visibility_range_begin = DETAIL
+			_drawn[b] = three
+
 func _paint(b: City.Building) -> void:
+	if b.works != Works.RC:
+		for q in 2:
+			_drawn[b][q].set_instance_shader_parameter("wall", Color(b.wall, share(b)))
+			_drawn[b][q].set_instance_shader_parameter("trim", b.stripe)
+		return
 	var i := b.seed - 1
 	_mm.set_instance_color(i, Color(b.wall, share(b)))
 	_mm.set_instance_custom_data(i, Color(b.stripe.r, b.stripe.g, b.stripe.b, b.seed * 2 + (1 if b.bay > 3.5 else 0)))
@@ -82,7 +134,10 @@ func share(b: City.Building) -> float:
 func _show(b: City.Building, on: bool) -> void:
 	var s := b.size()
 	var gone := Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3(0, -90, 0))
-	_mm.set_instance_transform(b.seed - 1, Transform3D(Basis.from_scale(s), b.pos + Vector3(0, s.y * 0.5, 0)) if on else gone)
+	if b.works != Works.RC:
+		for mi: MeshInstance3D in _drawn[b]:
+			mi.visible = on
+	_mm.set_instance_transform(b.seed - 1, Transform3D(Basis.from_scale(s), b.pos + Vector3(0, s.y * 0.5, 0)) if on and b.works == Works.RC else gone)
 	_doors.set_instance_transform(b.seed - 1, Transform3D(Basis.looking_at(b.out), b.door) if on and b.out != Vector3.ZERO else gone)
 	for k in b.roof.size():
 		var r: Array = b.roof[k]
@@ -111,18 +166,29 @@ func promote(b: City.Building) -> Structure:
 		return real[b]
 	_show(b, false)
 	var s := Structure.new()
-	s.bays_x = b.bays.x
-	s.bays_z = b.bays.y
+	s.works = b.works
+	if b.works != Works.RC:
+		s.plan = plans[b.key()]
+		s.basis = b.basis()
+	s.bays_x = b.local_bays().x
+	s.bays_z = b.local_bays().y
 	s.floors = b.floors
 	s.bay = b.bay
 	s.storey = b.storey
 	s.wall_col = b.wall
 	s.stripe_col = b.stripe
 	s.home_seed = b.seed
-	s.door_at = b.door_at
+	s.use = life.use[b.seed - 1]
+	s.door_at = b.door_at if b.works == Works.RC else Vector2i(-1, 0)
 	s.roof = b.roof
 	s.position = b.pos
 	add_child(s)
+	if b.works != Works.RC:
+		for mi: MeshInstance3D in _drawn[b]:
+			mi.visible = true
+		s.cover(_drawn[b])
+	if b.works != Works.RC and b.out != Vector3.ZERO:
+		s.hang_door(Transform3D(Basis.looking_at(b.out), b.door))
 	real[b] = s
 	_since[s] = Time.get_ticks_msec()
 	towers.append(s)
@@ -200,7 +266,7 @@ func _physics_process(_dt: float) -> void:
 	if _tick % 64 == 0:
 		var idle: Array[City.Building] = []
 		for b: City.Building in real:
-			if b.seed > KEEP and unhurt(real[b]) and Time.get_ticks_msec() - _since[real[b]] > 12000:
+			if b.seed > KEEP and b != hold and unhurt(real[b]) and Time.get_ticks_msec() - _since[real[b]] > 12000:
 				idle.append(b)
 		for i in clampi(idle.size() - SPARE, 0, 2):
 			_demote(idle[i])

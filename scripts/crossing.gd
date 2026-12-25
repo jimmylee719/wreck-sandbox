@@ -38,6 +38,9 @@ var sfx: Sfx
 var cam: Camera3D
 var hud: Label
 var help: Label
+var _asked: Array = []                 # where the player pointed to look into a building
+var _open: Structure                   # the one without its skin
+var _open_at := Vector3.INF            # for pictures
 var sun: DirectionalLight3D
 
 var size_i := 1
@@ -71,6 +74,9 @@ var _train_sounds: Array[AudioStreamPlayer3D] = []
 var _rail_sounds: Array[AudioStreamPlayer3D] = []
 var _jet_sound: AudioStreamPlayer3D
 var _loose: Array[RigidBody3D] = []     # tunnel and pipe bits
+var _things: Array[RigidBody3D] = []    # furniture
+var _spills := 0
+var _spill_tick := 0
 
 func _ready() -> void:
 	Engine.time_scale = 1.0
@@ -220,6 +226,8 @@ func _ready() -> void:
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
 	_build_hud()
+	if _open_at < Vector3.INF:
+		look_into(City.nearest(_open_at))
 	if _peel > 0:
 		look_below(_peel)
 
@@ -245,6 +253,8 @@ func _parse_args() -> void:
 			city.hour = float(v)
 		elif a.begins_with("--day="):
 			city.day = int(v)
+		elif a.begins_with("--open="):
+			_open_at = Vector3(v.split_floats(",")[0], 0, v.split_floats(",")[1])
 		elif a.begins_with("--peel="):
 			_peel = int(v)
 		elif a == "--clean":
@@ -333,6 +343,7 @@ func _on_built(s: Structure) -> void:
 			_piece_power(p, false))
 	var b: City.Building = City.buildings[s.home_seed - 1]
 	_tower_power(s, buildings.share(b))
+	s.spilled.connect(_spill)
 	s.piece_crushed.connect(func(p: Piece):
 		fx.puff(p.global_position, 1.5, 6)
 		sfx.play("concrete_break", p.global_position, -4.0, 0.8, 0.09))
@@ -349,6 +360,32 @@ func _on_built(s: Structure) -> void:
 		scenery.ensure(pos, 18.0)
 		for i in 3:
 			fx.puff(pos + Vector3(randf_range(-4, 4), 0, randf_range(-3, 3)), 2.4 * big + 0.8, 12, true))
+
+## Sofas, desks and shelves fly out of a broken room. Only so many at a time.
+func _spill(at: Transform3D, room: int, push: Vector3) -> void:
+	if Engine.get_physics_frames() != _spill_tick:
+		_spill_tick = Engine.get_physics_frames()
+		_spills = 0
+	for i in Rooms.things(room).size():
+		if _spills >= 10:
+			return
+		_spills += 1
+		var t := Rooms.thing(room, i)
+		var b := RigidBody3D.new()
+		b.mass = clampf(t[1].x * t[1].y * t[1].z * 1.2, 0.3, 1.5)
+		_solid(b, (t[1] as Vector3).max(Vector3.ONE * 0.1) * 0.94, Vector3.ZERO)
+		var mi := MeshInstance3D.new()
+		mi.mesh = t[0]
+		b.add_child(mi)
+		add_child(b)
+		b.global_transform = at * Transform3D(Basis.IDENTITY, t[2] + Vector3(0, 0.05, 0))
+		b.linear_velocity = push.limit_length(14.0) + Vector3(randf_range(-2, 2), randf_range(0, 3), randf_range(-2, 2))
+		b.angular_velocity = Vector3(randf_range(-3, 3), randf_range(-3, 3), randf_range(-3, 3))
+		_things.append(b)
+	while _things.size() > 110:
+		var old: RigidBody3D = _things.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
 
 ## Street lamps, traffic lights and trees. Returns the traffic lights for the traffic: [item, crossing, direction].
 func _street_things() -> Array:
@@ -766,7 +803,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 	for s: Structure in towers.duplicate():
 		if not is_instance_valid(s):
 			continue
-		var near := Vector2(maxf(absf(c.x - s.position.x) - s.bays_x * s.bay * 0.5, 0.0), maxf(absf(c.z - s.position.z) - s.bays_z * s.bay * 0.5, 0.0)).length()
+		var near := s.reach(c)
 		if near > r * Buildings.REACH:
 			continue
 		if near < r * 1.7:
@@ -802,7 +839,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 			var out := Vector3(off.x, 0, off.z).normalized()
 			b.apply_central_impulse((out * 0.7 + Vector3.UP) * b.mass * f * (7.0 + r * 1.2))
 			b.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-0.6, 0.6), randf_range(-1, 1)) * b.mass * f * 9.0)
-	for b in blast_fx.chunks + _loose:
+	for b in blast_fx.chunks + _loose + _things:
 		if is_instance_valid(b) and b.global_position.distance_to(c) < r * 1.8:
 			b.sleeping = false
 			b.apply_central_impulse((b.global_position - c).normalized() * b.mass * 5.0)
@@ -836,6 +873,29 @@ func look_below(n: int) -> void:
 		if n > 0 and w.position.z > cut.y and w.position.z < cut.z:
 			w.reveal(11.0)
 	_show_lamps()
+
+## The building the pointer is on, or else the one nearest to it.
+func _building_under(at: Vector2) -> City.Building:
+	var from := cam.project_ray_origin(at)
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(at) * 1500.0))
+	if hit and hit.collider is Piece:
+		return City.buildings[hit.collider.structure.home_seed - 1]
+	if hit and hit.collider.has_meta("building"):
+		return hit.collider.get_meta("building")
+	return City.nearest(hit.position if hit else target)
+
+## Takes the walls and the glass off a building; asked for the same one again, puts them back.
+func look_into(b: City.Building) -> void:
+	var old := _open
+	if is_instance_valid(_open):
+		_open.look(false)
+	_open = null
+	buildings.hold = null
+	if b == null or (is_instance_valid(old) and buildings.real.get(b) == old):
+		return
+	buildings.hold = b
+	_open = buildings.promote(b)
+	_open.look(true)
 
 ## Cars and people that go by over the hole one looks into are not drawn.
 func _clear_street() -> void:
@@ -885,6 +945,8 @@ func _unhandled_input(e: InputEvent) -> void:
 					city.hour = 7.5
 			KEY_T:
 				city.speed = {1.0: 10.0, 10.0: 0.0}.get(city.speed, 1.0)
+			KEY_B:
+				_asked.append(get_viewport().get_mouse_position())
 			KEY_V:
 				look_below((metro.peel + 1) % 4)
 			KEY_SPACE:
@@ -920,7 +982,7 @@ func _splashes(dt: float) -> void:
 	var wet: Array[WaterMain] = waters.filter(func(w): return not w.pools.is_empty())
 	if wet.is_empty():
 		return
-	var lists: Array = [props, blast_fx.chunks, _loose, railway.loose]
+	var lists: Array = [props, blast_fx.chunks, _loose, _things, railway.loose]
 	for tr in metro.trains:
 		lists.append(tr.cars)
 	for tr in railway.trains:
@@ -952,6 +1014,9 @@ func _physics_process(dt: float) -> void:
 		if hit:
 			drop(hit.position, size_i)
 	_clicks.clear()
+	for c: Vector2 in _asked:
+		look_into(_building_under(c))
+	_asked.clear()
 
 func _process(dt: float) -> void:
 	if t >= _quit_at:
@@ -1027,7 +1092,7 @@ func _build_hud() -> void:
 	hs.outline_color = Color(0.1, 0.15, 0.25, 0.8)
 	help = Label.new()
 	help.label_settings = hs
-	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · N day / night · T faster clock · V look under the street · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
+	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · N day / night · T faster clock · V look under the street · B look into a building · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
 	help.anchor_top = 1.0
 	help.anchor_bottom = 1.0
 	help.offset_left = 24

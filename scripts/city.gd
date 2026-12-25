@@ -14,14 +14,22 @@ const SEA_Y := -0.9
 const FLOOR_Y := -5.3
 const PARKS := [Vector2i(-3, -2), Vector2i(1, 1), Vector2i(-2, 2), Vector2i(2, -4)]
 const DOWNTOWN := Vector2(76, -76)
-## The buildings round the middle crossing: x, z, bays x, bays z, floors, wall, stripe
+## The buildings round the middle crossing: x, z, bays x, bays z, floors, wall, stripe, construction: one of each
 const MIDDLE := [
-	[15.2, 15.2, 3, 3, 3, Color(0.86, 0.85, 0.83), Color(0.36, 0.44, 0.52)],
-	[-15.2, 15.2, 3, 3, 5, Color(0.88, 0.56, 0.36), Color(0.72, 0.36, 0.20)],
-	[-15.2, -15.2, 3, 3, 8, Color(0.84, 0.83, 0.81), Color(0.86, 0.38, 0.22)],
-	[15.2, -15.2, 3, 3, 9, Color(0.90, 0.80, 0.58), Color(0.62, 0.46, 0.28)],
-	[15.2, -29.0, 3, 2, 7, Color(0.74, 0.80, 0.84), Color(0.28, 0.40, 0.52)],
-	[-29.5, 15.2, 2, 3, 7, Color(0.82, 0.82, 0.82), Color(0.30, 0.50, 0.46)]]
+	[15.2, 15.2, 3, 3, 3, Color(0.86, 0.85, 0.83), Color(0.36, 0.44, 0.52), Works.BRICK],
+	[-15.2, 15.2, 3, 3, 5, Color(0.88, 0.56, 0.36), Color(0.72, 0.36, 0.20), Works.PRECAST],
+	[-15.2, -15.2, 3, 3, 12, Color(0.84, 0.83, 0.81), Color(0.86, 0.38, 0.22), Works.CORE],
+	[15.2, -15.2, 3, 3, 9, Color(0.90, 0.80, 0.58), Color(0.62, 0.46, 0.28), Works.RC],
+	[15.2, -29.0, 3, 2, 7, Color(0.74, 0.80, 0.84), Color(0.28, 0.40, 0.52), Works.STEEL],
+	[-29.5, 15.2, 2, 3, 7, Color(0.82, 0.82, 0.82), Color(0.30, 0.50, 0.46), Works.DECK]]
+## One of a kind: construction, x, z, bays, storeys, bay, height of a storey, wall, stripe
+const LANDMARKS := [
+	[Works.TOWER, 102.0, -86.3, Vector2i(3, 3), 13, 5.0, 7.2, Color(0.20, 0.40, 0.46), Color(0.92, 0.78, 0.42)],
+	[Works.HALL, -102.0, 29.5, Vector2i(4, 6), 1, 6.0, 8.6, Color(0.86, 0.88, 0.90), Color(0.20, 0.46, 0.66)],
+	[Works.TIMBER, -34.0, 87.2, Vector2i(5, 4), 1, 3.6, 5.4, Color(0.70, 0.20, 0.15), Color(0.93, 0.70, 0.24)],
+	[Works.SITE, -45.5, -17.9, Vector2i(4, 3), 8, 3.4, 3.3, Color(0.7, 0.7, 0.68), Color(0.24, 0.56, 0.42)],
+	[Works.SITE, 170.0, -118.1, Vector2i(4, 3), 9, 3.4, 3.3, Color(0.7, 0.7, 0.68), Color(0.24, 0.56, 0.42)],
+	[Works.SITE, -170.0, 86.0, Vector2i(4, 3), 6, 3.4, 3.3, Color(0.7, 0.7, 0.68), Color(0.24, 0.56, 0.42)]]
 const PAINT := [                 # wall, stripe
 	[Color(0.93, 0.89, 0.76), Color(0.80, 0.36, 0.22)], [Color(0.78, 0.40, 0.28), Color(0.93, 0.86, 0.72)],
 	[Color(0.94, 0.76, 0.36), Color(0.26, 0.36, 0.56)], [Color(0.52, 0.76, 0.86), Color(0.92, 0.92, 0.90)],
@@ -42,9 +50,18 @@ class Building:
 	var block := Vector2i.ZERO
 	var out := Vector3.ZERO      # which way the front door faces (zero: no door on the street)
 	var door := Vector3.ZERO     # its middle, on the ground at the wall
+	var works := 0               # how it is built: Works.RC...
+	var turn := 0                # quarter turns: its front is at -Z, then +X... (only for the ones with a plan)
 	var door_at := Vector2i(-1, 0)      # face and half bay of the door (as in structure.gd)
 	func size() -> Vector3:
 		return Vector3(bays.x * bay + 0.5, floors * storey, bays.y * bay + 0.5)
+	## Bays along the street and away from it.
+	func local_bays() -> Vector2i:
+		return bays if turn % 2 == 0 else Vector2i(bays.y, bays.x)
+	func basis() -> Basis:
+		return Basis(Vector3.UP, turn * PI * 0.5)
+	func key() -> String:
+		return "%d_%s_%d_%.1f" % [works, local_bays(), floors, bay]
 	func rect(margin := 0.0) -> Rect2:
 		var s := size()
 		return Rect2(pos.x - s.x * 0.5 - margin, pos.z - s.z * 0.5 - margin, s.x + margin * 2.0, s.z + margin * 2.0)
@@ -101,6 +118,10 @@ static func ground_kind(p: Vector3) -> int:
 static func building_at(x: float, z: float, margin: float) -> Building:
 	for b: Building in by_block.get(block_of(x, z), []):
 		if b.rect(margin).has_point(Vector2(x, z)):
+			if b.works in [Works.BRICK, Works.TIMBER] and b.out != Vector3.ZERO:      # the arcade in front is open
+				var in_front := (Vector3(x, 0, z) - b.pos).dot(b.out) - (absf(b.out.dot(b.size())) * 0.5 - b.bay - 0.4)
+				if in_front > 0.0:
+					continue
 			return b
 	return null
 
@@ -114,6 +135,13 @@ static func buildings_near(c: Vector3, r: float) -> Array[Building]:
 				if gap(b, c) < r:
 					out.append(b)
 	return out
+
+static func nearest(p: Vector3) -> Building:
+	var best: Building
+	for b in buildings_near(p, 60.0):
+		if best == null or gap(b, p) < gap(best, p):
+			best = b
+	return best
 
 ## Metres from a building's walls to a point, seen from above.
 static func gap(b: Building, c: Vector3) -> float:
@@ -135,18 +163,39 @@ static func plan() -> void:
 		b.wall = d[5]
 		b.stripe = d[6]
 		_add(b, rng)
+	for i in MIDDLE.size():
+		_construct(buildings[i], MIDDLE[i][7], Works.CORE == MIDDLE[i][7])
+	for d in LANDMARKS:
+		var b := Building.new()
+		b.pos = Vector3(d[1], 0, d[2])
+		b.bays = d[3]
+		b.floors = d[4]
+		b.bay = d[5]
+		b.storey = d[6]
+		b.wall = d[7]
+		b.stripe = d[8]
+		_add(b, rng)
+		_construct(b, d[0])
 	for bx in range(-R, R):
 		for bz in range(-R, R):
 			if Vector2i(bx, bz) in PARKS:
 				_park(Vector2(bx + 0.5, bz + 0.5) * BLOCK, rng)
 			else:
 				_fill_block(bx, bz, rng)
+	_zone()
 	_streets()
 	_shore(rng)
+	park_trees = park_trees.filter(func(p): return building_at(p.x, p.z, 2.2) == null)
 	palms = palms.filter(func(p): return not _under_line(p, 7.5))
 	street_trees = street_trees.filter(func(p): return not _under_line(p, 1.5))
 	for b in buildings:
 		_door(b)
+		if b.works != Works.RC:
+			b.turn = [0, 2, 1, 3][maxi(b.door_at.x, 0)] if b.out != Vector3.ZERO else _front(b)
+			if b.works in [Works.BRICK, Works.TIMBER] and b.out != Vector3.ZERO:
+				b.door -= b.out * (b.bay - 0.1)
+				if b.works == Works.TIMBER:
+					b.door += b.out * 0.2
 
 ## Puts the front door in the wall nearest to a street, where no tree and no railway stairs are in the way.
 static func _door(b: Building) -> void:
@@ -159,10 +208,14 @@ static func _door(b: Building) -> void:
 		var gap := [wall.z - corner.z, corner.z + BLOCK - wall.z, wall.x - corner.x, corner.x + BLOCK - wall.x][face] as float
 		if gap > 12.5:
 			continue
+		if b.works in [Works.SITE, Works.DECK]:
+			return
 		var bays: int = b.bays.x if face < 2 else b.bays.y
 		for n in bays * 2:
 			var u := (n / 2 - bays * 0.5) * b.bay + 0.25 + (b.bay - 0.5) * (0.25 + 0.5 * (n % 2))
 			var at := wall + (Vector3(u, 0, 0) if face < 2 else Vector3(0, 0, u))
+			if b.works in [Works.TOWER, Works.HALL, Works.TIMBER] and absf(u) > b.bay:
+				continue
 			var cost := absf(u) + gap * 2.0 + float((b.seed + face) % 4) * 0.4
 			if cost >= best or street_trees.any(func(t): return Geometry2D.get_closest_point_to_segment(Vector2(t.x, t.z), Vector2(at.x, at.z), Vector2(at.x + o.x * 4.0, at.z + o.z * 4.0)).distance_to(Vector2(t.x, t.z)) < 0.85):
 				continue
@@ -183,6 +236,69 @@ static func _under_line(p: Vector3, room: float) -> bool:
 	if maxf(absf(p.x), absf(p.z)) > EDGE + WALK and absf(p.x) < Railway.X + 14.0 and absf(absf(p.z) - EDGE - Railway.CURVE) < room + 3.0:
 		return true
 	return Railway.blocked(p.x, p.z, room) or Metro.blocked(p.x, p.z, room)
+
+## The side towards the nearest street, for buildings without a front door.
+static func _front(b: Building) -> int:
+	var c := Vector3(b.block.x + 0.5, 0, b.block.y + 0.5) * BLOCK
+	var o := b.pos - c
+	if absf(o.z) >= absf(o.x):
+		return 0 if o.z < 0.0 else 2
+	return 1 if o.x < 0.0 else 3
+
+## Makes a building one of a certain construction. `keep`: it has the storeys it is meant to have.
+static func _construct(b: Building, how: int, keep := false) -> void:
+	b.works = how
+	if how == Works.RC:
+		return
+	b.roof = []
+	match how:
+		Works.CORE:
+			if not keep:
+				b.floors = clampi(roundi(b.floors * 1.25 / 3.0) * 3, 9, 15)
+			b.wall = [Color(0.86, 0.90, 0.93), Color(0.32, 0.42, 0.52), Color(0.70, 0.80, 0.84)][b.seed % 3]
+		Works.STEEL:
+			b.floors = clampi(roundi(b.floors / 3.0) * 3, 6, 12)
+			b.wall = [Color(0.86, 0.87, 0.86), Color(0.50, 0.56, 0.62), Color(0.88, 0.80, 0.66)][b.seed % 3]
+			b.stripe = [Color(0.66, 0.27, 0.19), Color(0.24, 0.28, 0.33), Color(0.30, 0.46, 0.44)][b.seed % 3]
+		Works.BRICK:
+			b.floors = 2 + b.seed % 3
+			b.wall = [Color(0.72, 0.34, 0.25), Color(0.78, 0.45, 0.32), Color(0.62, 0.30, 0.26), Color(0.84, 0.70, 0.52)][b.seed % 4]
+			b.stripe = [Color(0.93, 0.89, 0.80), Color(0.86, 0.76, 0.60)][b.seed % 2]
+		Works.PRECAST:
+			b.floors = clampi(roundi(b.floors / 2.0) * 2, 4, 10)
+			b.wall = [Color(0.86, 0.85, 0.80), Color(0.80, 0.84, 0.86), Color(0.90, 0.82, 0.70)][b.seed % 3]
+			b.stripe = [Color(0.30, 0.52, 0.60), Color(0.82, 0.44, 0.26), Color(0.44, 0.58, 0.40), Color(0.86, 0.68, 0.26)][b.seed % 4]
+		Works.DECK:
+			b.floors = 4
+			b.bay = 3.0
+			b.storey = 3.0
+			b.wall = Color(0.86, 0.86, 0.84)
+			b.stripe = [Color(0.20, 0.45, 0.66), Color(0.24, 0.55, 0.40)][b.seed % 2]
+	if how in [Works.CORE, Works.STEEL, Works.PRECAST, Works.BRICK]:
+		b.floors = mini(b.floors, MAX_PIECES / Works.per_storey(how, b.bays))
+
+## Which part of town is built how: glass and steel in the centre, brick arcades in the old quarter in the west,
+## big panels in the housing estates, plain concrete in between.
+static func _zone() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in range(MIDDLE.size() + LANDMARKS.size(), buildings.size()):
+		var b := buildings[i]
+		var out := Vector2(b.pos.x, b.pos.z).distance_to(DOWNTOWN) / 270.0
+		var r := rng.randf()
+		if b.block.x <= -3 and absi(b.block.y) <= 2:
+			if r < 0.85:
+				_construct(b, Works.BRICK)
+		elif b.floors >= 8 and b.bays.x < 5 and b.bays.y < 5:
+			_construct(b, Works.CORE if r < 0.42 else (Works.STEEL if r < 0.74 else Works.RC))
+		elif b.floors >= 5:
+			_construct(b, Works.PRECAST if r < 0.42 else (Works.STEEL if r < 0.56 else (Works.DECK if r < 0.62 else Works.RC)))
+		elif out > 0.55:
+			_construct(b, Works.BRICK if r < 0.40 else (Works.DECK if r < 0.45 else Works.RC))
+		if b.works == Works.DECK or b.works == Works.BRICK:      # these come in one size of bay
+			if b.bay != 3.0:
+				b.bay = 3.0
+			b.storey = 3.0 if b.works == Works.DECK else 3.2
 
 static func _add(b: Building, rng: RandomNumberGenerator) -> void:
 	b.block = block_of(b.pos.x, b.pos.z)
@@ -236,7 +352,7 @@ static func _fill_block(bx: int, bz: int, rng: RandomNumberGenerator) -> void:
 			var p: Array = PAINT[rng.randi() % PAINT.size()]
 			b.wall = p[0]
 			b.stripe = p[1]
-			if buildings.slice(0, MIDDLE.size()).any(func(m): return m.rect(2.2).intersects(b.rect())):
+			if buildings.slice(0, MIDDLE.size() + LANDMARKS.size()).any(func(m): return m.rect(2.2 if m.works != Works.SITE else 4.2).intersects(b.rect())):
 				continue
 			_add(b, rng)
 
