@@ -40,7 +40,7 @@ func setup() -> void:
 			u = OFFICE
 		elif b.works in [Works.HALL, Works.TIMBER]:
 			u = SHOP
-		elif b.works in [Works.MILL, Works.DEPOT]:
+		elif b.works in [Works.MILL, Works.DEPOT, Works.TERMINAL, Works.ATC, Works.HANGAR]:
 			u = OFFICE
 		elif b.works == Works.HOUSE:
 			u = HOME
@@ -193,6 +193,8 @@ func lights(b: int) -> float:
 		return force
 	if City.buildings[b].works >= Works.PIER:      # the bulbs of the funfair
 		return 1.0 if fair() or hour < 0.5 else 0.0
+	if City.buildings[b].works in [Works.TERMINAL, Works.ATC]:      # somebody is always there
+		return 0.75 if hour >= 4.5 or hour < 0.5 or City.buildings[b].works == Works.ATC else 0.4
 	var share := clampf(_between(_awake[off()][b], hour) / room[b] * (3.4 if use[b] == HOME else 1.6), 0.0, 0.92)
 	return maxf(share, 0.55 if use[b] == SHOP and hour > 9.0 and hour < 22.5 else 0.015)
 
