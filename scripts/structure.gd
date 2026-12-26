@@ -79,7 +79,7 @@ var broken_count := 0
 var dynamic: Array[Piece] = []
 var columns_by_storey: Array = []
 var walls_by_storey: Array = []
-var fallen_out := 0              # pieces that left the world (y < -30)
+var fallen_out := 0              # pieces that left the world (below the bedrock)
 var windows_broken := 0
 var _shattered: Array[Piece] = []   # in the order they broke (for the demo rewind)
 var window_total := 0
@@ -241,7 +241,70 @@ func cover(picture: Array[MeshInstance3D]) -> void:
 		if p.part:
 			p.visible = false
 
+# A building nobody touches, or a heap of rubble at rest: the same shapes are drawn in one go instead of block by block.
+var _bales: Array[MultiMeshInstance3D] = []
+var _baled: Array[Piece] = []
+var _quiet := 0.0
+static var _bale_tick := -1      # one building per tick
+
+func unbale() -> void:
+	_quiet = 0.0
+	if _bales.is_empty():
+		return
+	for p in _baled:
+		if is_instance_valid(p):
+			p.visible = true
+			p.baled = false
+	_baled.clear()
+	for mi in _bales:
+		mi.queue_free()
+		mi.visible = false
+	_bales.clear()
+
+func _bale() -> void:
+	var sorts := {}
+	var here := global_transform.affine_inverse()
+	for p in pieces:
+		if not is_instance_valid(p) or not p.visible or p.released and (p.collision_layer == 0 or not (p.freeze or p.sleeping)):
+			continue
+		_baled.append(p)
+		for c in p.get_children():
+			if c is MeshInstance3D and c.visible and c.mesh:
+				var key := [c.mesh, c.material_override]
+				if not sorts.has(key):
+					sorts[key] = []
+				sorts[key].append(here * p.global_transform * c.transform)
+	for p in _baled:
+		p.visible = false
+		p.baled = true
+	for key: Array in sorts:
+		var list: Array = sorts[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = key[0]
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = key[1]
+		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(mi)
+		_bales.append(mi)
+
+func _rest(dt: float) -> void:
+	if not _bales.is_empty() or open or not _cover.is_empty():
+		return
+	if _dirty or _sway or not groups.is_empty() or not dynamic.is_empty() and _calm < 1.0:
+		_quiet = 0.0
+		return
+	_quiet += dt
+	if _quiet > 1.5 and Engine.get_physics_frames() != _bale_tick:
+		_bale_tick = Engine.get_physics_frames()
+		_bale()
+
 func _unpack() -> void:
+	unbale()
 	if not _cover.is_empty():
 		for mi in _cover:
 			mi.visible = false
@@ -259,6 +322,7 @@ func _unpack() -> void:
 		g[0].visible = true
 
 func _dress(p: Piece, empty: bool) -> void:
+	unbale()
 	p.get_child(1).mesh = _room_mesh(p, empty)
 
 func _room_mesh(p: Piece, empty: bool) -> ArrayMesh:
@@ -552,6 +616,7 @@ func _wall_size(p: Piece) -> Vector3:
 	return size
 
 func _set_window_mesh(p: Piece, broken: bool) -> void:
+	unbale()
 	for c in p.get_children():
 		if c is MeshInstance3D and not c.has_meta("door"):
 			c.mesh = Works.mesh_of(p.part, wall_col, stripe_col, broken) if p.part else _wall_mesh(_wall_size(p), p.along_x, broken, p.home)
@@ -611,7 +676,7 @@ func _link(a: Piece, b: Piece, kind: int, strength := -1.0, rests := false) -> v
 ## Returns true if a link of `direct` broke (it will come loose next tick).
 func hit(point: Vector3, amount: float, radius: float, direct: Piece = null, push_dir := Vector3.ZERO) -> bool:
 	var dmg := {}
-	for p in pieces:
+	for p: Piece in ([direct] as Array if direct and radius <= 0.0 else pieces):      # debris only hurts what it falls on
 		if not is_instance_valid(p):
 			continue
 		if p.glass:
@@ -722,6 +787,7 @@ func _break(l: Link) -> void:
 func _physics_process(dt: float) -> void:
 	_update_dynamic()
 	_update_groups(dt)
+	_rest(dt)
 	if _damper:
 		_swing_damper(dt)
 	if _sway:
@@ -740,11 +806,34 @@ func _physics_process(dt: float) -> void:
 				p.grace = 2
 		_pending_impulse.clear()
 
+static var crowd := 0            # blocks tumbling in the whole town (buildings.gd adds them up)
+var awake := 0
+
+## Rubble that hardly moves any more is fixed where it lies; the more there is, the sooner.
+func _lie_down(p: Piece, v: Vector3, ticks: int) -> void:
+	var slow := 0.09 if crowd < 600 else (0.4 if crowd < 1200 else 1.0)
+	if v.length_squared() > slow or p.angular_velocity.length_squared() > slow * 4.0 or p.get_contact_count() == 0:
+		p.idle = 0
+		return
+	p.idle += ticks
+	if p.idle > (30 if crowd < 600 else 12):
+		p.idle = 0
+		if p.intact_count() == 0:
+			p.rested = true
+			p.freeze = true
+
+## Something was taken out of the heap: what lies around there may slide.
+func loosen(at: Vector3, r: float) -> void:
+	for p in dynamic:
+		if is_instance_valid(p) and p.rested and p.global_position.distance_squared_to(at) < r * r:
+			_wake(p)
+
 var _calm := 0.0                 # seconds since anything here last moved
 var _calm_ticks := 0
 
 func _update_dynamic() -> void:
 	if dynamic.is_empty():
+		awake = 0
 		return
 	if _calm > 2.0:              # rubble at rest: look only now and then whether something woke it
 		_calm_ticks += 1
@@ -756,6 +845,7 @@ func _update_dynamic() -> void:
 			moving = true
 			break
 	if not moving:
+		awake = 0
 		_calm += get_physics_process_delta_time() * (10.0 if _calm > 2.0 else 1.0)
 		return
 	if _calm > 2.0:              # it may have moved for a few ticks unseen: that is not an impact
@@ -763,21 +853,30 @@ func _update_dynamic() -> void:
 			if is_instance_valid(p):
 				p.prev_vel = p.linear_velocity
 	_calm = 0.0
+	unbale()
+	var n := 0
+	var by := 2 if crowd > 700 and dynamic.size() > 90 else 1      # half the town is falling: every other block, in turn
 	var i := dynamic.size() - 1
+	if by == 2 and (i + Engine.get_physics_frames()) % 2:
+		i -= 1
 	while i >= 0:
 		var p := dynamic[i]
 		if not is_instance_valid(p):
 			dynamic.remove_at(i)
-			i -= 1
+			i -= by
 			continue
-		if p.global_position.y < -30.0:
+		if p.sleeping or p.freeze:
+			i -= by
+			continue
+		n += by
+		if p.global_position.y < DigTerrain.Y0 - 6.0:
 			dynamic.remove_at(i)
 			fallen_out += 1
 			p.freeze = true      # put away, not freed: links and piece lists still point at it
 			p.visible = false
 			p.collision_layer = 0
 			p.collision_mask = 0
-			i -= 1
+			i -= by
 			continue
 		var v := p.linear_velocity
 		var dv := (v - p.prev_vel).length()
@@ -796,7 +895,10 @@ func _update_dynamic() -> void:
 						b.structure.hit(p.global_position, j * CRUSH_K, 0.0, b)
 					elif b.has_meta("building") or b.has_meta("rail"):
 						touched.emit(b, p.mass * dv)
-		i -= 1
+		else:
+			_lie_down(p, v, by)
+		i -= by
+	awake = n
 
 func _resolve() -> void:
 	var guard := 0
@@ -1138,9 +1240,12 @@ func _settle(g: Group) -> void:
 		p.set_meta("settled", true)
 
 func _wake(p: Piece) -> void:
+	unbale()
 	if not p.freeze:
 		return
 	p.remove_meta("settled")
+	p.rested = false
+	p.idle = 0
 	for l in p.links:
 		if not l.broken:
 			_break(l)
@@ -1150,6 +1255,7 @@ func _wake(p: Piece) -> void:
 
 ## A column/wall under a landing floor buckles into a squat rubble block so it stops propping the floor.
 func _crush(p: Piece) -> void:
+	unbale()
 	shatter_window(p, 0.8)
 	if p.part and p.skin:        # sheet and glass come off, they do not squash
 		return
@@ -1197,6 +1303,7 @@ func standing_height() -> float:
 var open := false                # without its walls and glass
 
 func look(inside: bool) -> void:
+	unbale()
 	open = inside
 	if open:
 		_unpack()

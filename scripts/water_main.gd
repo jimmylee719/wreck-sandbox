@@ -211,7 +211,7 @@ func dip(b: RigidBody3D, dt: float) -> bool:
 	var v := b.linear_velocity
 	if v.y > -2.5:
 		return false
-	var p := b.global_position
+	var p := b.global_position - Vector3(0, 0.45, 0)      # its lower side meets the water first
 	for w in pools:
 		var s: Vector3 = w.mesh.global_position
 		if p.y > s.y or p.y - v.y * dt <= s.y:

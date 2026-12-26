@@ -62,7 +62,7 @@ func swapping() -> void:
 	c.buildings._demote(b)
 	for i in 3: await physics_frame
 	hit = ray(c, b.pos + Vector3(0, top + 20, 0), b.pos + Vector3(0, 1, 0))
-	check("and turns back into a painted one", not c.buildings.real.has(b) and not c.towers.has(s) and hit.collider.has_meta("building"))
+	check("and turns back into a painted one", not c.buildings.real.has(b) and not is_instance_valid(s) and hit.collider.has_meta("building"))
 	# a bomb there
 	await blow(c, b.pos, 11.0)
 	for i in 300: await physics_frame

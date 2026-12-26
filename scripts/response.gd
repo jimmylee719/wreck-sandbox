@@ -125,12 +125,20 @@ func say(text: String, key := "", gap := 14.0) -> void:
 
 # ---------------------------------------------------------------- reports
 
-func report(c: Vector3, r: float) -> Incident:
+## Something goes on here that makes no hole.
+func trouble(c: Vector3, r: float, much: float) -> Incident:
+	var n := report(c, r, false)
+	if n:
+		heat += much
+	return n
+
+func report(c: Vector3, r: float, hole := true) -> Incident:
 	if not enabled or Land.shore(c.x, c.z) > 25.0 and not Park.within(c.x, c.z):
 		return null
-	squad.blast(c, r)
-	heat += r * r / 30.0
-	if heli and heli.position.distance_to(c) < r * 2.0 + 4.0:
+	if hole:
+		squad.blast(c, r)
+		heat += r * r / 30.0
+	if hole and heli and heli.position.distance_to(c) < r * 2.0 + 4.0:
 		_heli_down()
 	var best: Incident
 	for n in list:
@@ -142,12 +150,14 @@ func report(c: Vector3, r: float) -> Incident:
 		best.name = Lang.place(c)
 		best.outside = not City.in_streets(c.x, c.z)
 		list.append(best)
-		say(Lang.f("Explosion near %s", [best.name]), "boom", 5.0)
+		if hole:
+			say(Lang.f("Explosion near %s", [best.name]), "boom", 5.0)
 	elif best.phase == REPAIR:   # it starts all over again
 		repair.stop(best)
 		best.phase = RESCUE
 		best.sent = {}
-	best.holes.append([c, r])
+	if hole:
+		best.holes.append([c, r])
 	best.r = maxf(best.r, r)
 	best.quiet = 0.0
 	best.hopeless = 0.0
@@ -974,7 +984,9 @@ func _physics_process(dt: float) -> void:
 		for k in [1.2, 4.0, 9.0, 22.0]:
 			if heat >= k and busy:
 				level += 1
-	if level == 5:
+	if not scene.war.threats.is_empty():
+		level = 5
+	if level == 5 and scene.war.threats.is_empty():
 		say(Lang.t("The city is under heavy attack. Stay indoors"), "siege", 45.0)
 	for u in squad.units.duplicate():
 		if u.state == Squad.STAND and u.job == null:
@@ -991,6 +1003,18 @@ func _attend(n: Incident, dt: float) -> void:
 	if n.phase == DONE:
 		if n.units.is_empty():
 			list.erase(n)
+		return
+	var war: War = scene.war
+	if war.danger(n.at) < 80.0:      # nobody goes in there as long as it is about
+		n.quiet = minf(n.quiet, 3.0)
+		if n.phase == REPAIR:
+			repair.stop(n)
+			n.phase = RESCUE
+			n.sent = {}
+		if n.age > 6.0 and _of(n, ["press"]).is_empty() and n.sent.get("press", 0) == 0:
+			dispatch(n, "press")
+		return
+	if n.phase == REPAIR and war.carcass_near(n.at, RADIUS):      # first the thing has to go
 		return
 	if n.phase == REPAIR:
 		for u in _of(n, ["police"]):
@@ -1115,6 +1139,8 @@ func numbers() -> Dictionary:
 		var c: int = count.call(k[1])
 		if c > 0:
 			out[k[0]] = str(c)
+	if scene.war.count() > 0:
+		out["Army"] = str(int(out.get("Army", "0")) + scene.war.count())
 	if heli and level > 0:
 		out["Press"] = "%s + 🚁" % out.get("Press", "0")
 	var burning := fires.list.size()

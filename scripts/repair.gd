@@ -67,7 +67,7 @@ func _junk(n: Response.Incident) -> Array:
 	for s: Structure in scene.towers:
 		if is_instance_valid(s) and Vector2(s.position.x - n.at.x, s.position.z - n.at.z).length() < RADIUS + 20.0:
 			for p in s.dynamic:
-				if is_instance_valid(p) and p.visible and p.sleeping and City.ground_kind(p.global_position) < 2:
+				if is_instance_valid(p) and (p.visible or p.baled) and (p.sleeping or p.rested) and City.ground_kind(p.global_position) < 2:
 					out.append(p)
 	return out
 
@@ -308,7 +308,12 @@ func _dig(n: Response.Incident, j: Dictionary, u: Squad.Unit, k: float) -> void:
 					b.collision_layer = 0
 					b.collision_mask = 0
 					j.held.append(b)
+			for s: Structure in scene.towers:
+				if is_instance_valid(s) and some > 0:
+					s.loosen(j.aim.global_position, 5.0)
 			for b in j.held:
+				if b is Piece:
+					b.structure.unbale()
 				b.set_meta("from", bucket.global_transform.affine_inverse() * b.global_transform)
 			scene.sfx.play("debris_fall", u.pos, -8.0, 0.9, 0.3)
 		return
@@ -348,6 +353,7 @@ func _away(b: RigidBody3D) -> void:
 
 func _forget(b: RigidBody3D) -> void:
 	if b is Piece:               # links and lists still point at it
+		b.structure.unbale()
 		b.freeze = true
 		b.visible = false
 		b.collision_layer = 0

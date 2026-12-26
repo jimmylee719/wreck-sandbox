@@ -14,10 +14,11 @@ const PAVE := 7.3                # middle of the pavement, from the middle of th
 const NEAR := 105.0              # they live this close to where the player looks
 const GONE := 105.0              # from the blast: far enough to be out of the story
 const TOTAL := 190               # at the busiest time of day
+const IDLERS := 46               # and so many more where there are parks, terraces and bus stops
 const RIDERS := 56               # so many start out on the trains
 const UNDER := 85                # and so many more are kept for the metro station one can look into
 
-enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE, SWIM, DUTY, HURT, CARRIED, CLIMB, IDLE, WATCH }
+enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE, SWIM, DUTY, HURT, CARRIED, CLIMB, IDLE, WATCH, GRAB, PLAY }
 
 class Person:
 	var node: MeshInstance3D
@@ -54,6 +55,9 @@ class Person:
 	var look := Vector3.INF      # facing this
 	var run := false
 	var claimed := false         # somebody is on the way to help
+	var spot: Daily.Spot         # sits, plays, buys something there
+	var jog := false             # out for a run
+	var dog := false             # has one along
 	func on_ground() -> bool:
 		return state not in [4, 7, 10, 12, 15, 16, 17] and floor_y < 3.5 and floor_y > -1.5
 
@@ -68,10 +72,12 @@ var entered := 0                 # have gone in at a door / come out of one
 var left_home := 0
 var traffic: Traffic
 var park: Park
+var daily: Daily
 var terrain: DigTerrain
 var focus := Vector3.ZERO        # where the player looks
 var list: Array[Person] = []
 var last_blast := -99.0
+var last_at := Vector3.INF
 var clock := 0.0
 var _tick := 0
 var _mesh: ArrayMesh
@@ -84,7 +90,7 @@ func setup() -> void:
 	var trains: Array[Railway.Train] = railway.trains.duplicate()
 	trains.append_array(metro.trains)
 	_count()
-	for i in TOTAL + UNDER:
+	for i in TOTAL + IDLERS + UNDER:
 		var p := Person.new()
 		p.node = MeshInstance3D.new()
 		p.node.mesh = _mesh
@@ -240,7 +246,10 @@ func _along_lane(p: Person, dt: float, think: bool) -> void:
 
 ## Comes into the picture on some pavement, at least `far` metres from where the player looks.
 func _arrive(p: Person, far: float) -> bool:
+	p.jog = false
 	if Park.near(focus) and randf() < 0.85 and _visit(p, far):
+		return true
+	if far == 0.0 and not _outside(focus) and randf() < 0.42 and daily.place(p):
 		return true
 	if _outside(focus):
 		return _stroll(p, far)
@@ -265,6 +274,7 @@ func _arrive(p: Person, far: float) -> bool:
 	p.crossing = false
 	p.state = WALK
 	p.gate = null
+	p.jog = randf() < (0.16 if life.hour > 5.0 and life.hour < 8.5 or life.hour > 17.5 and life.hour < 21.0 else 0.03)
 	p.dest = life.place_near(p.pos)
 	_set_off(p)
 	p.node.visible = true
@@ -280,6 +290,8 @@ func _stands(b: int) -> bool:
 
 func _count() -> void:
 	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()) * ((0.85 if Park.near(focus, 50.0) and life.fair() else 0.24) if _outside(focus) else 1.0))
+	if not _outside(focus):
+		wanted += roundi(IDLERS * minf(life.crowd() * 1.6 + 0.1, 1.0) * (1.0 - life.night() * 0.6))
 	out = list.reduce(func(n, p): return n + (0 if p.duty or p.state in [AWAY, ABOARD, HURT, CARRIED] or p.floor_y < -3.0 else 1), 0)
 
 ## Nobody sees the people in a closed station, so there are none. Once one can look in, they have been there all along.
@@ -455,6 +467,12 @@ func _physics_process(dt: float) -> void:
 		var p := list[i]
 		p.time += dt
 		var think := (_tick + i) % 4 == 0
+		if p.spot and p.state != PLAY:
+			if p.spot.kid and p.state != AWAY:
+				pass             # a child stays small
+			else:
+				p.node.scale = Vector3.ONE * randf_range(1.02, 1.2)
+			daily.leave(p)
 		if think and not p.duty and p.state not in [AWAY, FLY, ABOARD, CARRIED] and p.pos.distance_squared_to(focus) > 140.0 * 140.0:
 			_leave(p)            # the player has moved on
 			p.time = 0.0
@@ -467,7 +485,7 @@ func _physics_process(dt: float) -> void:
 					_show(p, 0.0, 0.0)
 					continue
 				p.dir = to.normalized()
-				var v := p.speed * (1.35 if p.crossing else 1.0)
+				var v := p.speed * (2.1 if p.jog else (1.35 if p.crossing else 1.0))
 				if think:
 					var g := _ground(p, p.pos + p.dir * 0.6)
 					if g == 2:
@@ -477,10 +495,15 @@ func _physics_process(dt: float) -> void:
 							_turn_back(p)
 						_show(p, 0.0, 0.0)
 						continue
-				_step(p, v, dt, 0.55, 0.0)
+				_step(p, v, dt, 0.95 if p.jog else 0.55, 0.0)
 				p.pos = Metro.sidestep(Railway.sidestep(p.pos, (p.off.x + 0.55) * 0.6))
 				if think and not p.crossing:
 					_consider(p)
+					if p.state == WALK and randf() < 0.05:
+						var s := daily.free_near(p.pos, 44.0)
+						if s:
+							daily.take(p, s, false)
+							continue
 					if out > wanted * 1.15 + 3.0 and randf() < 0.012:      # it is getting late: in at the next door
 						var b := life.place_near(p.pos + p.dir * 14.0, 16.0)
 						if b >= 0 and City.doorstep(City.buildings[b]).distance_to(p.pos + p.dir * 14.0) < 14.0:
@@ -550,6 +573,22 @@ func _physics_process(dt: float) -> void:
 				_show(p, 0.0, 0.0 if i % 3 else 0.5)      # some of them film it
 				if p.time > 22.0:
 					p.state = WALK
+			PLAY:
+				if p.spot == null or not daily.play(p, dt, think):
+					_calm(p)
+			GRAB:                # after the money
+				var to := p.goal - p.pos if p.goal != Vector3.INF else Vector3.ZERO
+				to.y = 0.0
+				if to.length() < 0.6:
+					p.phase += dt * 9.0
+					_show(p, 0.2, 0.35 + 0.35 * sin(p.phase))
+					continue
+				if think:
+					p.dir = to.normalized()
+					var g := _ground(p, p.pos + p.dir * 0.7)
+					if g == 2 or g == 1 and not _steer(p, p.dir):
+						continue
+				_step(p, 3.0 + p.speed, dt, 1.0, 0.5 if i % 2 else 0.0)
 			CLIMB:               # up a rope out of the hole
 				var k := clampf(p.time / 3.0, 0.0, 1.0)
 				var q := p.look.lerp(p.goal, k)
@@ -732,6 +771,9 @@ func _leave(p: Person) -> void:
 	p.state = AWAY
 	p.time = -randf_range(0.0, 15.0)
 	p.harm = false
+	p.jog = false
+	if p.node.scale.x < 0.95:
+		p.node.scale = Vector3.ONE * randf_range(1.02, 1.2)
 	p.node.visible = false
 	p.pos = Vector3(0, -80, 0)
 
@@ -739,6 +781,7 @@ func _leave(p: Person) -> void:
 
 func blast(at: Vector3, r: float) -> void:
 	last_blast = clock
+	last_at = at
 	for p in list:
 		if p.state in [AWAY, ABOARD, IDLE]:
 			continue
@@ -752,7 +795,7 @@ func blast(at: Vector3, r: float) -> void:
 			p.harm = not p.duty and d < r * 1.6 and randf() < 0.45
 			if randf() < 0.25:
 				scream.emit(p.pos)
-		elif d < 95.0 and p.state in [WALK, WAIT, REACT, RUN, LANE, WATCH]:
+		elif d < 95.0 and p.state in [WALK, WAIT, REACT, RUN, LANE, WATCH, GRAB, PLAY]:
 			if p.state != RUN:
 				p.state = REACT
 			p.time = 0.0
@@ -934,12 +977,13 @@ func toss(from: Vector3, vel: Vector3) -> void:
 ## Something big comes along: out of its way.
 func flee(at: Vector3, r: float) -> void:
 	last_blast = clock
+	last_at = at
 	for p in list:
 		if p.pos.distance_to(at) > r or p.st != null and p.state == ROUTE:
 			continue
 		if p.state == RUN:
 			p.fear = at
-		elif p.state in [WALK, WAIT, LANE, ROUTE, WATCH]:
+		elif p.state in [WALK, WAIT, LANE, ROUTE, WATCH, GRAB, PLAY]:
 			p.fear = at
 			p.state = REACT
 			p.aim = ""

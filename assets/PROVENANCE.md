@@ -12,6 +12,7 @@
 | `media/crossing/target_district.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1011） | Apache-2.0（模型）；輸出為本專案自有 |
 | `media/crossing/target_island.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1616） | Apache-2.0（模型）；輸出為本專案自有 |
 | `media/crossing/target_park.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 2323） | Apache-2.0（模型）；輸出為本專案自有 |
+| `media/crossing/target_beast.jpg`、`target_swarm.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 4201、4301） | Apache-2.0（模型）；輸出為本專案自有 | 提示詞：低多邊形城市裡的岩石巨獸與戰車；黑色與青綠色的外星生物爬上大樓、軍隊防守 |
 | `media/crossing/target_rescue.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 2424） | Apache-2.0（模型）；輸出為本專案自有 |
 | 地面格線 | shader（`scripts/ground.gdshader`） | 本專案自有 |
 | 煙塵、碎屑、爆炸光 | CPUParticles3D／程式 | 本專案自有 |
@@ -68,3 +69,13 @@
 | siren_fire.ogg | 程式合成（numpy，本機） | 本專案自有 | 消防車警笛，循環 |
 | siren_police.ogg | 程式合成（numpy，本機） | 本專案自有 | 警車警笛，循環 |
 | siren_ambulance.ogg | 程式合成（numpy，本機） | 本專案自有 | 救護車警笛，循環 |
+| beast_roar.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A gigantic monster roars, extremely deep and powerful growling bellow echoing through a city, long decay. |
+| beast_step.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | One huge heavy footstep of a giant monster, deep low thud with ground shaking and small rubble rattling. |
+| alien_screech.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A short high pitched alien insect creature screech with clicking chitters. |
+| rats_loop.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Hundreds of rats squeaking and scurrying over a street, continuous, close. |
+| alarm_loop.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | An air raid siren wailing over a city, steady rising and falling tone, distant, outdoors. |
+| tank_shot.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A single tank cannon shot, sharp loud blast outdoors with a short echo. |
+| machine_gun.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A burst of heavy machine gun fire outdoors, about ten rounds. |
+| crows.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A flock of crows cawing high in the sky, several birds, outdoors. |
+| dog_bark.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A friendly small dog barks twice in a park. |
+| firework.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A firework rocket whistles up and bursts with a crackle in the night sky. |

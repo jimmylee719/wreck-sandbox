@@ -91,6 +91,7 @@ func _draw_plans() -> void:
 	drawn.resize(keys.size())
 	var plain := []
 	plain.resize(keys.size())
+	WorksPark.track()            # worked out once and kept: not by several cores at the same time (that crashed)
 	var task := WorkerThreadPool.add_group_task(func(i: int):
 		var b: City.Building = by_key[keys[i]][0]
 		done[i] = Works.plan(b.works, b.local_bays(), b.floors, b.bay, b.storey)
@@ -244,8 +245,8 @@ func promote(b: City.Building) -> Structure:
 	return s
 
 ## Debris has hit a building that is only a box so far.
-func _struck(body: Node, _force := 0.0) -> void:
-	if not body.has_meta("building"):
+func _struck(body: Node, force := 100.0) -> void:
+	if not body.has_meta("building") or force < (12.0 if Structure.crowd < 900 else 40.0):
 		return
 	var b: City.Building = body.get_meta("building")
 	if not real.has(b) and not b in _queue:
@@ -298,12 +299,17 @@ func _evening(n: int) -> void:
 func _physics_process(_dt: float) -> void:
 	_tick += 1
 	_evening(5)
-	if not _queue.is_empty():
+	if not _queue.is_empty() and (Structure.crowd < 1200 or _tick % 6 == 0):
 		var q: City.Building = _queue.pop_front()
 		if not site.has(q):
 			promote(q)
 		return
 	if _tick % 8 != 0:
+		return
+	Structure.crowd = 0
+	for s in towers:
+		Structure.crowd += s.awake
+	if Structure.crowd > 900:      # enough is coming down as it is
 		return
 	# something is coming down: the next-door buildings must be able to break as well (_struck finds the others)
 	for b: City.Building in real:

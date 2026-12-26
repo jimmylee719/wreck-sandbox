@@ -44,18 +44,136 @@ func fire(w: int, at: Vector3, out: Vector3, along: Vector3) -> void:
 		RAID:
 			_raid(at, along)
 		FIRE:
-			fall(at, 0.9, NAPALM, func(): scene.burn(at, 15.0, 9))
+			fall(at, 1.1, NAPALM, func(): scene.burn(at, 15.0, 9), 60.0, true, firebomb_mesh())
 		MISSILE:
 			_missile(at, out, along)
 		DYNAMITE:
 			_charge(at, out)
 
+## A body turned on a lathe: `pts` are [along Z, radius, colour of the band up to the next one].
+static func lathe(st: SurfaceTool, pts: Array, sides := 12) -> void:
+	for k in pts.size() - 1:
+		var a: Array = pts[k]
+		var b: Array = pts[k + 1]
+		for i in sides:
+			var u := Vector3(cos(i * TAU / sides), sin(i * TAU / sides), 0)
+			var v := Vector3(cos((i + 1) * TAU / sides), sin((i + 1) * TAU / sides), 0)
+			var out := (u + v) + Vector3(0, 0, (a[1] - b[1]) * 2.0 / maxf(absf(b[0] - a[0]), 0.01) * signf(b[0] - a[0]))
+			var p: Array = [u * a[1] + Vector3(0, 0, a[0]), v * a[1] + Vector3(0, 0, a[0]), v * b[1] + Vector3(0, 0, b[0]), u * b[1] + Vector3(0, 0, b[0])]
+			if a[1] > 0.001:
+				BlastFx._face(st, [p[0], p[1], p[2]], out, a[2])
+			if b[1] > 0.001:
+				BlastFx._face(st, [p[0], p[2], p[3]], out, a[2])
+
+static func _fins(st: SurfaceTool, z: float, r: float, l: float, col: Color, ring := true) -> void:
+	for k in 4:
+		var b := Basis(Vector3.BACK, k * PI * 0.5 + PI * 0.25)
+		MeshUtil.add_box(st, b * Vector3(r * 0.55, 0, z), Vector3(r * 1.1, 0.05, l), col, b)
+		if ring:
+			MeshUtil.add_box(st, Basis(Vector3.BACK, k * PI * 0.5) * Vector3(r * 0.80, 0, z - l * 0.2), Vector3(0.05, r * 1.62, l * 0.5), col.darkened(0.12), Basis(Vector3.BACK, k * PI * 0.5))
+
 static func bomb_mesh() -> ArrayMesh:
 	return MeshUtil.cached("bomb", func(st: SurfaceTool):
-		_shell(st, [Vector2(-1.0, -0.35), Vector2(0.7, -0.35), Vector2(1.2, 0.0), Vector2(0.7, 0.35), Vector2(-1.0, 0.35)], 0.35, OLIVE)
-		MeshUtil.add_box(st, Vector3(0, 0, 0.3), Vector3(0.74, 0.74, 0.22), YELLOW)
-		for a: float in [0.0, PI * 0.5]:
-			MeshUtil.add_box(st, Vector3(0, 0, -1.2), Vector3(1.1, 0.06, 0.6), OLIVE, Basis(Vector3.BACK, a)))
+		var c := OLIVE.lightened(0.10)
+		lathe(st, [[-1.35, 0.0, c], [-1.35, 0.13, c.darkened(0.1)], [-0.8, 0.24, c], [-0.2, 0.36, c.lightened(0.04)], [0.32, 0.385, YELLOW], [0.46, 0.38, c], [0.60, 0.365, YELLOW], [0.66, 0.35, c.lightened(0.04)], [0.98, 0.24, Color(0.62, 0.60, 0.55)], [1.18, 0.13, Color(0.78, 0.74, 0.66)], [1.32, 0.0, c]])
+		_fins(st, -1.2, 0.52, 0.55, c.darkened(0.12))
+		for z: float in [-0.15, 0.2]:
+			MeshUtil.add_box(st, Vector3(0, 0.40, z), Vector3(0.07, 0.10, 0.10), Color(0.7, 0.7, 0.68)))
+
+## Long, thin and very heavy.
+static func buster_mesh() -> ArrayMesh:
+	return MeshUtil.cached("buster", func(st: SurfaceTool):
+		var c := Color(0.44, 0.48, 0.52)
+		lathe(st, [[-1.7, 0.0, c], [-1.7, 0.20, c.darkened(0.15)], [-1.2, 0.27, c], [0.5, 0.29, Color(0.86, 0.26, 0.18)], [0.66, 0.29, c.lightened(0.08)], [1.1, 0.27, Color(0.25, 0.26, 0.28)], [1.9, 0.0, c]])
+		_fins(st, -1.45, 0.62, 0.6, c.darkened(0.2), false)
+		_fins(st, 0.0, 0.45, 0.5, c.darkened(0.2), false))
+
+static func firebomb_mesh() -> ArrayMesh:
+	return MeshUtil.cached("firebomb", func(st: SurfaceTool):
+		var c := Color(0.78, 0.22, 0.15)
+		lathe(st, [[-1.0, 0.0, c], [-1.0, 0.30, c.darkened(0.2)], [-0.85, 0.42, c], [-0.25, 0.44, Color(0.95, 0.93, 0.88)], [0.2, 0.44, c], [0.8, 0.40, Color(0.25, 0.25, 0.27)], [0.98, 0.18, Color(0.78, 0.74, 0.66)], [1.15, 0.0, c]])
+		Beast.spike(st, Vector3(-0.16, 0.42, 0.0), Vector3(0.0, 0.50, 0.0), 0.2, Color(1.0, 0.62, 0.15), 4)
+		_fins(st, -1.05, 0.5, 0.4, Color(0.28, 0.28, 0.30)))
+
+static func missile_mesh() -> ArrayMesh:
+	return MeshUtil.cached("missile", func(st: SurfaceTool):
+		var c := Color(0.92, 0.92, 0.90)
+		var red := Color(0.86, 0.22, 0.16)
+		lathe(st, [[-1.7, 0.0, c], [-1.7, 0.17, Color(0.25, 0.26, 0.28)], [-1.5, 0.22, c], [-0.2, 0.22, red], [-0.05, 0.22, c], [0.85, 0.22, red], [1.05, 0.22, c.darkened(0.06)], [1.45, 0.17, Color(0.18, 0.22, 0.28)], [1.72, 0.09, Color(0.35, 0.55, 0.70)], [1.86, 0.0, c]])
+		_fins(st, -1.3, 0.72, 0.5, Color(0.42, 0.45, 0.49), false)
+		_fins(st, 0.35, 0.52, 0.36, Color(0.42, 0.45, 0.49), false)
+		Beast.spike(st, Vector3(0, 0, -1.7), Vector3(0, 0, -2.9), 0.34, Color(1.0, 0.55, 0.15, 0.0), 6)
+		Beast.spike(st, Vector3(0, 0, -1.72), Vector3(0, 0, -2.4), 0.2, Color(1.0, 0.9, 0.6, 0.0), 6))
+
+static func dynamite_mesh() -> ArrayMesh:
+	return MeshUtil.cached("dynamite", func(st: SurfaceTool):
+		var tape := Color(0.14, 0.14, 0.15)
+		for k in 7:
+			var at := Vector3((k % 4 - 1.5) * 0.23 + (0.115 if k > 3 else 0.0), 0.13 + (0.2 if k > 3 else 0.0), 0)
+			for i in 8:
+				var u := Vector3(cos(i * TAU / 8), sin(i * TAU / 8), 0) * 0.112
+				var v := Vector3(cos((i + 1) * TAU / 8), sin((i + 1) * TAU / 8), 0) * 0.112
+				var red := Color(0.84, 0.17, 0.13)
+				for q in [[-0.55, 0.55, red], [-0.62, -0.55, Color(0.93, 0.83, 0.66)], [0.55, 0.62, Color(0.93, 0.83, 0.66)]]:
+					var a := at + Vector3(0, 0, q[0])
+					var b := at + Vector3(0, 0, q[1])
+					BlastFx._face(st, [a + u, a + v, b + v], u + v, q[2])
+					BlastFx._face(st, [a + u, b + v, b + u], u + v, q[2])
+				BlastFx._face(st, [at + Vector3(0, 0, 0.62), at + u + Vector3(0, 0, 0.62), at + v + Vector3(0, 0, 0.62)], Vector3.BACK, Color(0.80, 0.68, 0.50))
+				BlastFx._face(st, [at + Vector3(0, 0, -0.62), at + u + Vector3(0, 0, -0.62), at + v + Vector3(0, 0, -0.62)], Vector3.FORWARD, Color(0.80, 0.68, 0.50))
+		for z: float in [-0.33, 0.33]:
+			MeshUtil.add_box(st, Vector3(0, 0.235, z), Vector3(1.0, 0.49, 0.12), tape)
+		MeshUtil.add_box(st, Vector3(0, 0.56, 0), Vector3(0.56, 0.18, 0.40), Color(0.22, 0.24, 0.27))      # the clock
+		MeshUtil.add_box(st, Vector3(-0.05, 0.655, 0.02), Vector3(0.36, 0.03, 0.20), Color(0.05, 0.08, 0.06))
+		for k in 3:
+			MeshUtil.add_box(st, Vector3(-0.16 + k * 0.11, 0.675, 0.02), Vector3(0.06, 0.02, 0.13), Color(1.0, 0.24, 0.16))
+		MeshUtil.add_box(st, Vector3(0.21, 0.665, 0.02), Vector3(0.08, 0.05, 0.08), Color(0.95, 0.76, 0.2))
+		for q in [[Vector3(0.2, 0.52, 0.28), 0.5, Color(0.95, 0.76, 0.2)], [Vector3(-0.22, 0.52, 0.28), -0.4, Color(0.25, 0.55, 0.9)], [Vector3(0.02, 0.53, -0.28), 0.1, Color(0.9, 0.3, 0.2)]]:
+			MeshUtil.add_box(st, q[0], Vector3(0.05, 0.05, 0.5), q[2], Basis(Vector3.UP, q[1])))
+
+static func bomber_mesh() -> ArrayMesh:
+	return MeshUtil.cached("bomber", func(st: SurfaceTool):
+		var g := Color(0.42, 0.47, 0.44)
+		lathe(st, [[-9.6, 0.0, g], [-9.4, 0.35, g.darkened(0.08)], [-6.0, 0.9, g], [-1.0, 1.15, g.lightened(0.03)], [6.6, 1.1, g], [8.3, 0.75, Color(0.14, 0.19, 0.25)], [9.2, 0.3, Color(0.25, 0.27, 0.26)], [9.5, 0.0, g]], 10)
+		MeshUtil.add_box(st, Vector3(0, 1.0, 6.4), Vector3(1.25, 0.55, 1.5), Color(0.14, 0.19, 0.25), Basis(Vector3.RIGHT, 0.18))
+		for s: float in [-1.0, 1.0]:
+			_wing(st, s, Vector3(0.7, 0.35, 1.7), Vector3(12.4, 0.75, -3.0), 3.8, 1.5, 0.34, g.darkened(0.08))
+			_wing(st, s, Vector3(0.3, 0.5, -7.1), Vector3(4.7, 0.6, -8.7), 1.9, 1.0, 0.2, g.darkened(0.08))
+			for x: float in [3.7, 7.2]:
+				MeshUtil.add_box(st, Vector3(s * x, -0.05, 0.9 - x * 0.35), Vector3(0.25, 0.7, 1.6), g.darkened(0.14))
+				_pod(st, Vector3(s * x, -0.62, 1.2 - x * 0.35), 0.5, 3.0)
+			MeshUtil.add_box(st, Vector3(s * 9.0, 0.78, -2.1), Vector3(1.5, 0.06, 1.3), YELLOW)
+			for k in 5:
+				MeshUtil.add_box(st, Vector3(s * 1.08, 0.3, 3.8 - k * 1.2), Vector3(0.08, 0.3, 0.4), Color(0.14, 0.19, 0.25))
+		MeshUtil.add_box(st, Vector3(0, 2.3, -8.3), Vector3(0.22, 3.2, 1.9), g.darkened(0.15), Basis(Vector3.RIGHT, -0.3))
+		MeshUtil.add_box(st, Vector3(0, -1.06, 0.6), Vector3(1.0, 0.16, 4.6), Color(0.2, 0.22, 0.21)))
+
+## A tapered wing from the root `a` to the tip `b` (their middles), `ca` and `cb` deep.
+static func _wing(st: SurfaceTool, s: float, a: Vector3, b: Vector3, ca: float, cb: float, thick: float, col: Color) -> void:
+	var m := func(v: Vector3) -> Vector3: return Vector3(v.x * s, v.y, v.z)
+	var t := Vector3(0, thick * 0.5, 0)
+	var q := [m.call(a + Vector3(0, 0, ca * 0.5)), m.call(b + Vector3(0, 0, cb * 0.5)), m.call(b - Vector3(0, 0, cb * 0.5)), m.call(a - Vector3(0, 0, ca * 0.5))]
+	var tip := t * 0.45
+	var up := [q[0] + t * 0.6, q[1] + tip, q[2] + tip * 0.4, q[3] + t * 0.4]
+	var low := [q[0] - t * 0.6, q[1] - tip, q[2] - tip * 0.4, q[3] - t * 0.4]
+	BlastFx._face(st, [up[0], up[1], up[2]], Vector3.UP, col.lightened(0.05))
+	BlastFx._face(st, [up[0], up[2], up[3]], Vector3.UP, col.lightened(0.05))
+	BlastFx._face(st, [low[0], low[1], low[2]], Vector3.DOWN, col.darkened(0.1))
+	BlastFx._face(st, [low[0], low[2], low[3]], Vector3.DOWN, col.darkened(0.1))
+	for e in [[0, 1, Vector3(0, 0, 1)], [2, 3, Vector3(0, 0, -1)], [1, 2, Vector3(s, 0, 0)]]:
+		BlastFx._face(st, [up[e[0]], up[e[1]], low[e[1]]], e[2], col)
+		BlastFx._face(st, [up[e[0]], low[e[1]], low[e[0]]], e[2], col)
+
+static func _pod(st: SurfaceTool, at: Vector3, r: float, l: float) -> void:
+	for i in 8:
+		var u := Vector3(cos(i * TAU / 8), sin(i * TAU / 8), 0) * r
+		var v := Vector3(cos((i + 1) * TAU / 8), sin((i + 1) * TAU / 8), 0) * r
+		var a := at + Vector3(0, 0, l * 0.5)
+		var b := at - Vector3(0, 0, l * 0.5)
+		BlastFx._face(st, [a + u, a + v, b + v * 0.7], u + v, Color(0.34, 0.37, 0.36))
+		BlastFx._face(st, [a + u, b + v * 0.7, b + u * 0.7], u + v, Color(0.34, 0.37, 0.36))
+		BlastFx._face(st, [a, a + u, a + v], Vector3.BACK, Color(0.12, 0.13, 0.14))
+		BlastFx._face(st, [b, b + u * 0.7, b + v * 0.7], Vector3.FORWARD, Color(0.12, 0.13, 0.14))
 
 static func _shell(st: SurfaceTool, pts: Array, w: float, col: Color) -> void:
 	var l := pts.map(func(p): return Vector3(-w, p.y, p.x))
@@ -71,10 +189,10 @@ static func _shell(st: SurfaceTool, pts: Array, w: float, col: Color) -> void:
 		BlastFx._face(st, [r[0], r[i], r[i + 1]], Vector3.RIGHT, col)
 
 ## A bomb falls on `at` and goes off there; `then` is what else happens.
-func fall(at: Vector3, size: float, r: float, then := Callable(), from := 60.0, whoosh := true) -> void:
+func fall(at: Vector3, size: float, r: float, then := Callable(), from := 60.0, whoosh := true, mesh: Mesh = null) -> void:
 	scene.buildings.prepare(at, r)      # while it falls
 	var b := MeshInstance3D.new()
-	b.mesh = bomb_mesh()
+	b.mesh = mesh if mesh else bomb_mesh()
 	b.scale = Vector3.ONE * size
 	b.rotation.x = PI * 0.5      # nose down
 	b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -128,17 +246,7 @@ func _cluster(at: Vector3) -> void:
 
 func _raid(at: Vector3, along: Vector3) -> void:
 	var plane := MeshInstance3D.new()
-	plane.mesh = MeshUtil.cached("bomber", func(st: SurfaceTool):
-		var g := Color(0.42, 0.47, 0.44)
-		_shell(st, [Vector2(-9.0, 0.3), Vector2(-8.0, -0.6), Vector2(6.0, -1.0), Vector2(9.0, -0.3), Vector2(8.0, 0.8), Vector2(4.5, 1.2), Vector2(-8.0, 0.9)], 0.95, g)
-		MeshUtil.add_box(st, Vector3(0, 0.95, 5.6), Vector3(1.5, 0.7, 2.0), Color(0.12, 0.17, 0.22))
-		for s: float in [-1.0, 1.0]:
-			MeshUtil.add_box(st, Vector3(s * 6.2, 0.3, -0.6), Vector3(11.5, 0.3, 3.0), g.darkened(0.08), Basis(Vector3.UP, s * 0.28))
-			MeshUtil.add_box(st, Vector3(s * 2.4, 0.3, -7.9), Vector3(4.4, 0.2, 1.6), g.darkened(0.08), Basis(Vector3.UP, s * 0.3))
-			for x: float in [3.6, 7.0]:
-				MeshUtil.add_box(st, Vector3(s * x, -0.35, 0.4 - x * 0.25), Vector3(0.9, 0.9, 2.8), Color(0.30, 0.33, 0.32))
-			MeshUtil.add_box(st, Vector3(s * 9.6, 0.5, -2.6), Vector3(1.5, 0.06, 1.5), YELLOW)
-		MeshUtil.add_box(st, Vector3(0, 2.2, -8.0), Vector3(0.25, 3.0, 1.9), g.darkened(0.15)))
+	plane.mesh = bomber_mesh()
 	add_child(plane)
 	const V := 62.0
 	const HIGH := 82.0
@@ -159,12 +267,8 @@ func _raid(at: Vector3, along: Vector3) -> void:
 func _missile(at: Vector3, out: Vector3, along: Vector3) -> void:
 	scene.buildings.prepare(at, ROCKET)
 	var m := MeshInstance3D.new()
-	m.mesh = MeshUtil.cached("missile", func(st: SurfaceTool):
-		_shell(st, [Vector2(-1.6, -0.2), Vector2(1.2, -0.2), Vector2(1.9, 0.0), Vector2(1.2, 0.2), Vector2(-1.6, 0.2)], 0.2, Color(0.90, 0.90, 0.88))
-		MeshUtil.add_box(st, Vector3(0, 0, 0.7), Vector3(0.44, 0.44, 0.2), Color(0.85, 0.2, 0.15))
-		for a: float in [0.0, PI * 0.5]:
-			MeshUtil.add_box(st, Vector3(0, 0, -1.3), Vector3(1.2, 0.05, 0.5), Color(0.4, 0.42, 0.44), Basis(Vector3.BACK, a))
-		MeshUtil.add_box(st, Vector3(0, 0, -1.9), Vector3(0.3, 0.3, 0.7), Color(1.0, 0.72, 0.25, 0.0)))
+	m.mesh = missile_mesh()
+	m.material_override = MeshUtil.indoor_material()
 	add_child(m)
 	falling.append(m)
 	var side := (along if out.y > 0.7 or along.dot(out) < 0.0 else -out) as Vector3
@@ -192,11 +296,7 @@ func _charge(at: Vector3, out: Vector3) -> void:
 	if charges.size() >= MAX_CHARGES:
 		return
 	var n := MeshInstance3D.new()
-	n.mesh = MeshUtil.cached("dynamite", func(st: SurfaceTool):
-		for k in 5:
-			MeshUtil.add_box(st, Vector3((k - 2) * 0.24, 0.14 + 0.2 * (k % 2), 0), Vector3(0.22, 0.22, 1.1), Color(0.80, 0.16, 0.13))
-		MeshUtil.add_box(st, Vector3(0, 0.25, 0), Vector3(1.24, 0.5, 0.14), Color(0.14, 0.14, 0.15))
-		MeshUtil.add_box(st, Vector3(0, 0.56, 0), Vector3(0.5, 0.2, 0.4), Color(0.2, 0.22, 0.24)))
+	n.mesh = dynamite_mesh()
 	add_child(n)
 	var x := out.cross(Vector3.FORWARD if absf(out.y) > 0.7 else Vector3.UP).normalized()
 	n.transform = Transform3D(Basis(x, out, x.cross(out)), at)

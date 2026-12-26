@@ -96,7 +96,16 @@ func ground() -> void:
 	wreck.add_child(shape)
 	c.add_child(wreck)
 	c._loose.append(wreck)
-	wreck.position = c.water.pools[0].mesh.global_position + Vector3(0, 9, 0)
+	var over: Vector3 = c.water.pools[0].mesh.global_position
+	var deep := over
+	var bottom := INF
+	for q in 49:                 # where no rubble sticks out of the water
+		var at := over + Vector3((q % 7 - 3) * 1.2, 0, (q / 7 - 3) * 1.2)
+		var hit: Dictionary = c.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3(0, 9, 0), at + Vector3(0, -9, 0)))
+		if hit and hit.position.y < bottom:
+			bottom = hit.position.y
+			deep = at
+	wreck.position = deep + Vector3(0, 9, 0)
 	for i in 120: await physics_frame
 	check("things that fall into the water splash", c.water.splashes > 0, "splashes=%d" % c.water.splashes)
 

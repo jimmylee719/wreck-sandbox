@@ -63,3 +63,27 @@ static func cached(key: String, builder: Callable) -> ArrayMesh:
 
 static func box_mesh(size: Vector3, col: Color) -> ArrayMesh:
 	return cached("box_%s_%s" % [size, col.to_html()], func(st): add_box(st, Vector3.ZERO, size, col))
+
+## Side outline extruded along x; the top edge can be narrower (w1) than the bottom (w0).
+static func extrude(st: SurfaceTool, pts: Array, w0: float, w1: float, col: Color) -> void:
+	var lo := INF
+	var hi := -INF
+	for p in pts:
+		lo = minf(lo, p.y)
+		hi = maxf(hi, p.y)
+	var l := []
+	var r := []
+	for p in pts:
+		var w := lerpf(w0, w1, (p.y - lo) / maxf(hi - lo, 0.01))
+		l.append(Vector3(-w, p.y, p.x))
+		r.append(Vector3(w, p.y, p.x))
+	var c := Vector3(0, (lo + hi) * 0.5, 0)
+	var n := pts.size()
+	for i in n:
+		var j := (i + 1) % n
+		var mid: Vector3 = (l[i] + r[j]) * 0.5 - c
+		BlastFx._face(st, [l[i], l[j], r[j]], mid, col)
+		BlastFx._face(st, [l[i], r[j], r[i]], mid, col)
+	for i in range(1, n - 1):
+		BlastFx._face(st, [l[0], l[i], l[i + 1]], Vector3.LEFT, col)
+		BlastFx._face(st, [r[0], r[i], r[i + 1]], Vector3.RIGHT, col)

@@ -1,0 +1,476 @@
+class_name Brute
+extends Beast
+## Four legs, a back full of stone spires, a tail like a wrecking ball. It walks up to the tallest thing it can see and tears it
+## down, treads on cars, and spits burning rock when it is angry. The feet stand still on the ground while they carry it: every
+## step is worked out, not played back.
+
+const HIP := 14.5                # height of the hips when it stands
+const BONE := [9.4, 9.6]         # thigh, shin
+const HIPS := [Vector3(-5.6, 0, -8.6), Vector3(5.6, 0, -8.6), Vector3(-5.2, -0.6, 9.4), Vector3(5.2, -0.6, 9.4)]
+const FEET := [Vector3(-7.6, 0, -10.0), Vector3(7.6, 0, -10.0), Vector3(-7.0, 0, 9.0), Vector3(7.0, 0, 9.0)]
+const STEP := 0.62               # seconds a foot is in the air
+const PACE := 6.5                # metres a second
+const TAIL := 7
+const RISE := 6.5                # seconds from its cave to the street
+
+var at := Vector3.ZERO           # on the ground, between the feet
+var yaw := 0.0
+var speed := 0.0
+var _y := 0.0                    # height of the hips
+var _tilt := Vector2.ZERO        # pitch, roll
+var _spine: Array[AnimatableBody3D] = []
+var _head: AnimatableBody3D
+var _jaw: MeshInstance3D
+var _tail: Array[AnimatableBody3D] = []
+var _tail_at: Array[Vector3] = []
+var _legs: Array = []            # [thigh, shin, foot at, from, to, time in the air or -1]
+var _goal: City.Building
+var _strike := -1.0              # seconds into a blow
+var _side := 1.0
+var _again := 0
+var _spit := 9.0                 # until it spits next
+var _gape := 0.0                 # how far the mouth is open
+var _smashed := 0.0
+var _scared := 0.0
+var _look := 0.0
+var _shake := Vector3.ZERO
+var _lamp: OmniLight3D
+var _balls: Array = []           # burning rocks in the air: [node, velocity]
+var _spikes: Array[MeshInstance3D] = []
+
+func _init() -> void:
+	name_key = "Lava-back titan"
+
+func build() -> void:
+	var c := skin
+	var g := glow
+	var k := "brute%s_" % skin.to_html()
+	for i in 3:                  # chest, belly, hips
+		var size: Vector3 = [Vector3(13.0, 11.5, 11.0), Vector3(11.5, 9.8, 9.5), Vector3(12.0, 10.0, 10.0)][i]
+		var b := part(MeshUtil.cached(k + "spine%d" % i, func(st: SurfaceTool):
+			boulder(st, Transform3D(), size * 0.93, g, 5 + i, 8)                     # the fire inside shows between the plates
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 40 + i
+			for a in 7:          # plates round the body
+				for z: float in [-0.27, 0.25]:
+					var w := a / 7.0 * TAU + z
+					var n := Vector3(sin(w), cos(w), 0)
+					var p := Vector3(n.x * size.x * 0.37, n.y * size.y * 0.37, z * size.z)
+					var x := Transform3D(Basis(Vector3.BACK, -w), p)
+					boulder(st, x, Vector3(size.x * 0.40, size.y * 0.32, size.z * 0.50), c if n.y > -0.5 else c.lightened(0.10), 60 + a * 3 + i * 31 + int(z * 9), 6)), [[size * 0.86, Vector3.ZERO]], 6.0)
+		_spine.append(b)
+		for j in 5:              # the spires on its back
+			var s := limb(MeshUtil.cached(k + "spire%d_%d" % [i, j], func(st: SurfaceTool):
+				var h: float = [9.5, 7.0, 6.0, 5.0, 4.0][j] * [1.0, 1.1, 0.85][i]
+				spike(st, Vector3(0, -1.5, 0), Vector3(0.4, h, 1.6), h * 0.42, c.lightened(0.08))
+				spike(st, Vector3(0.6, -1.0, -0.9), Vector3(1.6, h * 0.55, 0.2), h * 0.26, c.lightened(0.16))
+				spike(st, Vector3(-0.2, -1.4, 0.3), Vector3(-0.4, h * 0.62, 1.7), h * 0.30, g)), b)
+			s.position = [Vector3(0, 4.6, -2.4), Vector3(0.6, 4.4, 2.6), Vector3(-3.0, 3.7, 0.4), Vector3(3.2, 3.6, 0.0), Vector3(-0.4, 4.4, 5.0)][j] * Vector3(1, size.y / 10.5, size.z / 10.5)
+			s.rotation = Vector3(0.12, j * 1.3, -s.position.x * 0.12)
+			_spikes.append(s)
+	_head = part(MeshUtil.cached(k + "head", func(st: SurfaceTool):
+		boulder(st, Transform3D(Basis(), Vector3(0, 0.4, 3.2)), Vector3(6.6, 6.0, 6.0), c, 91)               # neck
+		boulder(st, Transform3D(Basis(), Vector3(0, 1.0, -1.6)), Vector3(7.0, 4.6, 7.4), c.lightened(0.04), 92)
+		boulder(st, Transform3D(Basis(Vector3.RIGHT, 0.12), Vector3(0, 0.5, -5.6)), Vector3(4.9, 3.1, 5.2), c.lightened(0.10), 93)
+		MeshUtil.add_box(st, Vector3(0, -0.7, -3.6), Vector3(3.6, 0.7, 6.6), g)
+		for s: float in [-1.0, 1.0]:
+			spike(st, Vector3(s * 2.3, 2.4, -0.4), Vector3(s * 5.6, 5.4, -4.6), 1.9, Color(0.78, 0.74, 0.66))    # horns
+			spike(st, Vector3(s * 2.9, 1.0, 0.8), Vector3(s * 6.2, 1.8, 1.6), 1.6, c.lightened(0.14))
+			MeshUtil.add_box(st, Vector3(s * 2.75, 1.7, -3.5), Vector3(0.9, 0.55, 1.2), g, Basis(Vector3.BACK, s * -0.4))      # eyes
+			MeshUtil.add_box(st, Vector3(s * 2.8, 2.3, -3.4), Vector3(1.5, 0.6, 2.0), c.darkened(0.2), Basis(Vector3.BACK, s * -0.35))
+			for z in 4:
+				spike(st, Vector3(s * 1.75, -0.7, -3.4 - z * 1.25), Vector3(s * 1.8, -2.3 + z * 0.12, -3.5 - z * 1.25), 0.7, Color(0.88, 0.85, 0.76), 4)
+		spike(st, Vector3(0, 1.6, -7.0), Vector3(0, 4.0, -8.6), 1.5, Color(0.78, 0.74, 0.66))), [[Vector3(6.0, 5.0, 12.0), Vector3(0, 0.5, -1.6)]], 4.5)
+	_jaw = limb(MeshUtil.cached(k + "jaw", func(st: SurfaceTool):
+		boulder(st, Transform3D(Basis(), Vector3(0, -0.6, -3.2)), Vector3(4.9, 1.9, 7.6), c.lightened(0.06), 95)
+		MeshUtil.add_box(st, Vector3(0, 0.25, -3.0), Vector3(2.9, 0.5, 5.6), g)
+		for s: float in [-1.0, 1.0]:
+			for z in 4:
+				spike(st, Vector3(s * 1.6, 0.0, -2.0 - z * 1.3), Vector3(s * 1.65, 1.5, -2.1 - z * 1.3), 0.6, Color(0.88, 0.85, 0.76), 4)), _head)
+	_jaw.position = Vector3(0, -1.5, -0.6)
+	_lamp = OmniLight3D.new()
+	_lamp.light_color = Color(g.r, g.g, g.b)
+	_lamp.omni_range = 26.0
+	_lamp.light_energy = 0.0
+	_lamp.position = Vector3(0, -1.5, -7)
+	_head.add_child(_lamp)
+	for i in TAIL:
+		var w := lerpf(7.6, 2.8, i / float(TAIL - 1))
+		_tail.append(part(MeshUtil.cached(k + "tail%d" % i, func(st: SurfaceTool):
+			boulder(st, Transform3D(), Vector3(w * 0.80, w * 0.72, 5.2), g, 120 + i, 6)
+			boulder(st, Transform3D(Basis(), Vector3(0, 0, 0.3)), Vector3(w, w * 0.92, 4.2), c.lightened(0.02 * i), 130 + i, 7)
+			spike(st, Vector3(0, w * 0.35, 0), Vector3(0, w * 0.35 + w * 0.55, 1.8), w * 0.36, c.lightened(0.14))
+			if i == TAIL - 1:    # the club at the end
+				boulder(st, Transform3D(Basis(), Vector3(0, 0, 3.4)), Vector3(6.6, 5.6, 6.0), c.lightened(0.05), 151)
+				for a in 7:
+					var n := Vector3(cos(a * TAU / 7.0), sin(a * TAU / 7.0), 0.15)
+					spike(st, Vector3(0, 0, 3.6) + n * 2.2, Vector3(0, 0, 3.8) + n * 5.0, 1.7, Color(0.78, 0.74, 0.66))), [[Vector3(w * 0.8, w * 0.75, 4.8), Vector3.ZERO]], w * 0.5))
+		_tail_at.append(Vector3.ZERO)
+	for i in 4:
+		var thick := 1.12 if i < 2 else 1.0
+		var thigh := limb(MeshUtil.cached(k + "thigh%d" % (i / 2), func(st: SurfaceTool):
+			boulder(st, Transform3D(Basis(), Vector3(0, -3.9, 0)), Vector3(5.6, 11.6, 6.2) * Vector3(thick, 1, thick), c.lightened(0.05), 170 + i, 7)
+			boulder(st, Transform3D(Basis(), Vector3(0, -BONE[0], 0)), Vector3(4.6, 3.8, 4.6), g, 175, 6)), self)
+		var shin := limb(MeshUtil.cached(k + "shin%d" % (i / 2), func(st: SurfaceTool):
+			boulder(st, Transform3D(Basis(), Vector3(0, -4.3, 0)), Vector3(4.6, 9.8, 4.8) * Vector3(thick, 1, thick), c, 180 + i, 7)
+			spike(st, Vector3(0, -0.4, 1.2), Vector3(0, 1.6, 4.8), 2.2, c.lightened(0.14))
+			boulder(st, Transform3D(Basis(), Vector3(0, -8.6, -0.6)), Vector3(6.2, 3.0, 7.0) * thick, c.lightened(0.07), 190 + i, 7)
+			for a: float in [-0.5, 0.0, 0.5]:
+				spike(st, Vector3(sin(a) * 2.6, -8.9, -cos(a) * 2.9), Vector3(sin(a) * 5.2, -9.7, -cos(a) * 5.8), 1.5, Color(0.78, 0.74, 0.66))), self)
+		_legs.append([thigh, shin, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, -1.0])
+
+func middle() -> Vector3:
+	return _spine[0].global_position if not _spine.is_empty() else home
+
+func _fwd() -> Vector3:
+	return Vector3(-sin(yaw), 0, -cos(yaw))
+
+func _turned(v: Vector3) -> Vector3:
+	return v.rotated(Vector3.UP, yaw)
+
+# ---------------------------------------------------------------- life
+
+func live(dt: float) -> void:
+	match state:
+		WAKING:
+			visible = false
+			scene.add_trauma(dt * 0.9 * near())
+			if int(age * 6.0) != int((age - dt) * 6.0):
+				var a := randf() * TAU
+				scene.fx.puff(Vector3(home.x + cos(a) * 12.0, City.height(home.x, home.z) + 0.5, home.z + sin(a) * 12.0), 1.6, 8)
+			if age > 4.0:
+				_start_rising()
+		RISING: _rise(dt)
+		HUNT: _hunt(dt)
+		DYING: _die(dt)
+	_fly_balls(dt)
+
+func _start_rising() -> void:
+	state = RISING
+	age = 0.0
+	visible = true
+	at = Vector3(home.x, 0, home.z)
+	var first := prey(at, Vector3.ZERO, 150.0)
+	var to := (first.pos - at) if first else -at
+	yaw = atan2(-to.x, -to.z)
+	for i in TAIL:
+		_tail_at[i] = home + Vector3(0, -6.0 * i, 0)
+	scene.sfx.play("collapse_rumble", at, 6.0, 0.6, 0.2)
+
+## Up the shaft with its claws in the walls, over the edge, and there it stands.
+func _rise(dt: float) -> void:
+	var top := City.height(home.x, home.z)
+	var u := clampf(age / RISE, 0.0, 1.0)
+	var up := smoothstep(0.0, 0.72, u)
+	var out := smoothstep(0.55, 1.0, u)
+	at = Vector3(home.x, 0, home.z) + _fwd() * 27.0 * out
+	_y = lerpf(home.y, top + HIP + 5.0 * sin(out * PI), up)
+	_tilt = Vector2(lerpf(1.25, 0.0, smoothstep(0.55, 0.95, u)), sin(age * 5.0) * 0.08 * (1.0 - out))
+	_gape = 0.5 + 0.5 * sin(age * 2.0)
+	var k := int(up * 6.0)
+	if k != int(smoothstep(0.0, 0.72, clampf((age - dt) / RISE, 0.0, 1.0)) * 6.0) and k < 6:
+		scene.terrain.carve(Vector3(home.x, lerpf(home.y, top, k / 6.0) + 3.0, home.z), 10.0, true)
+		scene.add_trauma(0.25 * near())
+	if u > 0.5 and _again == 0:   # the street bursts open
+		_again = 1
+		scene.terrain.slump(Vector3(home.x, top - 14.0, home.z), 11.0)
+		scene.blast_fx.ground_blast(Vector3(home.x, top, home.z), 11.0)
+		scene.blast_fx.rubble(Vector3(home.x, top, home.z), 11.0, City.ground_kind, func(_p): return true)
+		scene.sfx.play("explosion", at, 6.0, 0.6, 0.05)
+		scene.response.trouble(Vector3(home.x, 0, home.z), 16.0, 12.0)
+		scene.response.say(Lang.f("A giant beast has come out of the ground at %s!", [Lang.place(home)]), "beast", 1.0)
+		scene.people.flee(at, 130.0)
+		roar()
+	_pose(dt)
+	var x := _frame()
+	for i in 4:
+		var l: Array = _legs[i]
+		var reach: Vector3 = FEET[i] + Vector3(0, -HIP + 3.0 + 3.5 * sin(age * 6.0 + i * PI * 0.5), 0)
+		l[2] = x * reach
+		if out > 0.6:            # the feet find the street
+			var f: Vector3 = at + _turned(FEET[i])
+			l[2] = (l[2] as Vector3).lerp(Vector3(f.x, ground(f.x, f.z), f.z), smoothstep(0.6, 1.0, out))
+		_draw_leg(i, x)
+	if u >= 1.0:
+		state = HUNT
+		age = 0.0
+		_again = 0
+		for l in _legs:
+			l[5] = -1.0
+		scene.add_trauma(0.8 * near())
+
+func _hunt(dt: float) -> void:
+	_spit -= dt * (1.0 + 1.5 * (1.0 - health / most))
+	_scared -= dt
+	if _scared < 0.0:
+		_scared = 1.2
+		scene.people.flee(at, 75.0)
+		scene.response.trouble(at, 3.0, 0.8)
+	if _goal and (scene.buildings.site.has(_goal) or scene.buildings.real.has(_goal) and _ruined(scene.buildings.real[_goal])):
+		_goal = null
+		_again = 0
+	if _goal == null and Engine.get_physics_frames() % 20 == 0:
+		_goal = prey(at, _fwd(), 230.0)
+	var want := 0.0
+	var turn := 0.0
+	var to := (_goal.pos if _goal else -at * 0.5) - at
+	to.y = 0.0
+	var off := wrapf(atan2(-to.x, -to.z) - yaw, -PI, PI)
+	var away := City.gap(_goal, at) if _goal else to.length()
+	if _strike >= 0.0:
+		_blow(dt)
+	elif _goal and away < 15.0 and absf(off) < 0.5:
+		_strike = 0.0
+		_side = -_side
+		if randf() < 0.4:
+			roar()
+	else:
+		turn = clampf(off, -1.0, 1.0) * 0.42
+		want = PACE * clampf(1.2 - absf(off) * 0.9, 0.12, 1.0) * lerpf(0.75, 1.0, health / most)
+		if _spit < 0.0 and absf(off) < 1.2:
+			_spit = randf_range(10.0, 16.0)
+			_vomit(at + _fwd() * randf_range(45.0, 80.0))
+	speed = move_toward(speed, want, dt * 4.0)
+	yaw += turn * dt
+	at += _fwd() * speed * dt
+	_smashed -= dt
+	if speed > 1.0 and _smashed < 0.0:       # straight through whatever is in the way
+		_smashed = 0.45
+		var nose := at + _fwd() * 17.0
+		scene.buildings.prepare(nose + _fwd() * 14.0, 7.0)
+		if not City.buildings_near(nose, 6.0).is_empty():
+			smash(Vector3(nose.x, 9.0 + randf() * 8.0, nose.z), 7.0, 0.8)
+	if Land.shore(at.x, at.z) > -14.0:       # it does not like the water
+		_goal = null
+		to = -at
+		yaw += clampf(wrapf(atan2(-to.x, -to.z) - yaw, -PI, PI), -1, 1) * dt
+	_walk(dt)
+	_pose(dt)
+	var x := _frame()
+	for i in 4:
+		_draw_leg(i, x)
+
+static func _ruined(s: Structure) -> bool:
+	return s.broken_count > s.links.size() * 0.3
+
+## A foreleg comes up and goes through the wall; every third time it turns round and lets the tail do it.
+func _blow(dt: float) -> void:
+	var was := _strike
+	_strike += dt
+	var hit_at := 0.62
+	if was < hit_at and _strike >= hit_at:
+		var p := at + _fwd() * 17.0 + _turned(Vector3(-_side * 4.0, 0, 0))
+		var high := clampf(_goal.size().y * randf_range(0.25, 0.7), 5.0, 22.0) if _goal else 10.0
+		smash(Vector3(p.x, high, p.z), 8.5, 1.5)
+		scene.add_trauma(0.4 * near())
+		scene.response.trouble(p, 6.0, 1.5)
+	if _strike > 1.5:
+		_strike = -1.0
+		_again += 1
+		if _again > 7:           # it will not fall: something else then
+			_again = 0
+			_goal = null
+
+func _walk(dt: float) -> void:
+	var fly := 0
+	for l in _legs:
+		if l[5] >= 0.0:
+			fly += 1
+	for i in 4:
+		var l: Array = _legs[i]
+		var rest := at + _turned(FEET[i])
+		if l[5] >= 0.0:
+			l[5] += dt / STEP
+			var k: float = minf(l[5], 1.0)
+			var to := rest + _fwd() * speed * 0.42
+			l[4] = Vector3(to.x, ground(to.x, to.z), to.z)
+			l[2] = (l[3] as Vector3).lerp(l[4], smoothstep(0.0, 1.0, k)) + Vector3(0, sin(k * PI) * 4.2, 0)
+			if k >= 1.0:
+				l[5] = -1.0
+				_stamp(l[2])
+		else:
+			var d := Vector2(l[2].x - rest.x, l[2].z - rest.z).length()
+			var pair: Array = _legs[3 - i]      # the one diagonally opposite may be in the air with it
+			if (d > 4.2 and (fly == 0 or fly == 1 and pair[5] >= 0.0)) or d > 9.0:
+				l[3] = l[2]
+				l[5] = 0.0
+				fly += 1
+
+func _stamp(p: Vector3) -> void:
+	scene.add_trauma(0.16 * near())
+	scene.sfx.play("beast_step", p, 2.0, tone, 0.1)
+	scene.fx.puff(p + Vector3(0, 0.4, 0), 1.7, 9)
+	scene.trample(p, 4.6)
+	if City.ground_kind(p) < 2 and randf() < 0.5:
+		scene.terrain.carve(p + Vector3(0, 0.6, 0), 2.7, true)      # the road gives way
+
+func _frame() -> Transform3D:
+	return Transform3D(Basis(Vector3.UP, yaw) * Basis.from_euler(Vector3(_tilt.x, 0, _tilt.y)), Vector3(at.x, _y, at.z) + _shake)
+
+func _pose(dt: float) -> void:
+	_shake = _shake.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * dt))
+	if state == HUNT:
+		var h := 0.0
+		for l in _legs:
+			h += (l[2] as Vector3).y * 0.25
+		var f: float = (_legs[0][2].y + _legs[1][2].y - _legs[2][2].y - _legs[3][2].y) * 0.5
+		var s: float = (_legs[0][2].y + _legs[2][2].y - _legs[1][2].y - _legs[3][2].y) * 0.5
+		var rear := 0.0
+		if _strike >= 0.0:
+			rear = 0.34 * sin(clampf(_strike / 1.1, 0.0, 1.0) * PI)
+		_tilt = _tilt.lerp(Vector2(clampf(f / 22.0, -0.25, 0.25) + rear, clampf(-s / 16.0, -0.15, 0.15)), 1.0 - exp(-5.0 * dt))
+		_y = lerpf(_y, h + HIP + rear * 7.0, 1.0 - exp(-5.0 * dt))
+		var open := 0.75 if scene.t - _voice < 2.2 else (0.9 if _spit > 90.0 else 0.12 + 0.06 * sin(age * 1.7))
+		_gape = lerpf(_gape, open, 1.0 - exp(-6.0 * dt))
+	var x := _frame()
+	var bend := clampf(_look * 0.5, -0.4, 0.4)
+	var sway := sin(age * 2.2) * 0.04 * speed / PACE
+	_spine[0].global_transform = x * Transform3D(Basis(Vector3.UP, sway), Vector3(0, 1.6, -8.4))
+	_spine[1].global_transform = x * Transform3D(Basis(), Vector3(0, 1.4, 0.4))
+	_spine[2].global_transform = x * Transform3D(Basis(Vector3.UP, -sway), Vector3(0, 0.6, 8.8))
+	var to := 0.0
+	if _goal and state == HUNT:
+		to = clampf(wrapf(atan2(-(_goal.pos.x - at.x), -(_goal.pos.z - at.z)) - yaw, -PI, PI), -0.7, 0.7)
+	_look = lerpf(_look, to + 0.12 * sin(age * 0.9), 1.0 - exp(-2.0 * dt))
+	_head.global_transform = x * Transform3D(Basis(Vector3.UP, bend + _look * 0.6) * Basis(Vector3.RIGHT, 0.10 * sin(age * 1.3) - 0.08 + _gape * 0.12 - _tilt.x * 0.4), Vector3(-sin(bend) * 5.0, 3.6, -17.4))
+	_jaw.rotation.x = -_gape * 0.75
+	_lamp.light_energy = _gape * 5.0
+	# the tail trails behind, segment by segment, and swings when it hits
+	var root := x * Vector3(0, 0.4, 13.6)
+	var back := x.basis.z
+	var swing := sin(age * 1.1) * 0.22 + (_side * 0.9 * sin(clampf(_strike / 1.3, 0.0, 1.0) * TAU) if _strike >= 0.0 else 0.0)
+	var last := root
+	for i in TAIL:
+		var d := back.rotated(Vector3.UP, swing * (0.35 + i * 0.16))
+		d.y = -0.10 - 0.05 * i if state != RISING else d.y
+		var goal := last + d.normalized() * 4.4
+		var p := _tail_at[i].lerp(goal, 1.0 - exp(-(9.0 - i * 0.7) * dt))
+		p = last + (p - last).normalized() * 4.4 if p.distance_to(last) > 0.1 else goal
+		var low := ground(p.x, p.z) + lerpf(3.4, 1.5, i / float(TAIL - 1)) if state != RISING else -INF
+		p.y = maxf(p.y, low)
+		_tail_at[i] = p
+		_tail[i].global_transform = Transform3D(Basis.looking_at(last - p, Vector3.UP if absf((p - last).normalized().y) < 0.95 else x.basis.y), (last + p) * 0.5)
+		last = p
+	if state == HUNT and _strike > 0.5 and _strike < 0.9 and Engine.get_physics_frames() % 12 == 0:
+		if not City.buildings_near(last, 4.0).is_empty():
+			smash(last + Vector3(0, 3, 0), 5.5)
+
+func _draw_leg(i: int, x: Transform3D) -> void:
+	var l: Array = _legs[i]
+	var h := x * (HIPS[i] as Vector3)
+	var f: Vector3 = l[2] + Vector3(0, 1.0, 0)
+	var out := _turned(Vector3(signf(HIPS[i].x) * 0.75, 0.25, -0.6 if i < 2 else 0.9))
+	if _strike >= 0.0 and i == (0 if _side > 0.0 else 1):      # the claw that strikes
+		var k := clampf(_strike / 1.2, 0.0, 1.0)
+		var a: Vector3 = x * Vector3(HIPS[i].x * 1.9, 7.0, -13.0)
+		var b: Vector3 = x * Vector3(-HIPS[i].x * 0.5, -5.0, -20.0)
+		var p := f.lerp(a, smoothstep(0.0, 0.35, k)).lerp(b, smoothstep(0.38, 0.55, k)).lerp(f, smoothstep(0.7, 1.0, k))
+		f = p
+	var reach: float = BONE[0] + BONE[1] - 0.3
+	if f.distance_to(h) > reach:
+		f = h + (f - h).normalized() * reach
+	var n := knee(h, f, BONE[0], BONE[1], out)
+	l[0].global_transform = along(h, n, _fwd())
+	l[1].global_transform = along(n, f, _fwd())
+
+# ---------------------------------------------------------------- burning rock
+
+func _vomit(to: Vector3) -> void:
+	roar(1.1)
+	for i in 3:
+		get_tree().create_timer(0.5 + i * 0.28, false, true).timeout.connect(func():
+			if not alive():
+				return
+			var m := MeshInstance3D.new()
+			m.mesh = MeshUtil.cached("lavaball%s" % glow.to_html(), func(st: SurfaceTool):
+				boulder(st, Transform3D(), Vector3.ONE * 2.6, glow, 7, 6)
+				boulder(st, Transform3D(Basis(), Vector3(0.5, 0.5, 0.3)), Vector3.ONE * 1.8, skin, 8, 5))
+			m.material_override = MeshUtil.indoor_material()
+			add_child(m)
+			m.global_position = _head.global_transform * Vector3(0, -1.6, -8.0)
+			var goal := to + Vector3(randf_range(-14, 14), 0, randf_range(-14, 14))
+			var time := 2.0
+			var v := (goal - m.global_position) / time + Vector3(0, 9.0 * time, 0)
+			_balls.append([m, v])
+			scene.sfx.play("rocket", m.global_position, 0.0, 0.7, 0.1))
+
+func _fly_balls(dt: float) -> void:
+	for i in range(_balls.size() - 1, -1, -1):
+		var b: Array = _balls[i]
+		var m: MeshInstance3D = b[0]
+		var from := m.global_position
+		b[1] += Vector3(0, -18.0, 0) * dt
+		var to: Vector3 = from + b[1] * dt
+		m.global_position = to
+		m.rotation += Vector3(4, 3, 0) * dt
+		if Engine.get_physics_frames() % 4 == 0:
+			scene.fx.puff(from, 0.9, 3)
+		var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to))
+		if hit and not hit.collider.has_meta("beast") or to.y < -8.0:
+			_balls.remove_at(i)
+			m.queue_free()
+			var p: Vector3 = hit.position if hit else to
+			scene.detonate(p, 3.5)
+			scene.burn(p, 9.0, 4)
+
+# ---------------------------------------------------------------- the end
+
+func flinch(at_: Vector3, power: float) -> void:
+	var d := middle() - at_
+	d.y = 0.0
+	_shake += d.normalized() * minf(power / 90.0, 2.5)
+	speed *= 0.4
+	_strike = -1.0
+
+## Some of the spires break off and fall into the street.
+func wound(_at: Vector3) -> void:
+	for k in 3:
+		if _spikes.is_empty():
+			return
+		var s: MeshInstance3D = _spikes.pop_at(randi() % _spikes.size())
+		var b: RigidBody3D = scene._body(6.0, false)
+		scene._solid(b, Vector3(1.8, 4.5, 1.8), Vector3(0, 2.0, 0))
+		b.global_transform = s.global_transform.orthonormalized()
+		s.reparent(b)
+		b.linear_velocity = Vector3(randf_range(-9, 9), randf_range(6, 12), randf_range(-9, 9))
+		b.angular_velocity = Vector3(randf_range(-3, 3), 0, randf_range(-3, 3))
+		b.reset_physics_interpolation()
+		scene._loose.append(b)
+	scene.fx.explosion(middle() + Vector3(0, 5, 0), 4.0, scene.night, false)
+
+func fall() -> void:
+	_strike = -1.0
+	_goal = null
+
+## The legs fold, it goes down on its side, and the fire in it goes out.
+func _die(dt: float) -> void:
+	speed = move_toward(speed, 0.0, dt * 6.0)
+	at += _fwd() * speed * dt
+	var k := clampf(age / 2.6, 0.0, 1.0)
+	var e := k * k
+	var low := ground(at.x, at.z)
+	_y = lerpf(low + HIP, low + 4.6, e)
+	_tilt = Vector2(-0.10 * sin(k * PI), 0.34 * e * _side)
+	_gape = lerpf(_gape, 0.4, dt * 2.0)
+	_pose(dt)
+	var x := _frame()
+	_head.global_transform = _head.global_transform.translated(Vector3(0, -minf(_head.global_position.y - ground(_head.global_position.x, _head.global_position.z) - 2.6, 9.0 * e), 0))
+	for i in 4:
+		var f := at + _turned((FEET[i] as Vector3) * Vector3(1.0 + 0.75 * e, 0, 1.0 + 0.25 * e))
+		_legs[i][2] = (_legs[i][2] as Vector3).lerp(Vector3(f.x, ground(f.x, f.z), f.z), 1.0 - exp(-4.0 * dt))
+		_draw_leg(i, x)
+	if k >= 1.0:
+		for m: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+			m.material_override = MeshUtil.dark_material()      # nothing glows any more
+		_lamp.light_energy = 0.0
+		for i in 4:              # the legs belong to the pieces the cleaners take away
+			for j in 2:
+				_legs[i][j].reparent(_spine[0] if i < 2 else _spine[2])
+		scene.add_trauma(1.0 * near())
+		scene.sfx.play("beast_step", at, 8.0, 0.6, 0.0)
+		scene.sfx.play("collapse_rumble", at, 6.0, 0.7, 0.0)
+		scene.trample(at, 14.0)
+		smash(at + Vector3(0, 3, 0), 11.0, 0.6)
+		for i in 9:
+			scene.fx.puff(at + Vector3(cos(i * 0.7) * 12.0, 1.0, sin(i * 0.7) * 12.0), 2.8, 12, true)
+		dead()

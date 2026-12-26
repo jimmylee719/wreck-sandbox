@@ -16,52 +16,77 @@ const LEVELS := ["All quiet", "Accident", "Emergency", "Major disaster", "Army c
 const BUTTONS := [["day", "N", "Day / night"], ["clock", "T", "Clock"], ["slow", "␣", "Slow motion"], ["below", "V", "Under the street"], ["inside", "B", "Look inside"],
 	["tv", "C", "News camera"], ["scene", "G", "Go to the scene"], ["shake", "K", "Shake"], ["mute", "M", "Sound"], ["reset", "R", "Start over"]]
 
-class Icon extends Control:      # a weapon, drawn with a few flat shapes
-	var kind := 0
+class Sign extends Control:      # the small sign on a button on the left
+	var what := ""
+	var on := false:
+		set(v):
+			if v != on:
+				on = v
+				queue_redraw()
 	func _draw() -> void:
 		var o := size * 0.5
-		var body := Color(0.55, 0.62, 0.60)
-		var band := Color(0.99, 0.79, 0.22)
-		var bomb := func(c: Vector2, s: float) -> void:
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-7, -14) * s, c + Vector2(7, -14) * s, c + Vector2(8, 6) * s, c + Vector2(0, 17) * s, c + Vector2(-8, 6) * s]), body)
-			draw_rect(Rect2(c + Vector2(-8, -4) * s, Vector2(16, 4) * s), band)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(-10, -20) * s, c + Vector2(10, -20) * s, c + Vector2(5, -13) * s, c + Vector2(-5, -13) * s]), body.darkened(0.25))
-		match kind:
-			0: bomb.call(o, 0.75)
-			1: bomb.call(o, 1.15)
-			2:
-				bomb.call(o + Vector2(0, -5), 1.0)
+		var c := GOLD if on else Color(0.86, 0.90, 0.97)
+		var d := Color(c, 0.38)
+		match what:
+			"day":
+				if on:
+					draw_circle(o, 7.5, c, true, -1.0, true)
+					draw_circle(o + Vector2(3.8, -2.6), 6.6, Color(0.12, 0.16, 0.25), true, -1.0, true)
+				else:
+					draw_circle(o, 4.8, c, true, -1.0, true)
+					for k in 8:
+						var v := Vector2.from_angle(k * TAU / 8)
+						draw_line(o + v * 7.0, o + v * 9.8, c, 2.0, true)
+			"clock":
+				draw_arc(o, 8.2, 0, TAU, 28, c, 2.0, true)
+				draw_line(o, o + Vector2(0, -5.2), c, 2.0, true)
+				draw_line(o, o + Vector2(3.8, 2.0), c, 2.0, true)
+			"slow":
+				for k in 2:
+					draw_colored_polygon(PackedVector2Array([o + Vector2(-8 + k * 8, -6.5), o + Vector2(k * 8, 0), o + Vector2(-8 + k * 8, 6.5)]), c if k else d)
+				draw_line(o + Vector2(-9, 9.5), o + Vector2(9, 9.5), c, 1.6, true)
+			"below":
 				for k in 3:
-					draw_rect(Rect2(o + Vector2(-20 + k * 4, 13 + k * 4), Vector2(40 - k * 8, 2.5)), Color(0.62, 0.42, 0.28))
-			3:
-				for k in 7:
-					bomb.call(o + Vector2((k % 4 - 1.5) * 13 + (6 if k > 3 else 0), -9 if k < 4 else 11), 0.42)
-			4:
-				var g := Color(0.62, 0.70, 0.68)
-				draw_colored_polygon(PackedVector2Array([o + Vector2(-26, -10), o + Vector2(-4, -15), o + Vector2(0, -24), o + Vector2(4, -15), o + Vector2(26, -10), o + Vector2(26, -6), o + Vector2(4, -7), o + Vector2(0, 0), o + Vector2(-4, -7), o + Vector2(-26, -6)]), g)
-				for k in 3:
-					bomb.call(o + Vector2((k - 1) * 14, 12), 0.42)
-			5:
-				draw_colored_polygon(PackedVector2Array([o + Vector2(0, -22), o + Vector2(9, -6), o + Vector2(14, 6), o + Vector2(8, 18), o + Vector2(-8, 18), o + Vector2(-14, 6), o + Vector2(-8, -4)]), Color(0.96, 0.42, 0.12))
-				draw_colored_polygon(PackedVector2Array([o + Vector2(1, -6), o + Vector2(8, 8), o + Vector2(4, 18), o + Vector2(-5, 18), o + Vector2(-7, 7)]), Color(1.0, 0.82, 0.30))
-			6:
-				draw_set_transform(o, 0.8)
-				draw_colored_polygon(PackedVector2Array([Vector2(-5, 14), Vector2(-5, -12), Vector2(0, -22), Vector2(5, -12), Vector2(5, 14)]), Color(0.93, 0.93, 0.92))
-				draw_rect(Rect2(-5, -10, 10, 4), Color(0.90, 0.25, 0.20))
-				draw_colored_polygon(PackedVector2Array([Vector2(-12, 17), Vector2(-5, 5), Vector2(5, 5), Vector2(12, 17)]), body)
-				draw_colored_polygon(PackedVector2Array([Vector2(-4, 17), Vector2(4, 17), Vector2(0, 28)]), Color(1.0, 0.66, 0.2))
-				draw_set_transform(Vector2.ZERO)
-			7:
-				for k in 4:
-					draw_rect(Rect2(o + Vector2(-19 + k * 10, -8), Vector2(8, 26)), Color(0.86, 0.22, 0.17))
-				draw_rect(Rect2(o + Vector2(-21, 1), Vector2(42, 6)), Color(0.15, 0.17, 0.2))
-				draw_polyline(PackedVector2Array([o + Vector2(0, -8), o + Vector2(3, -16), o + Vector2(12, -18)]), Color(0.8, 0.8, 0.78), 2.0)
-				draw_circle(o + Vector2(13, -19), 4.0, band)
+					var y := -5.0 + k * 5.0
+					draw_polyline(PackedVector2Array([o + Vector2(-9, y), o + Vector2(0, y + 4.2), o + Vector2(9, y)]), c if k == 0 else Color(c, 0.7 - k * 0.2), 2.0, true)
+				draw_colored_polygon(PackedVector2Array([o + Vector2(-9, -5), o + Vector2(0, -9.4), o + Vector2(9, -5), o + Vector2(0, -0.8)]), c)
+			"inside":
+				draw_rect(Rect2(o + Vector2(-8, -9), Vector2(11, 18)), c, false, 1.8, true)
+				for k in 6:
+					draw_rect(Rect2(o + Vector2(-5.6 + (k % 2) * 4.2, -6.4 + (k / 2) * 4.6), Vector2(2.4, 2.6)), d)
+				draw_circle(o + Vector2(4.6, 3.4), 4.4, Color(0.12, 0.16, 0.25), true, -1.0, true)
+				draw_arc(o + Vector2(4.6, 3.4), 4.2, 0, TAU, 18, c, 2.0, true)
+				draw_line(o + Vector2(7.6, 6.6), o + Vector2(10.2, 9.6), c, 2.6, true)
+			"tv":
+				draw_rect(Rect2(o + Vector2(-9.5, -4.5), Vector2(12.5, 11)), c, true)
+				draw_colored_polygon(PackedVector2Array([o + Vector2(4.2, 1), o + Vector2(10, -3.4), o + Vector2(10, 5.4)]), c)
+				for k in 2:
+					draw_circle(o + Vector2(-6 + k * 6, -7), 2.6, c, false, 1.8, true)
+			"scene":
+				draw_colored_polygon(PackedVector2Array([o + Vector2(0, 10), o + Vector2(-5.6, 0.6), o + Vector2(5.6, 0.6)]), c)
+				draw_circle(o + Vector2(0, -2.6), 6.6, c, true, -1.0, true)
+				draw_circle(o + Vector2(0, -2.6), 2.6, Color(0.12, 0.16, 0.25), true, -1.0, true)
+			"shake":
+				draw_rect(Rect2(o + Vector2(-4, -7), Vector2(8, 14)), c, false, 2.0, true)
+				for s: float in [-1.0, 1.0]:
+					draw_arc(o + Vector2(s * 3, 0), 6.4, -0.7 if s > 0 else PI - 0.7, 0.7 if s > 0 else PI + 0.7, 8, c, 1.8, true)
+			"mute":
+				draw_colored_polygon(PackedVector2Array([o + Vector2(-9, -3), o + Vector2(-5, -3), o + Vector2(0, -7.5), o + Vector2(0, 7.5), o + Vector2(-5, 3), o + Vector2(-9, 3)]), c)
+				for k in 2:
+					draw_arc(o + Vector2(1, 0), 4.4 + k * 4.0, -0.8, 0.8, 10, c if on else d, 1.8, true)
+			"reset":
+				draw_arc(o, 7.4, -0.9, TAU - 1.9, 26, c, 2.2, true)
+				draw_colored_polygon(PackedVector2Array([o + Vector2(2.4, -10.6), o + Vector2(9.0, -6.6), o + Vector2(2.6, -2.6)]), c)
 
+const EVENT := 100               # numbers from here on are events (events.gd)
 var weapon := 1
 var clock: Label
 var who: Label
-var _cards: Array[Button] = []
+var _cards: Array[Button] = []     # weapons, then events
+var _tabs: Array[Button] = []
+var _rowbox: Array[HBoxContainer] = []
+var _last := [1, EVENT]          # what was chosen on each page
+var icons: Icons
 var _hint: Label
 var _hint_box: PanelContainer
 var _tool := {}                  # what -> Button
@@ -158,54 +183,177 @@ func _build_weapons() -> void:
 	_hint = _label(18)
 	_hint_box.add_child(_hint)
 	col.add_child(_hint_box)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 6)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(row)
-	for i in Arsenal.LIST.size():
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(112, 98)
-		b.pressed.connect(func():
-			choose(i)
-			chosen.emit(i))
-		b.mouse_entered.connect(func():
-			_hover = i
-			_say_hint())
-		b.mouse_exited.connect(func():
-			_hover = -1
-			_say_hint())
-		row.add_child(b)
-		var ic := Icon.new()
-		ic.kind = i
-		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		ic.offset_bottom = -28
-		b.add_child(ic)
-		var key := _label(18, DIM)
-		key.text = str(i + 1)
-		key.position = Vector2(9, 4)
-		b.add_child(key)
-		var name := _label(18)
-		name.text = Lang.t(Arsenal.LIST[i][0])
-		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		name.offset_top = -31
-		name.offset_bottom = -5
-		if not Lang.zh:
-			name.add_theme_font_size_override("font_size", 15)
-		b.add_child(name)
-		_cards.append(b)
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 6)
+	tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(tabs)
+	for k in 2:
+		var t := Button.new()
+		t.text = Lang.t(["Weapons", "Events"][k])
+		t.add_theme_font_size_override("font_size", 18)
+		t.custom_minimum_size = Vector2(130, 0)
+		t.pressed.connect(func(): _page(k))
+		tabs.add_child(t)
+		_tabs.append(t)
+	var tab := _label(15)
+	tab.text = "Tab"
+	tab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tab.size_flags_vertical = Control.SIZE_FILL
+	var chip := PanelContainer.new()      # like the key chips on the left
+	chip.add_theme_stylebox_override("panel", _box(NAVY, Color.TRANSPARENT, 5))
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(tab)
+	tabs.add_child(chip)
+	icons = Icons.new()
+	add_child(icons)
+	for page in 2:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 6)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(row)
+		_rowbox.append(row)
+		var list: Array = Arsenal.LIST if page == 0 else Events.LIST
+		for i in list.size():
+			row.add_child(_card(list[i][0], i, i + page * EVENT, "%s%d" % ["we"[page], i]))
+
+## One thing to choose: its picture, its name, its key.
+func _card(title: String, i: int, id: int, shot: String) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(128, 116)
+	b.clip_contents = true
+	b.pressed.connect(func():
+		choose(id)
+		chosen.emit(id))
+	b.mouse_entered.connect(func():
+		_hover = id
+		_say_hint())
+	b.mouse_exited.connect(func():
+		_hover = -1
+		_say_hint())
+	var pic := TextureRect.new()
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pic.offset_left = 3
+	pic.offset_right = -3
+	pic.offset_top = 3
+	pic.offset_bottom = -25
+	b.add_child(pic)
+	icons.want(shot, func(t): pic.texture = t)
+	var band := Panel.new()
+	var dark := StyleBoxFlat.new()
+	dark.bg_color = Color(0.04, 0.06, 0.11, 0.86)
+	dark.corner_radius_bottom_left = 6
+	dark.corner_radius_bottom_right = 6
+	band.add_theme_stylebox_override("panel", dark)
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	band.offset_left = 2
+	band.offset_right = -2
+	band.offset_top = -29
+	band.offset_bottom = -2
+	b.add_child(band)
+	var name := _label(18)
+	name.text = Lang.t(title)
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	name.offset_top = -29
+	name.offset_bottom = -3
+	if not Lang.zh:
+		name.add_theme_font_size_override("font_size", 15)
+	b.add_child(name)
+	b.add_child(_chip(str(i + 1), Vector2(6, 6)))
+	b.set_meta("id", id)
+	_cards.append(b)
+	return b
+
+## A key, as it looks on the keyboard.
+func _chip(key: String, at: Vector2) -> PanelContainer:
+	var p := PanelContainer.new()
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.90, 0.92, 0.96)
+	s.set_corner_radius_all(4)
+	s.border_color = Color(0.55, 0.60, 0.70)
+	s.border_width_bottom = 2
+	s.content_margin_left = 6
+	s.content_margin_right = 6
+	p.add_theme_stylebox_override("panel", s)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.position = at
+	var l := _label(14, Color(0.10, 0.13, 0.20))
+	l.text = key
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p.add_child(l)
+	return p
+
+## Weapons or events?
+func _page(k: int) -> void:
+	choose(_last[k])
+	chosen.emit(weapon)
+
+func turn() -> void:
+	_page(0 if weapon >= EVENT else 1)
+
+## Number key `n` on the page that is open.
+func pick(n: int) -> void:
+	if weapon < EVENT:
+		choose(n)
+	elif n < Events.LIST.size():
+		choose(EVENT + n)
 
 func _say_hint() -> void:
 	var i := _hover if _hover >= 0 else weapon
-	_hint.text = "%s — %s" % [Lang.t(Arsenal.LIST[i][0]), Lang.t(Arsenal.LIST[i][1])]
+	var what: Array = Events.LIST[i - EVENT] if i >= EVENT else Arsenal.LIST[i]
+	_hint.text = "%s — %s" % [Lang.t(what[0]), Lang.t(what[1])]
 
 func choose(i: int) -> void:
 	weapon = i
-	for k in _cards.size():
-		_style(_cards[k], k == i)
+	var page := 1 if i >= EVENT else 0
+	_last[page] = i
+	for b in _cards:
+		_style(b, b.get_meta("id") == i)
+	for k in 2:
+		_rowbox[k].visible = k == page
+		_style(_tabs[k], k == page)
+		_tabs[k].add_theme_color_override("font_color", GOLD if k == page else DIM)
 	_say_hint()
+
+var _boss: VBoxContainer
+var _boss_name: Label
+var _boss_bar: Panel
+
+## The strength of what has come out of the ground, at the top of the screen. An empty name hides it.
+func boss(name: String, share: float) -> void:
+	if _boss == null:
+		_boss = VBoxContainer.new()
+		_boss.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		_boss.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_boss.offset_top = 16
+		_boss.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_root.add_child(_boss)
+		_boss_name = _label(24)
+		_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_boss_name.add_theme_constant_override("outline_size", 8)
+		_boss_name.add_theme_color_override("font_outline_color", Color(0.07, 0.10, 0.17))
+		_boss.add_child(_boss_name)
+		var back := Panel.new()
+		back.custom_minimum_size = Vector2(460, 20)
+		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		back.add_theme_stylebox_override("panel", _box(NAVY, EDGE, 0))
+		_boss.add_child(back)
+		_boss_bar = Panel.new()
+		_boss_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_boss_bar.position = Vector2(4, 4)
+		_boss_bar.add_theme_stylebox_override("panel", _box(RED, Color.TRANSPARENT, 0))
+		back.add_child(_boss_bar)
+	_boss.visible = name != ""
+	_boss_name.text = name
+	_boss_bar.size = Vector2(452.0 * clampf(share, 0.0, 1.0), 12)
 
 func _build_status() -> void:
 	_status = PanelContainer.new()
@@ -272,28 +420,37 @@ func _build_tools() -> void:
 	_root.add_child(v)
 	for t in BUTTONS:
 		var b := Button.new()
-		b.text = "%s  %s" % [t[1], Lang.t(t[2])]
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(176, 0)
-		b.add_theme_font_size_override("font_size", 18)
+		b.custom_minimum_size = Vector2(196, 32)
 		_style(b, false)
-		for s in ["normal", "hover", "pressed"]:
-			var box: StyleBoxFlat = b.get_theme_stylebox(s)
-			box.set_content_margin_all(4)
-			box.content_margin_left = 11
+		var mark_ := Sign.new()
+		mark_.what = t[0]
+		mark_.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mark_.position = Vector2(7, 4)
+		mark_.size = Vector2(24, 24)
+		b.add_child(mark_)
+		var l := _label(17)
+		l.text = Lang.t(t[2])
+		l.position = Vector2(40, 3)
+		b.add_child(l)
+		var chip := _chip(t[1], Vector2.ZERO)
+		chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+		chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		chip.offset_left = -7
+		chip.offset_right = -7
+		b.add_child(chip)
+		b.set_meta("sign", mark_)
+		b.set_meta("label", l)
 		b.pressed.connect(func(): pressed.emit(t[0]))
 		v.add_child(b)
 		_tool[t[0]] = b
 
-## A button that is switched on is lit; `text` replaces its label.
-func mark(what: String, on: bool, text := "") -> void:
+## A button that is switched on is lit.
+func mark(what: String, on: bool) -> void:
 	var b: Button = _tool[what]
 	if b.get_meta("on", false) != on:
 		b.set_meta("on", on)
-		b.add_theme_color_override("font_color", GOLD if on else PALE)
-	if text != "" and b.get_meta("text", "") != text:
-		b.set_meta("text", text)
-		b.text = text
+		b.get_meta("sign").on = on
+		b.get_meta("label").add_theme_color_override("font_color", GOLD if on else PALE)
 
 func charges(n: int) -> void:
 	_fuse.visible = n > 0

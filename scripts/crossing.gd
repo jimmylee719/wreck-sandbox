@@ -2,7 +2,7 @@ extends Node3D
 ## C01–C09, C13, C14: a city district on an island, from the rooftops down to the bedrock. Drop bombs on it.
 ##   godot --path . res://crossing.tscn
 ## For recordings and tests (after `--`):  --drop=x,z,size@t   --shot=/path.png@t   --cam=yaw,pitch,dist,x,y,z
-##   --fire=weapon,x,z@t   --quit-after=s   --clean   --stats
+##   --fire=weapon,x,z@t   --quit-after=s   --clean   --stats   --follow=s (goes to the monster then)
 
 const SIZES := [4.0, 7.0, 11.0]
 const BARK := Color(0.42, 0.30, 0.20)
@@ -40,6 +40,8 @@ var menu: Menu
 var arsenal: Arsenal
 var fires: Fires
 var response: Response
+var war: War                          # the army against beasts and swarms
+var depths: Depths                    # what sleeps below
 var tv := false                  # looking through the camera of the news helicopter
 var _pick := false               # the next click looks into a building instead of bombing it
 var _asked: Array = []                 # where the player pointed to look into a building
@@ -57,6 +59,7 @@ var pitch := deg_to_rad(-38.0)
 var dist := 44.0
 var target := Vector3(0, 1.0, 0)
 var trauma := 0.0
+const SHAKE := 0.4               # more than this makes people dizzy
 var shake_strength := 1.0
 var slow := false
 var _shake_t := 0.0
@@ -70,6 +73,10 @@ var _fire: Array = []
 var _shots: Array = []
 var _stats := false
 var _clean := false
+var events: Events
+var daily: Daily
+var _seed := 0                    # where the beasts sleep: 0 somewhere else every time
+var _wakes: Array = []
 var _alone := false              # nobody comes to help (for tests of the destruction itself)
 var _peel := 0                   # layers of the street taken off to look inside
 var _quit_at := INF
@@ -77,6 +84,8 @@ var _frames := 0
 var _slowest: Array = []
 var _acc := 0.0
 var _seen := -1
+var _wild := 0                   # monsters that were loose at that time
+var _follow := INF               # test: press "scene" at this time
 var _train_sounds: Array[AudioStreamPlayer3D] = []
 var _rail_sounds: Array[AudioStreamPlayer3D] = []
 var _jet_sound: AudioStreamPlayer3D
@@ -192,6 +201,17 @@ func _ready() -> void:
 	people.terrain = terrain
 	people.traffic = traffic
 	add_child(people)
+	daily = Daily.new()
+	daily.life = city
+	daily.people = people
+	daily.terrain = terrain
+	daily.buildings = buildings
+	daily.scenery = scenery
+	daily.sfx = sfx
+	people.daily = daily
+	add_child(daily)
+	daily.setup()
+	traffic.daily = daily
 	park.setup()
 	people.setup()
 	traffic.people = people
@@ -286,6 +306,19 @@ func _ready() -> void:
 	response.enabled = not _alone
 	add_child(response)
 	response.setup()
+	war = War.new()
+	war.scene = self
+	war.enabled = not _alone
+	add_child(war)
+	war.setup()
+	depths = Depths.new()
+	depths.scene = self
+	add_child(depths)
+	depths.setup(_seed)
+	depths.woken.connect(war.add)
+	events = Events.new()
+	events.scene = self
+	add_child(events)
 	_build_menu()
 	if _open_at < Vector3.INF:
 		look_into(City.nearest(_open_at))
@@ -322,6 +355,11 @@ func _parse_args() -> void:
 			_open_at = Vector3(v.split_floats(",")[0], 0, v.split_floats(",")[1])
 		elif a.begins_with("--peel="):
 			_peel = int(v)
+		elif a.begins_with("--seed="):
+			_seed = int(v)
+		elif a.begins_with("--wake="):       # which,x,z@t
+			var p := v.get_slice("@", 0).split_floats(",")
+			_wakes.append([float(v.get_slice("@", 1)), int(p[0]), Vector3(p[1], 0, p[2])])
 		elif a == "--alone":
 			_alone = true
 		elif a.begins_with("--speed="):
@@ -330,8 +368,11 @@ func _parse_args() -> void:
 			tv = true
 		elif a == "--clean":
 			_clean = true
+		elif a.begins_with("--follow="):
+			_follow = float(a.get_slice("=", 1))
 		elif a == "--stats":
 			_stats = true
+			RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 
 # ---------------------------------------------------------------- the place
@@ -457,6 +498,7 @@ func _on_built(s: Structure) -> void:
 			railway.hit(b, force))
 	s.piece_released.connect(func(p: Piece):      # a wall that has come off has no electricity
 		if p.home:
+			s.unbale()
 			_piece_power(p, false))
 	var b: City.Building = City.buildings[s.home_seed - 1]
 	_tower_power(s, buildings.share(b))
@@ -534,6 +576,12 @@ func _street_things() -> Array:
 		scenery.add_mesh("fence%d" % k, _fence_mesh(k))
 	for f in Outskirts.fences:
 		scenery.add("fence", "fence%d" % f[2], f[0], f[1])
+	Daily.plan(city.use)
+	var props_ := Daily.props()
+	for k in props_:
+		scenery.add_mesh(k, MeshUtil.cached("prop_" + k, props_[k]))
+	for q in Daily.things:
+		scenery.add(q[0], q[1], q[2], q[3])
 	for l in City.lamps + Outskirts.lamps:
 		if Metro.blocked(l[0].x, l[0].z, 0.4):
 			continue
@@ -586,7 +634,7 @@ const HIDDEN := Transform3D(Basis(Vector3(0.0001, 0, 0), Vector3(0, 0.0001, 0), 
 
 ## The body of a street lamp, tree... once a blast comes near.
 func _real(i: Scenery.Item) -> RigidBody3D:
-	var b := _body({"lamp": 3.0, "signal": 4.0, "tree": 6.0, "palm": 5.0, "box": 4.0, "fence": 2.0}[i.kind], true)
+	var b := _body({"lamp": 3.0, "signal": 4.0, "tree": 6.0, "palm": 5.0, "box": 4.0, "fence": 2.0, "prop": 1.6}[i.kind], true)
 	match i.kind:
 		"lamp":
 			_solid(b, Vector3(0.3, 6.4, 0.3), Vector3(0, 3.2, 0))
@@ -595,6 +643,14 @@ func _real(i: Scenery.Item) -> RigidBody3D:
 			_solid(b, Vector3(0.62, 1.7, 0.36), Vector3(-3.5, 5.3, 0))
 		"box":
 			_solid(b, Vector3(6.0, 2.5, 2.4), Vector3.ZERO)
+		"prop":
+			if i.mesh in ["shelter", "swing"] or i.mesh.begins_with("stall"):
+				_solid(b, Vector3(3.2, 0.15, 1.2), Vector3(0, 2.4, 0))
+				for x: float in [-1.6, 1.6]:
+					_solid(b, Vector3(0.15, 2.3, 0.8), Vector3(x, 1.15, 0))
+			else:
+				var box := (scenery._meshes[i.mesh] as Mesh).get_aabb()
+				_solid(b, box.size * Vector3(0.9, 0.95, 0.9), box.get_center())
 		"fence":
 			_solid(b, Vector3(3.9, 1.0, 0.2), Vector3(0, 0.55, 0))
 		"tree":
@@ -626,25 +682,13 @@ func _solid(b: Node3D, size: Vector3, at: Vector3) -> void:
 	b.add_child(cs)
 
 func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
+	var kind := Fleet.any_kind()
 	var b := _body(5.0, false)
-	_solid(b, Vector3(1.85, 0.8, 4.3), Vector3(0, 0.62, 0))
-	_solid(b, Vector3(1.5, 0.6, 2.2), Vector3(0, 1.25, 0.1))
+	for s in Fleet.SHAPE.get(kind, Fleet.SHAPE.sedan):
+		_solid(b, s[0], s[1])
 	var mi := MeshInstance3D.new()
-	mi.mesh = MeshUtil.cached("sedan_%s" % col.to_html(), func(st: SurfaceTool):
-		var g := Color(0.13, 0.17, 0.22)
-		# side outline (z, y), extruded across: bonnet, windscreen, roof, boot
-		_extrude(st, [Vector2(-2.15, 0.35), Vector2(2.15, 0.35), Vector2(2.15, 0.82), Vector2(1.95, 0.95), Vector2(-0.95, 1.02), Vector2(-2.0, 0.92), Vector2(-2.15, 0.75)], 0.92, 0.92, col)
-		_extrude(st, [Vector2(-1.0, 1.0), Vector2(1.75, 0.94), Vector2(1.1, 1.50), Vector2(-0.35, 1.52)], 0.86, 0.70, g)
-		_extrude(st, [Vector2(-0.38, 1.50), Vector2(1.12, 1.48), Vector2(1.05, 1.57), Vector2(-0.3, 1.59)], 0.70, 0.68, col)
-		for z: float in [-1.35, 1.3]:
-			for x: float in [-0.86, 0.86]:
-				for k in 8:
-					var a0 := k / 8.0 * TAU
-					MeshUtil.add_box(st, Vector3(x, 0.34, z), Vector3(0.24, 0.26, 0.66), Color(0.09, 0.09, 0.10), Basis(Vector3.RIGHT, a0 * 0.5))
-				MeshUtil.add_box(st, Vector3(x * 1.13, 0.34, z), Vector3(0.05, 0.3, 0.3), Color(0.6, 0.62, 0.64))
-		for x: float in [-0.65, 0.65]:
-			MeshUtil.add_box(st, Vector3(x, 0.68, -2.15), Vector3(0.36, 0.16, 0.06), Color(1.0, 0.97, 0.85, 0.0))      # glows at night
-			MeshUtil.add_box(st, Vector3(x, 0.72, 2.15), Vector3(0.36, 0.14, 0.06), Color(0.75, 0.08, 0.06)))
+	mi.mesh = Fleet.civil(kind, col)
+	b.set_meta("kind", kind)
 	mi.visibility_range_end = 620.0
 	b.add_child(mi)
 	b.position = p
@@ -665,30 +709,6 @@ func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
 	l.visible = traffic != null and traffic.headlights
 	b.add_child(l)
 	return b
-
-## Side outline extruded along x; the top edge can be narrower (w1) than the bottom (w0).
-static func _extrude(st: SurfaceTool, pts: Array, w0: float, w1: float, col: Color) -> void:
-	var lo := INF
-	var hi := -INF
-	for p in pts:
-		lo = minf(lo, p.y)
-		hi = maxf(hi, p.y)
-	var l := []
-	var r := []
-	for p in pts:
-		var w := lerpf(w0, w1, (p.y - lo) / maxf(hi - lo, 0.01))
-		l.append(Vector3(-w, p.y, p.x))
-		r.append(Vector3(w, p.y, p.x))
-	var c := Vector3(0, (lo + hi) * 0.5, 0)
-	var n := pts.size()
-	for i in n:
-		var j := (i + 1) % n
-		var mid: Vector3 = (l[i] + r[j]) * 0.5 - c
-		BlastFx._face(st, [l[i], l[j], r[j]], mid, col)
-		BlastFx._face(st, [l[i], r[j], r[i]], mid, col)
-	for i in range(1, n - 1):
-		BlastFx._face(st, [l[0], l[i], l[i + 1]], Vector3.LEFT, col)
-		BlastFx._face(st, [r[0], r[i], r[i + 1]], Vector3.RIGHT, col)
 
 static func _boxes(list: Array) -> Works.Part:
 	var p := Works.Part.new()
@@ -899,6 +919,7 @@ func _wire_up() -> void:
 func _tower_power(s: Structure, share: float) -> void:
 	for p in s.pieces:
 		if is_instance_valid(p) and p.home and not p.released and p.lit != (p.rank < share):
+			s.unbale()
 			_piece_power(p, not p.lit)
 
 func _piece_power(p: Piece, on: bool) -> void:
@@ -936,10 +957,37 @@ func set_night(n: float) -> void:
 # ---------------------------------------------------------------- bombs
 
 func drop(at: Vector3, i: int) -> void:
-	arsenal.fall(at, 0.6 + SIZES[i] * 0.12, SIZES[i])
+	arsenal.fall(at, 0.6 + SIZES[i] * 0.12, SIZES[i], Callable(), 60.0, true, Arsenal.buster_mesh() if i == Arsenal.BUNKER else null)
+
+## Something heavy comes down here: cars and tanks are flattened, trees and lamps go over, people are thrown aside.
+func trample(c: Vector3, r: float) -> void:
+	war.trample(c, r)
+	response.squad.blast(c, r * 0.7)
+	for i in range(traffic.cars.size() - 1, -1, -1):
+		if not traffic.cars[i].waiting and traffic.cars[i].pos.distance_to(c) < r + 1.5:
+			traffic._wreck(i, Vector3.ZERO)
+	for i in range(country.cars.size() - 1, -1, -1):
+		if country.cars[i].pos.distance_to(c) < r + 1.5:
+			country._wreck(country.cars[i])
+	for p in people.list:
+		if p.state not in [People.AWAY, People.ABOARD, People.IDLE, People.FLY, People.CARRIED] and p.pos.distance_to(c) < r + 1.0 and absf(p.floor_y - c.y) < 4.0:
+			var out := (p.pos - c).normalized()
+			p.fear = c
+			people._throw(p, (out + Vector3(0, 0.8, 0)) * randf_range(5.0, 9.0))
+			p.harm = not p.duty and randf() < 0.35
+	scenery.ensure(c, r + 2.0)
+	for b in props:
+		if is_instance_valid(b) and b.freeze and b.global_position.distance_to(c) < r + 1.5:
+			var out := (b.global_position - c).normalized()
+			if b.has_meta("tree"):
+				_uproot(b, out)
+			else:
+				b.freeze = false
+				b.apply_central_impulse((out + Vector3(0, 0.4, 0)) * b.mass * 5.0)
 
 func detonate(p: Vector3, r: float) -> void:
 	bombs += 1
+	war.blast(p, r)
 	for k in int(r * 0.9):       # it goes through the rubble that lies there and into the ground
 		if terrain.solid_at(p - Vector3(0, k + 1.0, 0)):
 			p.y -= k
@@ -964,6 +1012,7 @@ func _sea_splash(p: Vector3, power: float) -> void:
 ## The hole is there: now everything on it, in it and around it reacts. Spread over a few ticks,
 ## so that a big blast does not freeze the picture.
 func _on_carved(c: Vector3, r: float) -> void:
+	depths.dug(c, r)
 	reacting += 1
 	var t0 := Time.get_ticks_usec()
 	scenery.ensure(c, r * 2.6 + 14.0)
@@ -1206,8 +1255,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
-				weapon = e.physical_keycode - KEY_1
-				menu.choose(weapon)
+				menu.pick(e.physical_keycode - KEY_1)
+				weapon = menu.weapon
+			KEY_TAB:
+				menu.turn()
+				weapon = menu.weapon
 			KEY_B:
 				_asked.append(get_viewport().get_mouse_position())
 			KEY_H:
@@ -1266,13 +1318,30 @@ func do(what: String) -> void:
 			arsenal.blow()
 		"tv":
 			tv = not tv and response.heli != null
-		"scene":                 # to the last disaster, and to the one before with the next click
-			if not response.list.is_empty():
-				_seen = (_seen + 1) % response.list.size()
-				var n: Response.Incident = response.list[-1 - _seen]
-				target = n.at
+		"scene":                 # to the monster that is loose, then to the last disaster, and to the one before with the next click
+			var list := []
+			list.append_array(depths.beasts.filter(func(b): return is_instance_valid(b) and b.seen()))
+			if is_instance_valid(events.swarm) and events.swarm.alive():
+				list.append(events.swarm)
+			var loose := list.size()
+			for k in response.list.size():
+				list.append(response.list[-1 - k])
+			if not list.is_empty():
+				if loose > _wild:        # a new one: straight to it
+					_seen = -1
+				_wild = loose
+				_seen = (_seen + 1) % list.size()
+				_chase = null
+				if _seen < loose:
+					_chase = list[_seen]
+					pitch = minf(pitch, deg_to_rad(-60))      # over the roofs
+					dist = clampf(dist, 70.0, 130.0)
+				else:
+					target = list[_seen].at
+					dist = clampf(dist, 45.0, 95.0)
 				_lift = 1.0
-				dist = clampf(dist, 45.0, 95.0)
+
+var _chase: Node3D               # the camera goes along with it until the player moves away
 
 func _key(k: Key) -> float:
 	return 1.0 if _quit_at == INF and Input.is_physical_key_pressed(k) else 0.0
@@ -1288,20 +1357,25 @@ func _splashes(dt: float) -> void:
 		lists.append(tr.cars)
 	for tr in railway.trains:
 		lists.append(tr.cars)
+	var many := lists.size()
 	for s in towers:
-		lists.append(s.dynamic)
-	for l in lists:
-		for b in l:
+		if s._calm < 0.5 and not s.dynamic.is_empty() and (sea and Land.shore(s.position.x, s.position.z) > -40.0 or not wet.is_empty()):
+			lists.append(s.dynamic)
+	for i in lists.size():
+		var l: Array = lists[i]
+		var by := 1 if i < many else 2      # the blocks of falling buildings are looked at in turns
+		for k in range(Engine.get_physics_frames() % by, l.size(), by):
+			var b = l[k]
 			if not is_instance_valid(b) or b.freeze or b.sleeping:
 				continue
 			if sea:
 				var p: Vector3 = b.global_position
 				var v: Vector3 = b.linear_velocity
-				if v.y < -2.5 and p.y < City.SEA_Y and p.y - v.y * dt >= City.SEA_Y and Land.shore(p.x, p.z) > 4.0:
+				if v.y < -2.5 and p.y < City.SEA_Y and p.y - v.y * dt * by >= City.SEA_Y and Land.shore(p.x, p.z) > 4.0:
 					b.linear_velocity = v * 0.5
 					_sea_splash(p, clampf(-v.y / 9.0 * pow(b.mass, 0.25), 0.5, 3.0))
 					continue
-			if wet.any(func(w): return w.dip(b, dt)):
+			if wet.any(func(w): return w.dip(b, dt * by)):
 				sfx.play("water_splash", b.global_position, -4.0, clampf(1.25 - b.mass * 0.012, 0.6, 1.2), 0.09, 0.12)
 
 func _physics_process(dt: float) -> void:
@@ -1318,9 +1392,16 @@ func _physics_process(dt: float) -> void:
 		if t >= d[0] and d.size() == 3:
 			d.append(true)
 			drop(d[1], d[2])
+	for w in _wakes:
+		if t >= w[0] and w.size() == 3:
+			w.append(true)
+			depths.wake_one(w[1], w[2])
 	for f in _fire:
 		if t >= f[0] and f.size() == 3:
 			f.append(true)
+			if f[1] >= Menu.EVENT:
+				events.start(f[1] - Menu.EVENT, arsenal.surface(f[2]))
+				continue
 			arsenal.fire(f[1], arsenal.surface(f[2]), Vector3.UP, Vector3(sin(yaw), 0, cos(yaw)) * -1.0)
 	for c: Vector2 in _clicks:
 		var from := cam.project_ray_origin(c)
@@ -1332,7 +1413,10 @@ func _physics_process(dt: float) -> void:
 			_pick = false
 			look_into(_building_under(c))
 		else:
-			arsenal.fire(weapon, hit.position, hit.normal, cam.project_ray_normal(c))
+			if weapon >= Menu.EVENT:
+				events.start(weapon - Menu.EVENT, hit.position)
+			else:
+				arsenal.fire(weapon, hit.position, hit.normal, cam.project_ray_normal(c))
 	_clicks.clear()
 	for c: Vector2 in _asked:
 		look_into(_building_under(c))
@@ -1351,6 +1435,16 @@ func _process(dt: float) -> void:
 	yaw += (_key(KEY_LEFT) - _key(KEY_RIGHT)) * real_dt * 1.2
 	pitch = clampf(pitch + (_key(KEY_DOWN) - _key(KEY_UP)) * real_dt * 0.8, deg_to_rad(-85), deg_to_rad(-8))
 	var move := Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W)).rotated(Vector3.UP, yaw)
+	if t >= _follow:
+		_follow = INF
+		do("scene")
+	if move != Vector3.ZERO or not is_instance_valid(_chase) or _chase is Beast and not _chase.seen() or _chase is Swarm and not _chase.alive():
+		_chase = null
+	if _chase:
+		var m: Vector3 = _chase.middle()
+		var w := 1.0 - exp(-1.6 * real_dt)
+		target.x = lerpf(target.x, m.x, w)
+		target.z = lerpf(target.z, m.z, w)
 	target += move * real_dt * dist * 0.6
 	target.x = clampf(target.x, -1000, 600)
 	target.z = clampf(target.z, -920, 700)
@@ -1383,7 +1477,7 @@ func _process(dt: float) -> void:
 			tv = false
 		cam.fov = 50.0
 	trauma = maxf(trauma - 0.9 * real_dt, 0.0)
-	var shk := trauma * trauma * shake_strength
+	var shk := trauma * trauma * shake_strength * SHAKE
 	_shake_t += real_dt * 28.0
 	if shk > 0.0:
 		var b := cam.global_basis
@@ -1398,6 +1492,20 @@ func _process(dt: float) -> void:
 	if _stats and t > 1.0:
 		_frames += 1
 		_slowest.append([snappedf(real_dt * 1000.0, 0.1), snappedf(t, 0.01), snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
+		if _frames % 240 == 0:
+			var last := _slowest.slice(-240)
+			var mid := func(k: int): return last.reduce(func(n, q): return n + q[k], 0.0) / 240.0
+			var live := [0, 0, 0, 0, 0]      # blocks awake, joints, buildings drawn in one go, their draws, other things awake
+			for q in towers:
+				live[0] += q.moving_count()
+				live[1] += q.find_children("", "Joint3D", false, false).size()
+				live[2] += 0 if q._bales.is_empty() else 1
+				live[3] += q._bales.size()
+			for b in props + _loose + _things + blast_fx.chunks:
+				live[4] += 1 if is_instance_valid(b) and not b.freeze and not b.sleeping else 0
+			print("  awake %d  joints %d  bales %d (%d draws)  others awake %d  gpu %.1f ms  cpu draw %.1f ms" % (live + [RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid())]))
+			print("  %5.1f s  %5.1f fps  physics %5.1f ms  process %5.1f ms  moving %d  draws %d  tris %dk  real %d  blocks %d  loose %d" % [t, 1000.0 / mid.call(0), mid.call(2), mid.call(3), int(mid.call(4)),
+				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000), towers.size(), towers.reduce(func(n, q): return n + (q.pieces.size() if is_instance_valid(q) else 0), 0), props.size() + _loose.size() + _things.size() + blast_fx.chunks.size()])
 	for s in _shots:
 		if t >= s[0] and s.size() == 2:
 			s.append(true)
@@ -1436,6 +1544,11 @@ func _show_menu() -> void:
 	menu.mark("below", metro.peel > 0)
 	menu.mark("inside", _pick or is_instance_valid(_open))
 	menu.status(response.level, response.numbers())
+	var foe: Node3D = war.threats[0] if not war.threats.is_empty() else null
+	if foe:
+		menu.boss(Lang.t(foe.name_key), foe.health / foe.most)
+	else:
+		menu.boss("", 0.0)
 	menu.mark("tv", tv)
 	menu.mark("shake", shake_strength > 0.0)
 	menu.mark("mute", not sfx.muted)

@@ -518,10 +518,10 @@ func _physics_process(dt: float) -> void:
 			_drive(u, dt)
 
 func _drive(u: Unit, dt: float) -> void:
-	# their lights turn red for everybody else a few seconds before
-	if u.siren:
-		var at := City.crossing_at(u.pos + u.dir * 24.0)
-		if (at - u.pos).dot(u.dir) > -9.0 and at.distance_to(u.pos) < 52.0 and City.in_streets(u.pos.x, u.pos.z):
+	# their lights turn red for everybody else a few seconds before; the others are waved through when they get there
+	if u.siren or u.v > 0.5:
+		var at := City.crossing_at(u.pos + u.dir * (24.0 if u.siren else 14.0))
+		if (u.siren or at.distance_to(u.pos) < 24.0) and (at - u.pos).dot(u.dir) > -9.0 and at.distance_to(u.pos) < 52.0 and City.in_streets(u.pos.x, u.pos.z):
 			traffic.priority[at.round()] = true
 	var want := minf(u.vmax, u.top[u.i])
 	if u.ghost > 0.0:

@@ -24,10 +24,13 @@ window/size/viewport_height=900
 [physics]
 
 3d/physics_engine="Jolt Physics"
-jolt_physics_3d/simulation/velocity_steps=12
+jolt_physics_3d/simulation/velocity_steps=8
 jolt_physics_3d/simulation/position_steps=3
-jolt_physics_3d/limits/max_bodies=40960
+jolt_physics_3d/simulation/sleep_velocity_threshold=0.09
+jolt_physics_3d/simulation/sleep_time_threshold=0.4
+jolt_physics_3d/limits/max_bodies=131072
 common/physics_interpolation=true
+common/max_physics_steps_per_frame=3
 
 [rendering]
 

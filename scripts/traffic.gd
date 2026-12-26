@@ -40,6 +40,9 @@ class Car:
 	var dest := Vector3.INF      # the crossing nearest to where the driver is going
 	var pull := 0.0              # metres it has moved over towards the kerb
 	var aside := false           # to let somebody with a siren pass
+	var bus := 0.0              # a bus: how long it still stands at its stop
+	var served := Vector3.INF   # the stop it has just been at
+	var lost := false            # there is no road where it is going: somebody else drives instead
 	var slot: Country.Slot       # it leaves the city there, for this parking place
 	func along() -> float:       # metres past the middle of the crossing (negative: still before it)
 		return (pos - at).dot(dir)
@@ -48,6 +51,7 @@ var terrain: DigTerrain
 var people: People
 var life: CityLife
 var country: Country
+var daily: Daily
 var wanted := 0                  # so many cars are on the road at this time of day
 var driving := 0
 var make_car: Callable           # (pos, yaw, colour) -> RigidBody3D
@@ -251,6 +255,10 @@ func _plan(c: Car, p: Vector3) -> void:
 			ways = free
 	if c.slot and c.at == c.slot.gate.at and c.slot.gate.d != -d:      # out of the city
 		ways = [[c.slot.gate.d, 1.0]]
+	if ways.is_empty():          # the road ends here
+		c.lost = true
+		c.path.append({"p": p, "d": d, "len": 500.0})
+		return
 	var pick: float = randf() * ways.reduce(func(a, w): return a + w[1], 0.0)
 	var way: Vector3 = ways[-1][0]
 	for w in ways:
@@ -416,6 +424,10 @@ func _physics_process(dt: float) -> void:
 				_wreck(i, c.dir * c.v)
 				continue
 		_drive(c, dt)
+		if c.lost:
+			c.lost = false
+			_park(c)
+			driving -= 1
 
 ## Dark traffic lights: the car that has waited longest at the line goes next.
 func _take_turns(at: Vector3, dt: float) -> void:
@@ -463,7 +475,7 @@ func _gap(c: Car) -> bool:
 ## Somebody is still on his way round the corner in front of us (held up by people on the zebra crossing).
 func _turning_across(c: Car) -> bool:
 	for o: Car in _at.get(c.at, []):
-		if o != c and o.left and o.path[0].has("turn") and (o.pos - c.at).dot(right(c.dir)) < LANE + 1.0 and o.path[0].d.dot(c.dir) < -0.5:
+		if o != c and o.left and not o.path.is_empty() and o.path[0].has("turn") and (o.pos - c.at).dot(right(c.dir)) < LANE + 1.0 and o.path[0].d.dot(c.dir) < -0.5:
 			return true
 	return false
 
@@ -521,6 +533,22 @@ func _drive(c: Car, dt: float) -> void:
 		if c.v * c.v / 22.0 <= bend and bend + 0.3 < gap and _oncoming(c):
 			gap = bend + 0.3
 			why = "light"
+	if daily and c.body.get_meta("kind", "") == "bus" and not c.path[0].has("turn"):
+		for s in Daily.stops:
+			var rel: Vector3 = s[0] - c.pos
+			var a := rel.dot(c.dir)
+			if s[1].dot(c.dir) < 0.9 or absf(rel.x) + absf(rel.z) > 40.0 or absf(rel.dot(right(c.dir))) > 1.0 or a < -0.5 or a > 24.0 or s[0] == c.served:
+				continue
+			if a < gap:
+				gap = maxf(a, 0.0)
+				why = "light"
+			if a < 0.7 and c.v < 0.3:
+				if c.bus == 0.0:
+					daily.board(s[0])
+				c.bus += dt
+				if c.bus > 5.0:
+					c.bus = 0.0
+					c.served = s[0]
 	if not closed.is_empty() and _tick % 24 == 0 and to_line > 1.0 and not c.path[0].has("turn") and c.path.size() > 0:
 		var on: Vector3 = c.path[-1].d.rotated(Vector3.UP, -c.path[-1].turn * PI * 0.5).round() if c.path[-1].has("turn") else c.path[-1].d
 		if closed.has(City.street(c.at, on)) and not c.path[0].has("u"):
