@@ -56,10 +56,10 @@ func _begin(kind: int, at: Vector3) -> void:
 
 func _over(s: Swarm) -> void:
 	if s.kind == Swarm.RATS:
-		scene.response.say(Lang.t("The last rats are gone. The city can breathe again"), "", 0.0)
+		scene.response.say(Lang.t("The last rats are back in their holes. The city can breathe again"), "", 0.0)
 	else:
 		scene.war.beaten += 1
-		scene.response.say(Lang.t("The aliens are beaten. The army holds the city"), "", 0.0)
+		scene.response.say(Lang.t("The last aliens float home in their bubbles. The city is saved"), "", 0.0)
 
 # ---------------------------------------------------------------- rats
 
@@ -122,10 +122,10 @@ func _hunt(dt: float) -> void:
 				var to: Vector3 = swarm._pos[c[2]] - c[0]
 				to.y = 0.0
 				if to.length() < 0.8:
-					swarm._kill(c[2])
+					swarm._send(c[2])      # back into its hole
 					swarm.caught += 1
 					c[2] = -1
-					c[3] = randf_range(0.5, 2.0)      # that one tasted good
+					c[3] = randf_range(0.5, 2.0)      # pleased with itself
 				else:
 					c[1] = c[1].slerp(to.normalized(), 0.2) if c[1].dot(to.normalized()) > -0.9 else to.normalized()
 					v = 9.0
@@ -190,7 +190,7 @@ func _send_piper() -> void:
 	_piper.add_child(m)
 	add_child(_piper)
 	_piper.position = a
-	scene.response.say(Lang.t("A piper offers his help: his van leads the rats to the sea"), "", 0.0)
+	scene.response.say(Lang.t("A piper offers his help: his van leads the rats to the sea for a swim"), "", 0.0)
 
 func _lead(dt: float) -> void:
 	var on := is_instance_valid(swarm) and swarm.alive()

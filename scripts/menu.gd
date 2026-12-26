@@ -144,6 +144,12 @@ func _fit() -> void:
 	scale = Vector2.ONE * k
 	_root.size = v / k
 
+## Drawn smaller, held at the side of the screen it hangs on (`hold` as a share of its size).
+func _shrink(c: Control, k: float, hold: Vector2) -> void:
+	c.scale = Vector2.ONE * k
+	c.pivot_offset = c.size * hold
+	c.resized.connect(func(): c.pivot_offset = c.size * hold)
+
 func _build_clock() -> void:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", _box(NAVY, EDGE, 12))
@@ -168,6 +174,7 @@ func _build_weapons() -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_theme_constant_override("separation", 8)
 	_root.add_child(col)
+	_shrink(col, 0.8, Vector2(0.5, 1))
 	_fuse = Button.new()
 	_fuse.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_fuse.add_theme_font_size_override("font_size", 22)
@@ -365,6 +372,7 @@ func _build_status() -> void:
 	_status.offset_top = 16
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_status)
+	_shrink(_status, 0.7, Vector2(1, 0))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 7)
 	_status.add_child(v)
@@ -383,7 +391,7 @@ func _build_status() -> void:
 	g.add_theme_constant_override("h_separation", 18)
 	g.add_theme_constant_override("v_separation", 1)
 	v.add_child(g)
-	for k in ["Fire engines", "Ambulances", "Police", "Army", "Press", "Works", "Fires", "Hurt", "Rescued", "Under repair", "Repaired"]:
+	for k in ["Fire engines", "Ambulances", "Police", "Army", "Press", "Works", "Fires", "Hurt", "Rescued", "In hospital", "Well again", "Under repair", "Repaired"]:
 		var a := _label(18, DIM)
 		a.text = Lang.t(k)
 		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -418,6 +426,7 @@ func _build_tools() -> void:
 	v.add_theme_constant_override("separation", 4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(v)
+	_shrink(v, 0.8, Vector2(0, 1))
 	for t in BUTTONS:
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(196, 32)
@@ -435,6 +444,7 @@ func _build_tools() -> void:
 		var chip := _chip(t[1], Vector2.ZERO)
 		chip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 		chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		chip.grow_vertical = Control.GROW_DIRECTION_BOTH
 		chip.offset_left = -7
 		chip.offset_right = -7
 		b.add_child(chip)

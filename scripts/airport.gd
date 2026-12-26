@@ -115,6 +115,8 @@ var fx: Fx
 var sfx: Sfx
 var props: Array = []            # everybody's list of things a blast throws about
 var crash := Callable()          # (position, radius): something explodes there
+var jump := Callable()           # (position, how many, velocity): those on board jump out
+var out := Callable()            # (where, away from, how many): they get out on the ground
 var focus := Vector3.ZERO
 var closed := false              # nobody lands or takes off
 var fleet: Array[Flight] = []
@@ -1387,6 +1389,9 @@ func break_up(p: Flight, c: Vector3, r: float) -> void:
 	sfx.play("explosion", mid, 4.0, 0.8, 0.05)
 	sfx.play("collapse_rumble", mid, 1.0, 1.2, 0.3)
 	var ground := not p.flying()
+	if ground and p.state != FALLING and out.is_valid():      # down the slides
+		for s: float in [-1.0, 1.0]:
+			out.call(from * Vector3(s * 9.0, 0, 0), mid, 3)
 	_go(p, GONE)
 	p.node.visible = false
 	p.fuse = -1.0
@@ -1422,6 +1427,8 @@ func shoot_down(p: Flight) -> void:
 		p.vs = 0.0
 	var k: Dictionary = Aircraft.KINDS.get(p.kind, {half = 4.0, axis = 1.5})
 	fires.light(p.node.global_transform * Vector3(k.half * 0.35 * signf(p.spin), k.axis, 0), 1.9, 90.0, p.node)
+	if jump.is_valid():          # everybody has a parachute
+		jump.call(p.pos, {"wide": 22, "cub": 1}.get(p.kind, 14), p.dir() * p.v)
 	fx.explosion(p.pos, 5.0, life.night(), false)
 	sfx.play("explosion", p.pos, 2.0, 1.2, 0.05)
 

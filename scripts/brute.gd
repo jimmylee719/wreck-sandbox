@@ -37,6 +37,11 @@ var _shake := Vector3.ZERO
 var _lamp: OmniLight3D
 var _balls: Array = []           # burning rocks in the air: [node, velocity]
 var _spikes: Array[MeshInstance3D] = []
+var way := ""                    # how it leaves: "dig" or "leap"
+var _from := Vector3.ZERO
+var _to := Vector3.ZERO
+var _done := 0
+var _tried := []                 # houses that would not fall
 
 func _init() -> void:
 	name_key = "Lava-back titan"
@@ -142,7 +147,8 @@ func live(dt: float) -> void:
 				_start_rising()
 		RISING: _rise(dt)
 		HUNT: _hunt(dt)
-		DYING: _die(dt)
+		DIZZY: _sit(dt)
+		LEAVING: _make_off(dt)
 	_fly_balls(dt)
 
 func _start_rising() -> void:
@@ -210,7 +216,7 @@ func _hunt(dt: float) -> void:
 		_goal = null
 		_again = 0
 	if _goal == null and Engine.get_physics_frames() % 20 == 0:
-		_goal = prey(at, _fwd(), 230.0)
+		_goal = prey(at, _fwd(), 230.0, _tried)
 	var want := 0.0
 	var turn := 0.0
 	var to := (_goal.pos if _goal else -at * 0.5) - at
@@ -267,8 +273,11 @@ func _blow(dt: float) -> void:
 	if _strike > 1.5:
 		_strike = -1.0
 		_again += 1
-		if _again > 7:           # it will not fall: something else then
+		if _again > 4:           # it will not fall: something else then
 			_again = 0
+			_tried.append(_goal)
+			if _tried.size() > 4:
+				_tried.pop_front()
 			_goal = null
 
 func _walk(dt: float) -> void:
@@ -342,11 +351,11 @@ func _pose(dt: float) -> void:
 	var last := root
 	for i in TAIL:
 		var d := back.rotated(Vector3.UP, swing * (0.35 + i * 0.16))
-		d.y = -0.10 - 0.05 * i if state != RISING else d.y
+		d.y = -0.10 - 0.05 * i if state not in [RISING, LEAVING] else d.y
 		var goal := last + d.normalized() * 4.4
 		var p := _tail_at[i].lerp(goal, 1.0 - exp(-(9.0 - i * 0.7) * dt))
 		p = last + (p - last).normalized() * 4.4 if p.distance_to(last) > 0.1 else goal
-		var low := ground(p.x, p.z) + lerpf(3.4, 1.5, i / float(TAIL - 1)) if state != RISING else -INF
+		var low := ground(p.x, p.z) + lerpf(3.4, 1.5, i / float(TAIL - 1)) if state not in [RISING, LEAVING] else -INF
 		p.y = maxf(p.y, low)
 		_tail_at[i] = p
 		_tail[i].global_transform = Transform3D(Basis.looking_at(last - p, Vector3.UP if absf((p - last).normalized().y) < 0.95 else x.basis.y), (last + p) * 0.5)
@@ -442,35 +451,166 @@ func fall() -> void:
 	_strike = -1.0
 	_goal = null
 
-## The legs fold, it goes down on its side, and the fire in it goes out.
-func _die(dt: float) -> void:
-	speed = move_toward(speed, 0.0, dt * 6.0)
+## It has had enough: down on its haunches, swaying, with stars round its head.
+func _sit(dt: float) -> void:
+	speed = move_toward(speed, 0.0, dt * 9.0)
 	at += _fwd() * speed * dt
-	var k := clampf(age / 2.6, 0.0, 1.0)
-	var e := k * k
+	var e := smoothstep(0.0, 1.1, age)
 	var low := ground(at.x, at.z)
-	_y = lerpf(low + HIP, low + 4.6, e)
-	_tilt = Vector2(-0.10 * sin(k * PI), 0.34 * e * _side)
-	_gape = lerpf(_gape, 0.4, dt * 2.0)
+	_y = lerpf(_y, low + HIP * lerpf(1.0, 0.66, e), 1.0 - exp(-5.0 * dt))
+	_tilt = _tilt.lerp(Vector2(0.16 * e, 0.13 * sin(age * 2.6) * e), 1.0 - exp(-5.0 * dt))
+	_gape = lerpf(_gape, 0.35 + 0.15 * sin(age * 5.0), 1.0 - exp(-5.0 * dt))
+	_look = 0.7 * sin(age * 2.6)
 	_pose(dt)
 	var x := _frame()
-	_head.global_transform = _head.global_transform.translated(Vector3(0, -minf(_head.global_position.y - ground(_head.global_position.x, _head.global_position.z) - 2.6, 9.0 * e), 0))
 	for i in 4:
-		var f := at + _turned((FEET[i] as Vector3) * Vector3(1.0 + 0.75 * e, 0, 1.0 + 0.25 * e))
-		_legs[i][2] = (_legs[i][2] as Vector3).lerp(Vector3(f.x, ground(f.x, f.z), f.z), 1.0 - exp(-4.0 * dt))
+		var l: Array = _legs[i]
+		if l[5] >= 0.0:          # the foot that was in the air comes down
+			l[2] = (l[2] as Vector3).move_toward(l[4], dt * 14.0)
+			if l[2].distance_to(l[4]) < 0.1:
+				l[5] = -1.0
 		_draw_leg(i, x)
-	if k >= 1.0:
-		for m: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
-			m.material_override = MeshUtil.dark_material()      # nothing glows any more
-		_lamp.light_energy = 0.0
-		for i in 4:              # the legs belong to the pieces the cleaners take away
-			for j in 2:
-				_legs[i][j].reparent(_spine[0] if i < 2 else _spine[2])
-		scene.add_trauma(1.0 * near())
-		scene.sfx.play("beast_step", at, 8.0, 0.6, 0.0)
-		scene.sfx.play("collapse_rumble", at, 6.0, 0.7, 0.0)
-		scene.trample(at, 14.0)
-		smash(at + Vector3(0, 3, 0), 11.0, 0.6)
-		for i in 9:
-			scene.fx.puff(at + Vector3(cos(i * 0.7) * 12.0, 1.0, sin(i * 0.7) * 12.0), 2.8, 12, true)
-		dead()
+	stars(_head.global_position + Vector3(0, 7.5, 0), 6.0)
+	if age > 5.0:
+		_leave()
+
+func _leave() -> void:
+	stars(Vector3.INF)
+	state = LEAVING
+	age = 0.0
+	_from = Vector3(at.x, _y, at.z)
+	var best := INF
+	for i in 32:                 # is there open water within a jump?
+		var d := Vector3(cos(i * TAU / 32.0), 0, sin(i * TAU / 32.0))
+		var s := 60.0
+		while s < minf(best, 430.0) and Land.shore(at.x + d.x * s, at.z + d.z * s) < 70.0:
+			s += 15.0
+		if s < minf(best, 430.0) and not Park.near(at + d * s):
+			best = s
+			_to = at + d * s
+	if way == "":
+		way = "leap" if best < 430.0 and randf() < 0.55 else "dig"
+	if way == "leap" and best == INF:
+		way = "dig"
+	roar(1.3)
+	if way == "dig":
+		_to = _clearing()
+		scene.buildings.prepare(_to, 10.0)
+		scene.response.say(Lang.f("The beast has had enough: it digs itself back in at %s", [Lang.place(at)]), "", 0.0)
+	else:
+		_to.y = City.SEA_Y - 3.0
+		scene.response.say(Lang.f("The beast has had enough: it leaps over the roofs of %s into the sea", [Lang.place(at)]), "", 0.0)
+
+## Room to dig: the nearest open place, rather ahead than behind.
+func _clearing() -> Vector3:
+	var best := at + _fwd() * 15.0
+	var most_of := -INF
+	for i in 16:
+		var a := i * TAU / 16.0
+		var d := _fwd().rotated(Vector3.UP, a)
+		for s: float in [12.0, 18.0, 25.0, 33.0]:
+			var q := at + d * s
+			var room := 14.0
+			for b in City.buildings_near(q, 14.0):
+				if not (scene.buildings.real.has(b) and _ruined(scene.buildings.real[b])):
+					room = minf(room, City.gap(b, q))
+			var v := room - s * 0.12 - absf(wrapf(a, -PI, PI)) * 0.8 - (30.0 if Land.shore(q.x, q.z) > -12.0 else 0.0)
+			if v > most_of:
+				most_of = v
+				best = q
+	return best
+
+## Whatever still stands where it goes gives way.
+func _barge(p: Vector3, dt: float) -> void:
+	_smashed -= dt
+	if _smashed < 0.0 and City.buildings_near(p, 6.0).any(func(b): return b.pos.y + b.size().y > p.y - 5.0):
+		_smashed = 0.35
+		smash(p, 7.5, 1.0)
+
+func _make_off(dt: float) -> void:
+	if way == "dig":
+		_dig_in(dt)
+	else:
+		_leap(dt)
+
+## Head first into the street, with all four paws throwing out earth.
+func _dig_in(dt: float) -> void:
+	var u := age / 6.5
+	var face := Vector3(_to.x - _from.x, 0, _to.z - _from.z)
+	if u < 0.5:
+		yaw = rotate_toward(yaw, atan2(-face.x, -face.z), dt * 1.5)
+		_barge(at + _fwd() * 10.0 + Vector3(0, 8, 0), dt)
+	var top := City.height(_to.x, _to.z)
+	at = Vector3(_from.x, 0, _from.z).lerp(Vector3(_to.x, 0, _to.z), smoothstep(0.10, 0.52, u))
+	_y = lerpf(_from.y, top + HIP * 0.7, smoothstep(0.0, 0.2, u)) - (HIP + 52.0) * smoothstep(0.30, 1.0, u)
+	_tilt = Vector2(lerpf(0.16, -1.25, smoothstep(0.05, 0.5, u)), 0.10 * sin(age * 9.0))
+	_gape = 0.1
+	if _done < 3 and u > [0.16, 0.30, 0.42][_done]:
+		scene.terrain.carve(Vector3(_to.x, top + 2.0 - _done * 5.0, _to.z), 9.5, true)
+		scene.blast_fx.ground_blast(Vector3(_to.x, top, _to.z), 7.0)
+		scene.sfx.play("collapse_rumble", at, 4.0, 0.8, 0.1)
+		scene.add_trauma(0.4 * near())
+		if _done == 0:
+			scene.people.flee(at, 60.0)
+			scene.response.trouble(_to, 11.0, 3.0)
+		_done += 1
+	if u < 0.9 and Engine.get_physics_frames() % 5 == 0:
+		var a := randf() * TAU
+		scene.fx.puff(Vector3(_to.x + cos(a) * 8.0, top + 1.0, _to.z + sin(a) * 8.0), 2.2, 9)
+	_pose(dt)
+	var x := _frame()
+	for i in 4:
+		_legs[i][2] = x * (FEET[i] + Vector3(0, -HIP + 4.0 + 3.5 * sin(age * 12.0 + i * PI * 0.5), -2.0 * cos(age * 12.0 + i * PI)))
+		_draw_leg(i, x)
+	if u >= 1.0:
+		scene.fx.puff(Vector3(_to.x, top + 0.5, _to.z), 3.5, 16, true)
+		gone()
+
+## One huge jump over the roofs, a splash, and away it swims with only its spires above the water.
+func _leap(dt: float) -> void:
+	const CROUCH := 0.8
+	const AIR := 4.6
+	var out := Vector3(_to.x - _from.x, 0, _to.z - _from.z).normalized()
+	yaw = rotate_toward(yaw, atan2(-out.x, -out.z), dt * 2.6)
+	var t := age - CROUCH
+	if t < 0.0:
+		_y = _from.y - 3.0 * sin(clampf(age / CROUCH, 0.0, 1.0) * PI * 0.5)
+	elif t < AIR:
+		var k := t / AIR
+		if _done == 0:
+			_done = 1
+			scene.sfx.play("explosion", at, 2.0, 0.6, 0.1)
+			scene.add_trauma(0.6 * near())
+			scene.trample(at, 9.0)
+			for i in 8:
+				scene.fx.puff(at + Vector3(cos(i * 0.8) * 9.0, 1.0, sin(i * 0.8) * 9.0), 2.6, 10, true)
+		var p := _from.lerp(_to, k)
+		at = Vector3(p.x, 0, p.z)
+		_y = p.y + 4.0 * k * (1.0 - k) * (95.0 + _from.distance_to(_to) * 0.12)
+		_tilt = Vector2(lerpf(0.75, -0.75, k), 0.0)
+		_gape = 0.7
+		if k < 0.35:
+			_barge(Vector3(at.x, _y, at.z), dt)
+	else:
+		if _done == 1:
+			_done = 2
+			for i in 7:
+				scene._sea_splash(Vector3(at.x + cos(i) * 9.0, City.SEA_Y, at.z + sin(i) * 9.0), 3.0)
+			scene.sfx.play("collapse_rumble", at, 4.0, 0.7, 0.1)
+		var s := t - AIR
+		at += out * 13.0 * dt
+		_tilt = _tilt.lerp(Vector2(0.05 * sin(age * 2.0), 0.06 * sin(age * 1.4)), 1.0 - exp(-3.0 * dt))
+		_y = City.SEA_Y - 3.0 + 1.0 * sin(s * 1.6) - 16.0 * smoothstep(8.0, 12.0, s) - 34.0 * s * exp(-s * 1.4)      # under, and up again
+		_gape = 0.1
+		if Engine.get_physics_frames() % 40 == 0 and s < 9.0:
+			scene._sea_splash(Vector3(at.x, City.SEA_Y, at.z) - out * 8.0, 1.2)
+		if s > 12.5:
+			gone()
+			return
+	_pose(dt)
+	var x := _frame()
+	for i in 4:
+		var tuck := 5.0 if t > 0.0 else 0.0
+		var foot: Vector3 = x * (FEET[i] + Vector3(0, -HIP + tuck + (2.5 * sin(age * 4.0 + i * 1.6) if t > AIR else 0.0), 0))
+		_legs[i][2] = foot if t > 0.0 else _legs[i][2]
+		_draw_leg(i, x)

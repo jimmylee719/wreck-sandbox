@@ -63,6 +63,9 @@ var _heli_sound: AudioStreamPlayer3D
 var _heli_gone := 0.0
 var _heli_spot: SpotLight3D
 var _pool: Array[People.Person] = []
+var airlift: Airlift
+var ward: Array = []             # who is in hospital: [Person, seconds until they may go home, which hospital]
+var healed := 0                  # and how many have gone home again
 var _jets: Array = []            # [from, to, amount]
 var _drops: MultiMesh
 var _hoses: MultiMesh
@@ -85,6 +88,13 @@ func setup() -> void:
 	squad.lost.connect(_lost)
 	squad.blocked.connect(_blocked)
 	_pool = people.hire(46)
+	airlift = Airlift.new()
+	airlift.scene = scene
+	airlift.response = self
+	airlift.people = people
+	add_child(airlift)
+	airlift.setup()
+	people.saved.connect(func(p): count_rescued(p.pos); admit(p, {}))
 	repair = Repair.new()
 	repair.response = self
 	repair.scene = scene
@@ -137,6 +147,7 @@ func report(c: Vector3, r: float, hole := true) -> Incident:
 		return null
 	if hole:
 		squad.blast(c, r)
+		airlift.blast(c, r)
 		heat += r * r / 30.0
 	if hole and heli and heli.position.distance_to(c) < r * 2.0 + 4.0:
 		_heli_down()
@@ -617,7 +628,7 @@ func _fight(u: Squad.Unit, n: Incident) -> void:
 		var p: People.Person = u.crew[k]
 		if p.state != People.DUTY:
 			continue
-		var pit := _stuck(n)
+		var pit := _stuck(n).filter(func(q): return not q.claimed and (q.floor_y > Airlift.DEEP or airlift._covered(q)))      # the deep ones go by helicopter
 		if not pit.is_empty():
 			var q: People.Person = pit[k % pit.size()]
 			p.goal = _spot(p.pos, q.pos, 60.0, 0.0)
@@ -657,6 +668,57 @@ func _edge_of(b: City.Building, from: Vector3) -> Vector3:
 	var r := b.rect(1.6)
 	var q := Vector3(clampf(from.x, r.position.x, r.end.x), 0, clampf(from.z, r.position.y, r.end.y))
 	return q if terrain.solid_at(q + Vector3(0, -1, 0)) and City.building_at(q.x, q.z, 0.5) == null else _spot(from, b.pos, 60.0, 2.0)
+
+func count_rescued(at: Vector3) -> void:
+	rescued += 1
+	for n in list:
+		if n.at.distance_to(at) < RADIUS + 15.0:
+			n.rescued += 1
+			say(Lang.f("%d people rescued at %s", [n.rescued, n.name]), "rescued", 16.0)
+			return
+
+# ---------------------------------------------------------------- the hospital
+
+## The nearest one that still stands.
+func hospital(p: Vector3) -> Dictionary:
+	var best := {}
+	for st in City.stations:
+		if st.kind == "hospital" and not buildings.site.has(st.b) and (best.is_empty() or st.at.distance_to(p) < best.at.distance_to(p)):
+			best = st
+	return best
+
+## A bed, a plaster, some soup; after a while they walk out again. Everybody does.
+func admit(p: People.Person, st: Dictionary) -> void:
+	if p.duty:
+		return
+	var from := p.pos
+	people._leave(p)
+	p.claimed = false
+	p.state = People.IDLE
+	ward.append([p, randf_range(35.0, 80.0), st if not st.is_empty() else hospital(from)])
+
+func _visit_ward(dt: float) -> void:
+	for w in ward.duplicate():
+		w[1] -= dt
+		if w[1] > 0.0:
+			continue
+		var p: People.Person = w[0]
+		var st: Dictionary = w[2]
+		var calm: bool = people.clock - people.last_blast > 12.0 and scene.war.threats.is_empty()
+		if not calm and w[1] > -120.0:      # they stay in while it bangs outside
+			continue
+		ward.erase(w)
+		healed += 1
+		p.state = People.AWAY
+		p.time = 0.0
+		if not st.is_empty() and st.b.out != Vector3.ZERO and st.b.door.distance_to(people.focus) < 120.0 and people._stands(st.b.seed - 1):
+			people._be_at(p, st.b.door + st.b.out * 1.3)
+			p.st = null
+			p.aim = ""
+			p.dir = st.b.out
+			people._calm(p)
+			people.get_well(p, [Color(0.95, 0.30, 0.30), Color(0.98, 0.78, 0.22), Color(0.32, 0.62, 0.95), Color(0.46, 0.80, 0.40)].pick_random())
+		say(Lang.f("%d people have left hospital, fit as a fiddle", [healed]), "healed", 25.0)
 
 ## People who were found in the ruins come out.
 func _out_of(at: Vector3, ruin: Vector3, some: int) -> void:
@@ -748,9 +810,7 @@ func _nurse(u: Squad.Unit, n: Incident) -> void:
 		b.look = a.pos
 		if a.pos.distance_to(a.goal) < 1.0:
 			_drop_stretcher(u)
-			got.harm = false
-			people._leave(got)
-			got.claimed = false
+			admit(got, hospital(u.pos))
 			u.load += 1
 			n.rescued += 1
 			rescued += 1
@@ -953,6 +1013,7 @@ func _heli_down() -> void:
 	heli.queue_free()
 	heli = null
 	_heli_gone = -60.0
+	scene.parachutes.drop(b.global_position, 2, _heli_v)
 
 # ---------------------------------------------------------------- every tick
 
@@ -971,6 +1032,7 @@ func _physics_process(dt: float) -> void:
 	if _tick % 10 != 0:
 		return
 	_jets.clear()
+	_visit_ward(dt * 10.0)
 	var busy := false
 	for n in list.duplicate():
 		n.age += 10.0 * dt
@@ -1014,7 +1076,7 @@ func _attend(n: Incident, dt: float) -> void:
 		if n.age > 6.0 and _of(n, ["press"]).is_empty() and n.sent.get("press", 0) == 0:
 			dispatch(n, "press")
 		return
-	if n.phase == REPAIR and war.carcass_near(n.at, RADIUS):      # first the thing has to go
+	if n.phase == REPAIR and war.litter_near(n.at, RADIUS):      # first the shell has to go
 		return
 	if n.phase == REPAIR:
 		for u in _of(n, ["police"]):
@@ -1050,10 +1112,16 @@ func _attend(n: Incident, dt: float) -> void:
 		if n.hopeless > 70.0 and n.missing > 0:
 			n.missing -= 1
 			n.hopeless -= 3.0
+			n.rescued += 1
+			rescued += 1
+			if not n.buildings.is_empty():
+				var b: City.Building = n.buildings.pick_random()
+				_out_of(_edge_of(b, n.at), b.pos, 1)
 	var waits := hurt(n).filter(func(p): return p.time < 100.0).size() + _stuck(n).size()
 	if n.quiet > 14.0 and n.age > 16.0 and burning == 0 and n.missing == 0 and (waits == 0 or n.quiet > 150.0):
 		if n.there:
 			say(Lang.f("Fire is out at %s", [n.name]), "out", 10.0)
+			say(Lang.f("Everybody is safe at %s", [n.name]), "safe", 10.0)
 		n.phase = REPAIR
 		for u in n.units.duplicate():
 			if u.kind not in ["police", "press"]:
@@ -1074,7 +1142,7 @@ func _pack(u: Squad.Unit) -> void:
 		p.claimed = false
 		_drop_stretcher(u)
 		if p.state == People.CARRIED:
-			people._leave(p)
+			admit(p, hospital(u.pos))
 	recall(u)
 
 ## Everything is as it was.
@@ -1154,6 +1222,10 @@ func numbers() -> Dictionary:
 		out["Hurt"] = str(h)
 	if rescued > 0:
 		out["Rescued"] = str(rescued)
+	if not ward.is_empty() or not airlift.aboard.is_empty():
+		out["In hospital"] = str(ward.size() + airlift.aboard.size())
+	if healed > 0:
+		out["Well again"] = str(healed)
 	var fixing := list.filter(func(n): return n.phase == REPAIR).size() + repair.sites.size()
 	if fixing > 0:
 		out["Under repair"] = str(fixing)

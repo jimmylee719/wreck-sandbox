@@ -5,7 +5,7 @@ extends Node3D
 ## All of them are one MultiMesh; each thinks a few times a second and moves in between.
 
 enum { RATS, ALIENS }
-enum { OUT, RUN, CLIMB, ROOF, FALL, INSIDE, DEAD, GONE }
+enum { OUT, RUN, CLIMB, ROOF, FALL, INSIDE, LEAVE, GONE }
 const CELL := 3.0
 const THINK := 12                # ticks between two thoughts
 
@@ -21,7 +21,7 @@ var health := 1000.0             # how many are left
 var lead := Vector3.INF          # the piper: rats go where he goes
 var caught := 0
 var age := 0.0
-var bitten := 0
+var bumped := 0                  # people knocked over
 var _pos := PackedVector3Array()
 var _dir := PackedVector3Array()
 var _up := PackedVector3Array()
@@ -31,7 +31,9 @@ var _fall := PackedFloat32Array()
 var _state := PackedByteArray()
 var _house: Array = []           # the building it is on or in
 var _goal := PackedVector3Array()
+var _how := PackedByteArray()    # how it leaves: 0 home (a hole, a bubble), 1 swims
 var _mm: MultiMesh
+var _aid: MultiMesh              # bubbles for the aliens, rubber rings for the rats
 var _cells := {}
 var _packs: Array = []           # [middle, how many, one of them]
 var _tick := 0
@@ -54,7 +56,19 @@ func start() -> void:
 	if kind == RATS:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	_aid = MultiMesh.new()
+	_aid.transform_format = MultiMesh.TRANSFORM_3D
+	_aid.mesh = _ring() if kind == RATS else _bubble()
+	_aid.instance_count = many
+	var ai := MultiMeshInstance3D.new()
+	ai.multimesh = _aid
+	ai.custom_aabb = mi.custom_aabb
+	ai.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ai)
 	for i in many:
+		_how.append(0)
+		_aid.set_instance_transform(i, NOWHERE)
 		_pos.append(at + Vector3(0, -1.0, 0))
 		var a := randf() * TAU
 		_dir.append(Vector3(cos(a), 0, sin(a)))
@@ -71,6 +85,37 @@ func start() -> void:
 		_loop = Node3D.new()
 		add_child(_loop)
 		scene.sfx.make_loop("rats_loop", _loop, -6.0)
+
+const NOWHERE := Transform3D(Vector3(0.001, 0, 0), Vector3(0, 0.001, 0), Vector3(0, 0, 0.001), Vector3(0, -90, 0))
+
+static func _bubble() -> Mesh:
+	var m := SphereMesh.new()
+	m.radius = 1.15
+	m.height = 2.3
+	m.radial_segments = 14
+	m.rings = 7
+	var c := StandardMaterial3D.new()
+	c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	c.albedo_color = Color(0.55, 0.95, 1.0, 0.26)
+	c.roughness = 0.05
+	c.rim_enabled = true
+	c.rim = 1.0
+	c.emission_enabled = true
+	c.emission = Color(0.20, 0.55, 0.65)
+	c.emission_energy_multiplier = 0.5
+	m.material = c
+	return m
+
+static func _ring() -> Mesh:
+	var m := TorusMesh.new()
+	m.inner_radius = 0.20
+	m.outer_radius = 0.42
+	m.rings = 12
+	m.ring_segments = 6
+	var c := StandardMaterial3D.new()
+	c.albedo_color = Color(1.0, 0.45, 0.35)
+	m.material = c
+	return m
 
 static func _material(leg: float) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -160,21 +205,56 @@ func hit(p: Vector3, r: float, power: float) -> void:
 	var reach := r * 1.25 if power >= 5.0 else r
 	for i in many:
 		if _state[i] < INSIDE and _state[i] != OUT and _pos[i].distance_squared_to(p) < reach * reach:
-			_kill(i, (_pos[i] - p).normalized() * minf(power * 0.25, 9.0) if power >= 5.0 else Vector3.ZERO)
+			_send(i, (_pos[i] - p).normalized() * minf(power * 0.25, 9.0) if power >= 5.0 else Vector3.ZERO)
 			some -= 1
 			if some <= 0:
 				return
 
-func _kill(i: int, push := Vector3.ZERO) -> void:
-	if _state[i] >= DEAD:
+## It has had enough. Rats dive into a hole, aliens float home in a bubble; `swims`: out to sea on a rubber ring.
+func _send(i: int, push := Vector3.ZERO, swims := false) -> void:
+	if _state[i] >= LEAVE:
 		return
-	_state[i] = DEAD
-	_time[i] = 7.0
-	_fall[i] = push.y + 3.0 if push != Vector3.ZERO else 0.0
-	_dir[i] = Vector3(push.x, 0, push.z) if push != Vector3.ZERO else Vector3.ZERO
+	_state[i] = LEAVE
+	_how[i] = 1 if swims else 0
+	_time[i] = randf_range(7.0, 9.0) if swims else (randf_range(2.0, 2.8) if kind == RATS else randf_range(6.5, 8.0))
+	_fall[i] = push.y + 3.0 if push != Vector3.ZERO else 3.0      # a jump, at least
+	_dir[i] = Vector3(push.x, 0, push.z)
+	if swims:
+		_dir[i] = Vector3(_pos[i].x, 0, _pos[i].z).normalized().rotated(Vector3.UP, randf_range(-0.5, 0.5)) * 5.0
 	health -= 1.0
 	if health <= 0.0:
 		over.emit(self)
+
+func _go_home(i: int, h: float) -> void:
+	var t := _time[i]
+	if _how[i] == 1:             # paddles away; at the end it is too far off to be seen
+		_pos[i] += _dir[i] * h
+		_pos[i].y = City.SEA_Y + 0.05 + 0.06 * sin(t * 4.0 + i) - maxf(1.0 - t, 0.0) * 1.2
+		_aid.set_instance_transform(i, Transform3D(Basis(), _pos[i] + Vector3(0, 0.12, 0)))
+	elif kind == ALIENS and t < 5.4:
+		_fall[i] = move_toward(maxf(_fall[i], 0.0), 9.0, 3.5 * h)
+		_pos[i] += Vector3(sin(t * 1.7 + i), _fall[i], cos(t * 1.4 + i)) * h
+		var s := smoothstep(5.4, 4.9, t)
+		_aid.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(1.0 + 0.06 * sin(t * 6.0), 1.0 - 0.06 * sin(t * 6.0), 1.0) * s), _pos[i] + Vector3(0, 0.6, 0)))
+	elif kind == RATS and t < 0.7:      # head first into the ground
+		if t + h >= 0.7 and i % 5 == 0:
+			scene.fx.puff(_pos[i], 0.5, 4)
+		_dir[i] = Vector3.ZERO
+		_pos[i].y -= 1.1 * h
+	else:
+		_fall[i] -= 16.0 * h
+		_pos[i] += _dir[i] * h + Vector3(0, _fall[i] * h, 0)
+		var low := _floor(_pos[i])
+		if _pos[i].y < low:
+			_pos[i].y = low
+			_fall[i] = 0.0
+			_dir[i] *= 0.6
+	if t <= 0.0:
+		if kind == ALIENS and i % 6 == 0:
+			scene.fx.puff(_pos[i], 0.6, 4)
+		_state[i] = GONE
+		_mm.set_instance_transform(i, NOWHERE)
+		_aid.set_instance_transform(i, NOWHERE)
 
 # ---------------------------------------------------------------- every tick
 
@@ -183,7 +263,7 @@ func _physics_process(dt: float) -> void:
 	_tick += 1
 	if _tick % 10 == 1:
 		_sort()
-	if health <= 0.0 and age > 5.0 and _state.count(DEAD) == 0:
+	if health <= 0.0 and age > 5.0 and _state.count(LEAVE) == 0:
 		queue_free()
 		return
 	var h := dt * 2.0
@@ -221,17 +301,9 @@ func _physics_process(dt: float) -> void:
 					_come_out(i)
 				else:
 					continue
-			DEAD:
-				_fall[i] -= 16.0 * h
-				_pos[i] += _dir[i] * h + Vector3(0, _fall[i] * h, 0)
-				var low := _floor(_pos[i])
-				if _pos[i].y < low:
-					_pos[i].y = low
-					_fall[i] = 0.0
-					_dir[i] *= 0.6
-				if _time[i] <= 0.0:
-					_state[i] = GONE
-					_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), at))
+			LEAVE:
+				_go_home(i, h)
+				if _state[i] == GONE:
 					continue
 		_draw(i, h)
 	if _tick % 6 == 0:
@@ -248,11 +320,19 @@ func _draw(i: int, h: float) -> void:
 	var u := _up[i]
 	if s == CLIMB:
 		f = Vector3.UP
-	if s == DEAD:
-		f = Vector3(sin(i), 0, cos(i))
-		u = Vector3.DOWN if i % 3 else Vector3.UP
-		c.g = 0.0
-		c.a = 1.0 - clampf(_time[i] * 1.5, 0.0, 1.0)
+	if s == LEAVE:               # legs going like mad
+		c.r += 11.0 * h
+		var a := _time[i] * (1.3 if kind == ALIENS else 7.0) + i
+		f = Vector3(sin(a), 0, cos(a))
+		if _how[i] == 1:
+			f = _dir[i].normalized()
+		elif kind == RATS and _time[i] < 0.7:
+			u = f
+			f = Vector3.DOWN
+		elif absf(_fall[i]) > 0.5:      # head over heels
+			var b := Basis(f.cross(Vector3.UP), a * 0.8)
+			f = b * f
+			u = b * Vector3.UP
 	elif f.length_squared() < 0.01:
 		f = Vector3.FORWARD
 	else:
@@ -260,7 +340,7 @@ func _draw(i: int, h: float) -> void:
 	var x := f.cross(u).normalized()
 	var k := 1.25 if kind == RATS else 1.2
 	_mm.set_instance_custom_data(i, c)
-	_mm.set_instance_transform(i, Transform3D(Basis(x * k, u * k, -f * k), _pos[i] + (Vector3(0, 0.3 if kind == RATS else 0.8, 0) if u == Vector3.DOWN else Vector3.ZERO)))
+	_mm.set_instance_transform(i, Transform3D(Basis(x * k, u * k, -f * k), _pos[i]))
 
 func _key(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / CELL), floori(p.z / CELL))
@@ -339,7 +419,7 @@ func _think(i: int) -> void:
 	var shore := Land.shore(p.x, p.z)
 	if shore > 1.5:
 		if lead != Vector3.INF and shore > 4.0:      # the piper has done it
-			_kill(i, Vector3(0, 2, 0))
+			_send(i, Vector3.ZERO, true)
 			caught += 1
 			return
 	var want := _dir[i]
@@ -459,7 +539,7 @@ func _people() -> void:
 				continue
 			p.fear = _pos[o]
 			if kind == ALIENS and randf() < 0.30:
-				bitten += 1
+				bumped += 1
 				scene.people._throw(p, Vector3(randf_range(-2, 2), 3.0, randf_range(-2, 2)))
 				p.harm = not p.duty
 				scene.people.scream.emit(p.pos)
@@ -478,7 +558,7 @@ func _people() -> void:
 				p.crossing = false
 				break
 
-## Whoever is in the way of a car has had it.
+## Whoever is in the way of a car jumps for it.
 func _cars() -> void:
 	for c in scene.traffic.cars:
 		if c.waiting or c.v < 2.0:
@@ -487,4 +567,4 @@ func _cars() -> void:
 		if _cells.has(k):
 			for i: int in _cells[k]:
 				if _state[i] == RUN and _pos[i].distance_to(c.pos + c.dir * 1.5) < 1.7:
-					_kill(i, c.dir * 4.0)
+					_send(i, c.dir * 4.0)

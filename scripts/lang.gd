@@ -33,22 +33,24 @@ const ZH := {
 	# emergency
 	"All quiet": "一切正常", "Accident": "事故", "Emergency": "緊急狀況", "Major disaster": "重大災害", "Army called in": "軍隊出動", "State of emergency": "全城戒嚴",
 	"Fire engines": "消防車", "Ambulances": "救護車", "Police": "警車", "Army": "軍隊", "Press": "記者", "Works": "工程隊",
-	"Fires": "起火", "Hurt": "待救", "Rescued": "已救出", "Under repair": "修復中", "Repaired": "已修好",
+	"Fires": "起火", "Hurt": "待救", "Rescued": "已救出", "In hospital": "住院中", "Well again": "已康復", "Under repair": "修復中", "Repaired": "已修好",
 	"FIRE STATION": "消防局", "POLICE": "警察局", "HOSPITAL": "醫院", "PUBLIC WORKS": "工務局", "NEWS": "電視台", "LIVE": "直播",
 	# headlines
 	"BREAKING": "快訊",
 	"Lava-back titan": "熔岩背巨獸", "Crystal-back titan": "晶脊巨獸", "Street-swallower worm": "吞街巨蟲",
 	"Seismographs go wild: something is moving under the city": "地震儀瘋狂跳動：有東西在城市底下移動",
-	"A giant beast has come out of the ground at %s!": "%s有巨獸從地底爬出來！", "The beast is down at %s!": "巨獸在%s倒下了！",
+	"A giant beast has come out of the ground at %s!": "%s有巨獸從地底爬出來！", "The beast gives up at %s!": "巨獸在%s投降了！",
 	"People at %s report a growl from deep below": "%s居民表示聽到地底深處傳來低吼",
 	"Tanks are rolling into the city": "戰車部隊開進市區", "Attack helicopters are in the air": "攻擊直升機升空", "Fighter jets have been scrambled": "戰鬥機緊急起飛",
 	"A destroyer opens fire from the sea": "驅逐艦從海上開火", "Last resort: heavy bomb in ten seconds. Take cover!": "最後手段：重型炸彈十秒後投下，立刻找掩護！",
-	"Hazmat teams arrive to remove the carcass at %s": "防護衣清潔隊抵達%s，開始處理巨獸屍體", "The carcass is gone. The clean-up is complete": "巨獸屍體清運完畢",
+	"Clean-up crews collect the cast-off shell at %s": "清潔隊抵達%s，回收巨獸脫落的甲殼", "The last piece of shell is on its way to the museum. The clean-up is complete": "最後一片甲殼送往博物館展覽，清理完成",
+	"The beast has had enough: it digs itself back in at %s": "巨獸受夠了：在%s鑽回地底睡覺去了", "The beast has had enough: it leaps over the roofs of %s into the sea": "巨獸受夠了：從%s一躍跳過屋頂，跳進大海游走了",
+	"The worm has had enough: it tunnels away from %s, out to sea": "巨蟲受夠了：從%s的地底一路鑽向大海",
 	"Rats": "鼠群", "Alien swarm": "異形大軍", "One plague at a time!": "一次只能放一種！",
-	"The last rats are gone. The city can breathe again": "最後一批老鼠消失了，市民鬆了一口氣",
-	"The aliens are beaten. The army holds the city": "異形被消滅，軍隊守住了城市",
+	"The last rats are back in their holes. The city can breathe again": "最後一批老鼠躲回地洞，市民鬆了一口氣",
+	"The last aliens float home in their bubbles. The city is saved": "最後一批異形坐著泡泡飄回太空，城市得救了",
 	"Rats! Thousands of them pour out of the sewer at %s": "老鼠！%s的下水道湧出大批老鼠", "The city lets the cats out": "市府放出捕鼠貓隊",
-	"A piper offers his help: his van leads the rats to the sea": "吹笛人來幫忙：音樂車把老鼠引向大海",
+	"A piper offers his help: his van leads the rats to the sea for a swim": "吹笛人來幫忙：音樂車帶老鼠去海邊游泳",
 	"Unknown object enters the atmosphere": "不明物體進入大氣層", "Creatures from space swarm through %s!": "外星生物湧進%s！",
 	"Meteor shower! Get away from the windows": "流星雨來襲！請遠離窗戶", "It is raining money at %s": "%s天降鈔票", "Fireworks tonight at %s": "%s施放煙火",
 	"Lava under %s!": "%s地底挖到岩漿！",
@@ -57,8 +59,9 @@ const ZH := {
 	"Streets closed around %s": "%s周邊道路封閉", "Army moves in at %s": "軍隊進駐%s", "Works crews start repairs at %s": "工程隊開始搶修%s",
 	"%s is open again": "%s恢復通行", "A building is being rebuilt at %s": "%s的大樓開始重建", "Air defence shot down a bomb over %s": "防空部隊在%s上空擊落炸彈",
 	"The city is under heavy attack. Stay indoors": "全城遭受猛烈攻擊，請留在室內", "A rescue vehicle was hit at %s": "一輛救援車輛在%s被炸",
+	"A rescue helicopter is on its way to %s": "救援直升機趕往%s，準備吊掛救人", "Everybody is safe at %s": "%s所有人都平安", "%d people have left hospital, fit as a fiddle": "已有 %d 人康復出院",
 	"Power is back at %s": "%s恢復供電", "A helicopter is down near %s": "直升機在%s附近墜毀", "Trains are running again": "鐵路恢復通車",
-	"Central": "市中心", "Downtown": "商業區", "Old Town": "老街區", "Northside": "北區", "Southside": "南區", "Eastside": "東區", "Westside": "西區", "the Pier": "海上樂園", "the countryside": "郊外",
+	"Central": "市中心", "Downtown": "商業區", "Old Town": "老街區", "Northside": "北區", "Southside": "南區", "Eastside": "東區", "Westside": "西區", "the Pier": "海上樂園", "the airport": "機場", "the countryside": "郊外",
 }
 
 static func t(s: String) -> String:
@@ -77,6 +80,8 @@ static func f(s: String, v: Array) -> String:
 static func place(p: Vector3) -> String:
 	if Park.within(p.x, p.z):
 		return t("the Pier")
+	if Land.airport(p.x, p.z) < 10.0:
+		return t("the airport")
 	if maxf(absf(p.x), absf(p.z)) > City.EDGE + 40.0:
 		return t("the countryside")
 	if maxf(absf(p.x), absf(p.z)) < 50.0:

@@ -265,8 +265,10 @@ func mend(c: Vector3, r: float) -> void:
 			s.node = null
 	for k in boxes:
 		var at := Vector3(places[k][1].x, 0, places[k][1].y)
+		if not is_instance_valid(boxes[k]):      # cleared away with the rubble
+			continue
 		var b: RigidBody3D = boxes[k]
-		if at.distance_to(c) < r and is_instance_valid(b) and not b.freeze:
+		if at.distance_to(c) < r and not b.freeze:
 			b.freeze = true
 			b.global_transform = Transform3D(Basis(Vector3.UP, places[k][2]), at)
 			b.reset_physics_interpolation()

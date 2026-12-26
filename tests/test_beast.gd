@@ -1,7 +1,8 @@
 extends SceneTree
 ## What sleeps below (C30).
 ##   godot --headless --path . --script res://tests/test_beast.gd -- --part=1
-## 1 the titan wakes, comes up and wrecks the town · 2 the worm · 3 the army beats it and the cleaners take it away
+## 1 the titan wakes, wrecks the town and digs itself in again · 2 the worm · 3 the army drives it off, over the roofs into
+## the sea, and the cleaners collect its shell. Nothing dies.
 var fails := 0
 var c: Node
 func check(name: String, ok: bool, info := "") -> void:
@@ -78,9 +79,13 @@ func titan() -> void:
 		if not b.alive(): break
 		c.war.blast(b.middle(), 7.0)
 		await seconds(0.1)
-	await seconds(5)
-	check("enough bombs kill it, and it lies on the ground", b.state == Beast.DEAD and b._y < 9.0, "%.1f" % b._y)
-	check("nothing of it is under the street", b.bodies.all(func(q): return q.global_position.y > -7.5))
+	b.way = "dig"
+	check("when it has had enough it sits down with stars round its head", b.state == Beast.DIZZY and b.shell.size() == 9)
+	await seconds(3)
+	check("... and does not fall over", b._stars != null and b._y > 7.0 and b.bodies.all(func(q): return q.global_position.y > -3.0), "%.1f" % b._y)
+	await seconds(9.5)
+	check("then it digs itself in and is gone", b.state == Beast.GONE and not b.visible and c.depths.beasts.is_empty(), "state %d" % b.state)
+	check("only its shell stays", b.shell.all(func(q): return is_instance_valid(q)))
 
 func worm() -> void:
 	c.response.enabled = false
@@ -115,11 +120,14 @@ func worm() -> void:
 		if not b.alive(): break
 		c.war.blast(b.middle(), 11.0)
 		await physics_frame
-	await seconds(7)
-	check("it dies and lies on the ground", b.state == Beast.DEAD and b.bodies.all(func(q): return q.global_position.y < 9.0 and q.global_position.y > -8.0), "state %d" % b.state)
+	for i in 60 * 20:
+		if b.state == Beast.GONE: break
+		await physics_frame
+	check("it has had enough and tunnels away", b.state == Beast.GONE and not b.visible, "state %d" % b.state)
 
 func army() -> void:
 	var b: Brute = c.depths.wake_one(0, Vector3(34, 0, 0))
+	b.way = "leap"
 	c.target = Vector3(34, 0, 0)
 	var seen := {}
 	var from := Time.get_ticks_msec()
@@ -132,11 +140,22 @@ func army() -> void:
 		if not b.alive(): break
 	check("the army sends all it has", seen.size() == 4 or not b.alive(), str(seen.keys()))
 	check("and beats it in the end", not b.alive(), "after %.0f s, %.0f left" % [c.war.clock, b.health])
+	var high := 0.0
+	var step := 0.0
+	var last := b._frame().origin
+	for i in 60 * 24:
+		await physics_frame
+		if b.state == Beast.GONE: break
+		high = maxf(high, b._y)
+		step = maxf(step, b._frame().origin.distance_to(last))
+		last = b._frame().origin
+	check("it leaps over the roofs into the sea and swims away", b.state == Beast.GONE and high > 60.0 and Land.shore(last.x, last.z) > 60.0, "%.0f m high" % high)
+	check("in one smooth curve", step < 3.6, "%.1f m at most in a tick" % step)
 	var left := -1
 	for i in 60 * 200:
 		await physics_frame
-		left = c.war.carcasses.size()
-		if not is_instance_valid(b) or b.state == Beast.DEAD and left == 0: break
-	check("the cleaners fly it away", left == 0 and c.war.removed >= 8, "%d pieces" % c.war.removed)
+		left = c.war.litter.size()
+		if left == 0: break
+	check("the cleaners fly the shell away", left == 0 and c.war.removed >= 8, "%d pieces" % c.war.removed)
 	check("nobody is left standing about", c.war.choppers.size() <= 3)
 	print("      took %.0f s" % ((Time.get_ticks_msec() - from) / 1000.0))

@@ -73,11 +73,15 @@ func aliens() -> void:
 	for i in s.many:
 		up += 1 if s._state[i] in [Swarm.CLIMB, Swarm.ROOF] else 0
 	check("they climb the buildings", up > 20, "%d" % up)
-	check("they knock people down, nobody is killed", s.bitten > 0, "%d" % s.bitten)
+	check("they knock people over", s.bumped > 0, "%d" % s.bumped)
 	await seconds(25)
 	check("the army is there", c.war.count() > 0, "%d vehicles" % c.war.count())
 	var was := s.health
 	await seconds(50)
+	var up2 := 0
+	for i in s.many:
+		up2 += 1 if s._state[i] == Swarm.LEAVE and s._time[i] < 5.0 else 0
+	check("those who have had enough float home in a bubble", up2 > 0 or s.health < was, "%d in the air" % up2)
 	check("and gets the better of them", s.health < was - 40.0 and s.health < 950.0, "%.0f -> %.0f" % [was, s.health])
 
 func fun() -> void:

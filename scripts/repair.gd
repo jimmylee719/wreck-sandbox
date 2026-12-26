@@ -172,6 +172,10 @@ func _clear(n: Response.Incident, j: Dictionary, k: float) -> void:
 	var junk := _junk(n)
 	if j.junk < 0:
 		j.junk = junk.size()
+		var d := _unit(n, "digger")
+		if d and not n.holes.is_empty() and junk.size() < 8:      # nothing but earth: what came loose at the edge has to go first
+			_clods(n, d)
+			return
 	if junk.is_empty() and j.held.is_empty() or n.wait > 110.0:
 		for b in junk:
 			_away(b)
@@ -185,6 +189,28 @@ func _clear(n: Response.Incident, j: Dictionary, k: float) -> void:
 			for b in junk.slice(0, 3):
 				_away(b)
 		return
+
+## Loose earth on the rim of the hole, on the side of the digger.
+func _clods(n: Response.Incident, u: Squad.Unit) -> void:
+	var h: Array = n.holes[0]
+	for q in n.holes:
+		if q[0].distance_to(u.pos) < h[0].distance_to(u.pos):
+			h = q
+	var c := Vector3(h[0].x, 0, h[0].z)
+	var out := (u.pos - c).normalized()
+	for i in 14:
+		var p: Vector3 = c + out.rotated(Vector3.UP, (i % 7 - 3) * 0.22) * (h[1] * 1.1 + 1.6 + 0.8 * (i / 7))
+		if not scene.terrain.solid_at(p + Vector3(0, -1, 0)) or City.building_at(p.x, p.z, 0.8) != null:
+			continue
+		var b: RigidBody3D = scene._body(1.2, false)
+		var s := randf_range(0.7, 1.1)
+		scene._solid(b, Vector3(s, s * 0.7, s), Vector3.ZERO)
+		var m := MeshInstance3D.new()
+		m.mesh = MeshUtil.cached("clod_%d" % (i % 3), func(st: SurfaceTool): Beast.boulder(st, Transform3D(), Vector3(1.1, 0.8, 1.1), Color(0.47, 0.32, 0.21).lightened(0.05 * (i % 3)), 40 + i % 3, 7))
+		m.scale = Vector3.ONE * s
+		b.add_child(m)
+		b.position = p + Vector3(0, 0.9 + 0.1 * (i % 3), 0)
+		b.reset_physics_interpolation()
 
 ## What the digger does between two calls of work(): smooth, every tick.
 func _physics_process(dt: float) -> void:

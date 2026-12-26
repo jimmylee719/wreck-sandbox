@@ -609,8 +609,12 @@ func _ahead(u: Unit) -> float:
 		if p.duty or not p.on_ground() or p.pos.distance_squared_to(u.pos) > reach:
 			continue
 		var side := (p.pos - u.pos).dot(right(u.dir))
-		if u.v > 0.2 and absf(side) < WIDE + 0.45 and absf((p.pos - u.pos).dot(u.dir)) < u.half + 0.6:      # jumps aside
-			p.pos += right(u.dir) * (0.07 if side > 0.0 else -0.07)
+		var off := (p.pos - u.pos).dot(u.dir)
+		if absf(side) < WIDE + 0.45:
+			if u.v > 0.2 and absf(off) < u.half + 0.6:      # jumps aside
+				p.pos += right(u.dir) * (0.07 if side > 0.0 else -0.07)
+			elif u.stuck > 2.0 and off > 0.0 and off < u.half + 3.0:      # it has been waiting for them: they make room
+				p.pos += right(u.dir) * (0.03 if side > 0.0 else -0.03)
 		if (p.pos - u.pos).dot(u.dir) > 0.0:
 			var g := _touch(u, line, Vector3(p.pos.x, u.pos.y, p.pos.z), u.dir, 0.3, 0.3) - 0.5
 			if g < out:

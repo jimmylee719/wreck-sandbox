@@ -92,6 +92,7 @@ var _jet_sound: AudioStreamPlayer3D
 var _river_mat: ShaderMaterial
 var country: Country
 var airport: Airport
+var parachutes: Parachutes
 var _lift := 0.0                  # how far above the ground the camera looks
 var _loose: Array[RigidBody3D] = []     # tunnel and pipe bits
 var _things: Array[RigidBody3D] = []    # furniture
@@ -262,6 +263,8 @@ func _ready() -> void:
 	airport.sfx = sfx
 	airport.props = props
 	airport.crash = detonate
+	airport.jump = func(at: Vector3, n: int, v: Vector3): parachutes.drop(at, n, v)
+	airport.out = func(at: Vector3, from: Vector3, n: int): response._out_of(at, from, n)
 	add_child(airport)
 	airport.setup()
 	airport.splash.connect(_sea_splash)
@@ -319,6 +322,11 @@ func _ready() -> void:
 	response.enabled = not _alone
 	add_child(response)
 	response.setup()
+	parachutes = Parachutes.new()
+	parachutes.scene = self
+	add_child(parachutes)
+	parachutes.setup()
+	traffic.wrecked = func(at: Vector3): response._out_of(at + Vector3(1.6, 0, 1.6), at, 1)
 	war = War.new()
 	war.scene = self
 	war.enabled = not _alone
@@ -1149,6 +1157,29 @@ func _lava_tick(dt: float) -> void:
 			fx.puff(l.position + Vector3(randf_range(-4, 4), -8, randf_range(-4, 4)), 1.6, 5, true)
 	if _lavas.is_empty() or Engine.get_physics_frames() % 6 != 0:
 		return
+	for p in _spat.keys():       # up the middle of the shaft, and over the edge once they are outside
+		var from: Vector3 = _spat[p][0]
+		if p.body == null or t - _spat[p][1] > 6.0:
+			_spat.erase(p)
+		elif p.body.global_position.y > 2.0:
+			var a := randf() * TAU
+			p.body.linear_velocity += Vector3(cos(a), 0, sin(a)) * 7.0
+			_spat.erase(p)
+		else:
+			var q: Vector3 = p.body.global_position
+			p.body.linear_velocity = Vector3((from.x - q.x) * 1.5, maxf(p.body.linear_velocity.y, minf(sqrt(20.0 * (8.0 - q.y)), 39.0)), (from.z - q.z) * 1.5)
+	for p in people.list:        # it spits people out again
+		if p.body and p.body.global_position.y < DigTerrain.Y0 + 6.0:
+			var q: Vector3 = p.body.global_position
+			for l: OmniLight3D in _lavas:
+				if Vector2(q.x - l.position.x, q.z - l.position.z).length() < 26.0:
+					p.body.linear_velocity = Vector3(0, 39, 0)
+					_spat[p] = [l.position, t]
+					p.time = 0.0
+					fx.puff(q, 2.0, 12, true)
+					sfx.play("water_splash", q, 2.0, 0.7, 0.1)
+					geysers += 1
+					break
 	for b in blast_fx.chunks + _loose + _things + props:      # what falls in melts
 		if is_instance_valid(b) and not b.freeze and b.global_position.y < DigTerrain.Y0 + 4.5 and _lavas.any(func(l): return l.position.distance_to(b.global_position) < 24.0):
 			fx.puff(b.global_position, 0.9, 6, true)
@@ -1355,6 +1386,8 @@ func do(what: String) -> void:
 					dist = clampf(dist, 45.0, 95.0)
 				_lift = 1.0
 
+var geysers := 0                 # people the lava has spat out
+var _spat := {}                  # who is on the way up: [where the lava is, since when]
 var _chase: Node3D               # the camera goes along with it until the player moves away
 
 func _key(k: Key) -> float:

@@ -39,7 +39,7 @@ class Chopper:
 
 var scene: Node3D
 var threats: Array = []          # beasts and swarms that are alive
-var carcasses: Array = []        # [beast, parts left, seconds]
+var litter: Array = []        # [beast, plates of its shell that still lie there, seconds]
 var tanks: Array[Tank] = []
 var choppers: Array[Chopper] = []
 var beaten := 0
@@ -86,13 +86,13 @@ func add(t: Node3D) -> void:
 		if _siren == null and scene.sfx.has("alarm_loop"):
 			_siren = scene.sfx.make_loop("alarm_loop", scene.cam, -20.0)
 	if t is Beast:
-		t.died.connect(_fallen)
+		t.beaten.connect(_fallen)
 
 func _fallen(b: Beast) -> void:
 	threats.erase(b)
 	beaten += 1
-	scene.response.say(Lang.f("The beast is down at %s!", [Lang.place(b.middle())]), "down", 1.0)
-	carcasses.append([b, b.parts(), 0.0])
+	scene.response.say(Lang.f("The beast gives up at %s!", [Lang.place(b.middle())]), "down", 1.0)
+	litter.append([b, b.shell, 0.0])
 
 ## Living danger: how far is `p` from it?
 func danger(p: Vector3) -> float:
@@ -104,8 +104,8 @@ func danger(p: Vector3) -> float:
 				d = minf(d, Vector2(q.x - p.x, q.z - p.z).length())
 	return d
 
-func carcass_near(p: Vector3, r: float) -> bool:
-	return carcasses.any(func(c): return c[1].any(func(q): return is_instance_valid(q) and q.global_position.distance_to(p) < r))
+func litter_near(p: Vector3, r: float) -> bool:
+	return litter.any(func(c): return c[1].any(func(q): return is_instance_valid(q) and q.global_position.distance_to(p) < r))
 
 ## A bomb of the player's, or anything else that goes off.
 func blast(at: Vector3, r: float) -> void:
@@ -243,7 +243,7 @@ func _physics_process(dt: float) -> void:
 			_done.erase("last")
 			clock = 120.0
 	_fly_shots(dt)
-	for c in carcasses.duplicate():
+	for c in litter.duplicate():
 		_clean(c, dt)
 
 func _call(what: String) -> void:
@@ -431,6 +431,7 @@ func _sees(k: Tank, to: Vector3) -> bool:
 
 func _lose_tank(k: Tank) -> void:
 	tanks.erase(k)
+	scene.response._out_of(k.pos + Vector3(2.5, 0, 2.5), k.pos, 2)      # the crew has jumped out
 	var b: RigidBody3D = scene._body(14.0, false)
 	scene._solid(b, Vector3(3.4, 1.4, 6.2), Vector3(0, 0.9, 0))
 	b.global_transform = k.body.global_transform
@@ -595,6 +596,7 @@ func _wreck(n: Node3D, v: Vector3, size: float) -> void:
 			m.reparent(b)
 	n.queue_free()
 	b.linear_velocity = v
+	scene.parachutes.drop(b.global_position, 2 if size == 1.0 else 1, v)      # out in time
 	b.angular_velocity = Vector3(0.6, 5.0, 0.8)
 	b.reset_physics_interpolation()
 	scene._loose.append(b)
@@ -801,28 +803,27 @@ func _sail(on: bool, dt: float) -> void:
 
 # ---------------------------------------------------------------- the cleaners
 
-## First a helicopter brings people in white suits; they cut, and cranes with rotors fly the pieces out to sea.
+## First a helicopter brings people in yellow hoods; they free the plates, and cranes with rotors fly them out to the museum.
 func _clean(c: Array, dt: float) -> void:
 	c[2] += dt
 	c[1] = c[1].filter(func(p): return is_instance_valid(p))
 	var mine := choppers.filter(func(h): return h.has_meta("job") and h.get_meta("job") == c)
 	if c[1].is_empty():
-		carcasses.erase(c)
-		scene.response.say(Lang.t("The carcass is gone. The clean-up is complete"), "clean", 1.0)
+		litter.erase(c)
+		scene.response.say(Lang.t("The last piece of shell is on its way to the museum. The clean-up is complete"), "clean", 1.0)
 		for p in suits:
 			if p.state == People.DUTY:
 				p.act = "off"
 				p.goal = People.corner_of(p.pos)
 				_leaving.append(p)
-		if is_instance_valid(c[0]):
-			scene.depths.beasts.erase(c[0])
-			c[0].bodies.clear()
-			c[0].visible = false      # its lair still knows it
-			c[0].process_mode = Node.PROCESS_MODE_DISABLED
 		return
+	for q: RigidBody3D in c[1]:
+		if c[2] > 9.0 and not q.freeze:      # they lie still
+			q.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+			q.freeze = true
 	if c[2] > 12.0 and not c[0].has_meta("suits"):
 		c[0].set_meta("suits", true)
-		scene.response.say(Lang.f("Hazmat teams arrive to remove the carcass at %s", [Lang.place(c[1][0].global_position)]), "hazmat", 1.0)
+		scene.response.say(Lang.f("Clean-up crews collect the cast-off shell at %s", [Lang.place(c[1][0].global_position)]), "hazmat", 1.0)
 		var h := _new_chopper("carrier")
 		h.set_meta("job", c)
 		h.goal = _landing(c[1][0].global_position)
@@ -856,7 +857,7 @@ func _landing(p: Vector3) -> Vector3:
 		for k in range(-2, 3):
 			var q := City.crossing_at(p) + Vector3(i, 0, k) * City.BLOCK * 0.5
 			var d := q.distance_to(p)
-			if d < 32.0 or carcass_near(q, 18.0) or not scene.terrain.solid_at(q + Vector3(0, -1, 0)) or City.building_at(q.x, q.z, 5.0) != null or Railway.blocked(q.x, q.z, 7.0) or absf(fposmod(q.x + 34.0, 68.0) - 34.0) > 1.0 and absf(fposmod(q.z + 34.0, 68.0) - 34.0) > 1.0:
+			if d < 32.0 or litter_near(q, 18.0) or not scene.terrain.solid_at(q + Vector3(0, -1, 0)) or City.building_at(q.x, q.z, 5.0) != null or Railway.blocked(q.x, q.z, 7.0) or absf(fposmod(q.x + 34.0, 68.0) - 34.0) > 1.0 and absf(fposmod(q.z + 34.0, 68.0) - 34.0) > 1.0:
 				continue
 			if d < score:
 				score = d

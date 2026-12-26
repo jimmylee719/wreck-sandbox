@@ -18,7 +18,7 @@ signal woken(b: Beast)
 
 var scene: Node3D
 var lairs: Array[Lair] = []
-var beasts: Array[Beast] = []    # those that are awake or dead
+var beasts: Array[Beast] = []    # those that are awake
 var rng := RandomNumberGenerator.new()
 var _birds: MultiMesh
 var _p: Array[Vector3] = []

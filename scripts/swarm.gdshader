@@ -1,5 +1,5 @@
 shader_type spatial;
-// A thousand of the same animal. UV.x: which leg (0 none, sign = side), UV.y: its phase. INSTANCE_CUSTOM: x stride, y speed 0..1, z glow, w how flat it lies (dead).
+// A thousand of the same animal. UV.x: which leg (0 none, sign = side), UV.y: its phase. INSTANCE_CUSTOM: x stride, y speed 0..1, z glow.
 varying vec3 col;
 varying float glow;
 uniform float leg = 0.9;      // how far the legs swing
@@ -11,7 +11,6 @@ void vertex() {
 	} else {
 		VERTEX.y += abs(sin(INSTANCE_CUSTOM.x)) * 0.05 * INSTANCE_CUSTOM.y;
 	}
-	VERTEX.y *= 1.0 - INSTANCE_CUSTOM.w * 0.8;
 	glow = COLOR.a < 0.5 ? 1.0 : 0.0;
 	col = pow(COLOR.rgb, vec3(2.2));
 }

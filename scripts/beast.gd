@@ -1,14 +1,15 @@
 class_name Beast
 extends Node3D
 ## What sleeps under the city (C30): the part all of them share. They wake when somebody digs down to them, come up and wreck
-## the town until bombs or the army have had enough of them. Then they lie there until the cleaners have cut them up (war.gd).
-## The two kinds are Brute (four legs) and Worm.
+## the town until bombs or the army have driven them off. A beast that has had enough sits down with stars round its head,
+## sheds some plates of its shell and makes off, into the ground or into the sea (C34: nobody and nothing dies in this game).
+## Cleaners collect the shell (war.gd). The two kinds are Brute (four legs) and Worm.
 
-enum { ASLEEP, WAKING, RISING, HUNT, DYING, DEAD }
+enum { ASLEEP, WAKING, RISING, HUNT, DIZZY, LEAVING, GONE }
 const DARK := Color(0.20, 0.20, 0.24)
 const GLOW := Color(1.0, 0.45, 0.10, 0.0)      # alpha 0: it shines
 
-signal died(b: Beast)
+signal beaten(b: Beast)
 
 var scene: Node3D                # the crossing
 var state := ASLEEP
@@ -23,6 +24,8 @@ var age := 0.0                   # seconds in this state
 var bodies: Array[AnimatableBody3D] = []
 var _wounds := 0
 var _voice := 0.0
+var shell: Array[Node3D] = []    # plates it has shed
+var _stars: Node3D
 
 ## Where to aim at.
 func middle() -> Vector3:
@@ -67,10 +70,13 @@ func hit(at: Vector3, r: float, power: float) -> void:
 		wound(at)
 		roar()
 	if health <= 0.0:
-		state = DYING
+		state = DIZZY
 		age = 0.0
-		roar(0.6)
+		_voice = -9.0
+		roar(1.5)                # that hurt: a whimper
 		fall()
+		shed(9)
+		beaten.emit(self)
 
 func flinch(_at: Vector3, _power: float) -> void:
 	pass
@@ -92,13 +98,52 @@ func roar(pitch := 0.85) -> void:
 func near() -> float:
 	return clampf(150.0 / maxf(middle().distance_to(scene.cam.global_position), 1.0), 0.1, 1.0)
 
-## What lies there afterwards, piece by piece.
-func parts() -> Array[Node3D]:
-	var out: Array[Node3D] = []
-	for b in bodies:
-		if is_instance_valid(b):
-			out.append(b)
-	return out
+## Plates of its shell come off and clatter into the street. That is all that stays behind.
+func shed(n: int) -> void:
+	for i in n:
+		var b: RigidBody3D = scene._body(5.0, false)
+		var s := Vector3(randf_range(3.0, 4.6), 1.1, randf_range(3.4, 5.2))
+		scene._solid(b, s * Vector3(0.8, 0.8, 0.8), Vector3.ZERO)
+		var m := MeshInstance3D.new()
+		m.mesh = MeshUtil.cached("shell%s_%d" % [skin.to_html(), i % 4], func(st: SurfaceTool):
+			boulder(st, Transform3D(), Vector3(4.0, 1.3, 4.4), skin.lightened(0.10 + 0.04 * (i % 4)), 210 + i % 4, 7)
+			boulder(st, Transform3D(Basis(), Vector3(0, -0.35, 0)), Vector3(3.2, 0.9, 3.5), glow.darkened(0.25), 220, 6)
+			for k in 3:
+				spike(st, Vector3(k - 1.0, 0.3, 0.4 * k - 0.4), Vector3((k - 1.0) * 1.5, 1.5, 0.5 * k), 0.7, skin.lightened(0.22)))
+		m.scale = Vector3(s.x / 4.0, 1.0, s.z / 4.4)
+		b.add_child(m)
+		var a := i * TAU / n + randf()
+		var from := middle() + Vector3(cos(a) * 5.0, 3.0, sin(a) * 5.0)
+		from.y = maxf(from.y, City.height(from.x, from.z) + 3.0)
+		b.global_transform = Transform3D(Basis.from_euler(Vector3(randf(), randf() * TAU, randf())), from)
+		b.linear_velocity = Vector3(cos(a) * randf_range(4, 10), randf_range(6, 12), sin(a) * randf_range(4, 10))
+		b.angular_velocity = Vector3(randf_range(-3, 3), randf_range(-1, 1), randf_range(-3, 3))
+		b.set_meta("r", 2.4)
+		b.reset_physics_interpolation()
+		shell.append(b)
+
+## Five little stars go round and round at `p`; Vector3.INF: no more.
+func stars(p: Vector3, r := 7.0) -> void:
+	if p == Vector3.INF:
+		if _stars:
+			_stars.queue_free()
+			_stars = null
+		return
+	if _stars == null:
+		_stars = Node3D.new()
+		_stars.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(_stars)
+		for i in 5:
+			var m := limb(MeshUtil.cached("dizzy_star", func(st: SurfaceTool):
+				var c := Color(1.0, 0.86, 0.22, 0.0)
+				boulder(st, Transform3D(), Vector3(1.0, 1.0, 0.6), c, 1, 5)
+				for k in 5:
+					var d := Vector3(sin(k * TAU / 5.0), cos(k * TAU / 5.0), 0)
+					spike(st, d * 0.2, d * 1.5, 0.9, c, 4)), _stars)
+			m.position = Vector3(cos(i * TAU / 5.0), 0.12 * (i % 2), sin(i * TAU / 5.0)) * r
+	_stars.global_transform = Transform3D(Basis(Vector3.UP, scene.t * 3.2), p)
+	for m in _stars.get_children():
+		m.rotation.y = scene.t * 2.0
 
 func _physics_process(dt: float) -> void:
 	if state == ASLEEP:
@@ -109,10 +154,15 @@ func _physics_process(dt: float) -> void:
 func live(_dt: float) -> void:
 	pass
 
-func dead() -> void:
-	state = DEAD
+## Out of the story. Its lair still knows it, so it is only put away.
+func gone() -> void:
+	state = GONE
 	age = 0.0
-	died.emit(self)
+	stars(Vector3.INF)
+	scene.depths.beasts.erase(self)
+	bodies.clear()
+	visible = false
+	process_mode = Node.PROCESS_MODE_DISABLED
 
 # ---------------------------------------------------------------- how they are built
 
@@ -226,11 +276,11 @@ func ground(x: float, z: float) -> float:
 	return y - 7.0
 
 ## The next victim: a tall building that still stands, not too far and roughly ahead.
-func prey(from: Vector3, ahead: Vector3, far: float) -> City.Building:
+func prey(from: Vector3, ahead: Vector3, far: float, tried := []) -> City.Building:
 	var best: City.Building
 	var most_of := 0.0
 	for b in City.buildings_near(from, far):
-		if b.size().y < 9.0 or b.works >= Works.PIER or scene.buildings.site.has(b):
+		if b.size().y < 9.0 or b.works >= Works.PIER or scene.buildings.site.has(b) or b in tried:
 			continue
 		if scene.buildings.real.has(b):
 			var s: Structure = scene.buildings.real[b]

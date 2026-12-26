@@ -9,6 +9,7 @@ extends Node3D
 
 signal scream(pos: Vector3)
 signal splash(pos: Vector3)
+signal saved(p: Person)          # out of a place no helicopter gets to: straight to the hospital
 
 const PAVE := 7.3                # middle of the pavement, from the middle of the street
 const NEAR := 105.0              # they live this close to where the player looks
@@ -58,6 +59,7 @@ class Person:
 	var spot: Daily.Spot         # sits, plays, buys something there
 	var jog := false             # out for a run
 	var dog := false             # has one along
+	var well: Node3D             # just out of hospital: a bandage and a balloon
 	func on_ground() -> bool:
 		return state not in [4, 7, 10, 12, 15, 16, 17] and floor_y < 3.5 and floor_y > -1.5
 
@@ -292,7 +294,7 @@ func _count() -> void:
 	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()) * ((0.85 if Park.near(focus, 50.0) and life.fair() else 0.24) if _outside(focus) else 1.0))
 	if not _outside(focus):
 		wanted += roundi(IDLERS * minf(life.crowd() * 1.6 + 0.1, 1.0) * (1.0 - life.night() * 0.6))
-	out = list.reduce(func(n, p): return n + (0 if p.duty or p.state in [AWAY, ABOARD, HURT, CARRIED] or p.floor_y < -3.0 else 1), 0)
+	out = list.reduce(func(n, p): return n + (0 if p.duty or p.state in [AWAY, ABOARD, HURT, CARRIED, IDLE] or p.floor_y < -3.0 else 1), 0)
 
 ## Nobody sees the people in a closed station, so there are none. Once one can look in, they have been there all along.
 func fill(h: Metro.Hall) -> void:
@@ -467,13 +469,16 @@ func _physics_process(dt: float) -> void:
 		var p := list[i]
 		p.time += dt
 		var think := (_tick + i) % 4 == 0
+		if p.well and (p.state in [AWAY, ABOARD, IDLE, FLY] or p.time > 90.0 and p.state == WALK and p.pos.distance_to(focus) > 70.0):
+			p.well.queue_free()
+			p.well = null
 		if p.spot and p.state != PLAY:
 			if p.spot.kid and p.state != AWAY:
 				pass             # a child stays small
 			else:
 				p.node.scale = Vector3.ONE * randf_range(1.02, 1.2)
 			daily.leave(p)
-		if think and not p.duty and p.state not in [AWAY, FLY, ABOARD, CARRIED] and p.pos.distance_squared_to(focus) > 140.0 * 140.0:
+		if think and not p.duty and p.state not in [AWAY, FLY, ABOARD, CARRIED, IDLE] and p.pos.distance_squared_to(focus) > 140.0 * 140.0:
 			_leave(p)            # the player has moved on
 			p.time = 0.0
 		match p.state:
@@ -632,6 +637,21 @@ func lay(p: Person, at: Vector3, d: Vector3) -> void:
 	var b := Basis(Vector3.UP.cross(h), h, Vector3.DOWN)      # face up
 	p.node.global_transform = Transform3D(b.scaled(Vector3.ONE * p.node.scale.x), at - h * 0.85)
 	p.node.set_instance_shader_parameter("pose", Vector4(0, 0, 0, 0))
+
+## Home from the hospital: a white bandage, an arm in a sling and a balloon.
+func get_well(p: Person, col: Color) -> void:
+	if p.well:
+		p.well.queue_free()
+	p.well = MeshInstance3D.new()
+	(p.well as MeshInstance3D).mesh = MeshUtil.cached("get_well_%s" % col.to_html(), func(st: SurfaceTool):
+		var w := Color(0.97, 0.97, 0.95)
+		MeshUtil.add_box(st, Vector3(0, 1.60, 0), Vector3(0.32, 0.09, 0.32), w)
+		MeshUtil.add_box(st, Vector3(0.24, 1.10, -0.17), Vector3(0.36, 0.16, 0.12), w, Basis(Vector3.BACK, 0.25))
+		MeshUtil.add_box(st, Vector3(-0.36, 1.75, -0.05), Vector3(0.02, 1.7, 0.02), w)
+		Beast.boulder(st, Transform3D(Basis(), Vector3(-0.36, 2.85, -0.05)), Vector3(0.62, 0.74, 0.62), col, 3, 9)
+		MeshUtil.add_box(st, Vector3(-0.36, 2.48, -0.05), Vector3(0.08, 0.07, 0.08), col.darkened(0.2)))
+	(p.well as MeshInstance3D).material_override = MeshUtil.material()
+	p.node.add_child(p.well)
 
 ## `n` people who are not passers-by: they wait until they are sent somewhere.
 func hire(n: int) -> Array[Person]:
@@ -854,8 +874,9 @@ func _fly(p: Person) -> void:
 		if p.duty:
 			p.state = IDLE
 			p.node.visible = false
-		else:
-			_leave(p)
+		else:                    # far too deep to walk home from there
+			p.up = Basis.IDENTITY
+			saved.emit(p)
 	elif p.time > 1.0 and (p.body.sleeping or p.body.linear_velocity.length() < 0.35 or p.time > 9.0):
 		p.floor_y = t.origin.y - 0.3
 		_ray.from = t.origin + Vector3(0, 0.3, 0)

@@ -20,7 +20,7 @@ var _under := true
 var _wait := 0.0
 var _dust := 0.0
 var _open := 0.0
-var _drop: Array[float] = []     # how fast each ring falls when it is dead
+var _out := Vector3.ZERO         # which way it makes off
 var _bitten := 0.0
 
 func _init() -> void:
@@ -45,7 +45,6 @@ func build() -> void:
 					MeshUtil.add_box(st, n * w * 0.485, Vector3(w * 0.10, w * 0.10, 1.3), glow, Basis(Vector3.BACK, a * TAU / 8.0 + 0.4))
 			), [[Vector3(w * 0.8, w * 0.8, GAP * 1.05), Vector3.ZERO]], w * 0.5)
 		_rings.append(b)
-		_drop.append(0.0)
 	var head := _rings[0]
 	limb(MeshUtil.cached("worm_mouth", func(st: SurfaceTool):
 		boulder(st, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, -2.4)), Vector3(8.8, 3.6, 8.8), skin.darkened(0.12), 5, 9)
@@ -114,8 +113,9 @@ func live(dt: float) -> void:
 		RISING, HUNT:
 			_travel(dt)
 			_string(dt)
-		DYING:
-			_sink(dt)
+		DIZZY, LEAVING:
+			_flee(dt)
+			_string(dt)
 
 func _travel(dt: float) -> void:
 	_bitten -= dt
@@ -217,46 +217,36 @@ func flinch(_at: Vector3, _power: float) -> void:
 		_vel *= 0.8
 
 func fall() -> void:
-	if _under:                   # it comes up once more to die
-		_vel = Vector3(4.0, 26.0, 0.0)
+	if _under:                   # one last jump, all giddy
+		_vel = Vector3(4.0, 34.0, 0.0)
 		_under = false
 
-func _sink(dt: float) -> void:
-	if age < 1.4:                # it rears up, goes stiff...
+## It drops back into its hole with stars round its head and tunnels off under the houses, out to sea.
+func _flee(dt: float) -> void:
+	var top := _top(_pos)
+	if state == DIZZY:
 		_vel.y -= G * dt
-		var was := _pos.y
+		var was := _pos
 		_pos += _vel * dt
-		if was < _top(_pos) and _pos.y >= _top(_pos):
-			_through(Vector3(_pos.x, _top(_pos), _pos.z), true)
-		_string(dt)
+		var here := _top(_pos)
+		if (was.y - top) * (_pos.y - here) <= 0.0:
+			_through(Vector3(_pos.x, here, _pos.z), _vel.y > 0.0)
+		_open = lerpf(_open, 0.5 + 0.4 * sin(age * 7.0), 1.0 - exp(-4.0 * dt))
+		stars(_pos + Vector3(0, 6.0, 0) if _pos.y > here - 2.0 else Vector3.INF, 5.5)
+		if _pos.y < here - 11.0 and _vel.y < 0.0:
+			state = LEAVING
+			age = 0.0
+			_out = Vector3(_pos.x, 0, _pos.z).normalized() if Vector2(_pos.x, _pos.z).length() > 5.0 else Vector3.RIGHT
+			scene.response.say(Lang.f("The worm has had enough: it tunnels away from %s, out to sea", [Lang.place(_pos)]), "", 0.0)
 		return
-	var still := true            # ...and comes down along the street
-	var dir := Vector3(1, 0, 0) if absf(_vel.x) > absf(_vel.z) else Vector3(0, 0, 1)
-	for i in RINGS:
-		var b := _rings[i]
-		var low := ground(b.global_position.x, b.global_position.z) + 3.4 * float(b.get_meta("r")) / 4.2
-		var want := _pos - dir * GAP * 0.96 * i + Vector3(0, 0, sin(i * 0.7) * 3.0) if dir.x > 0.0 else _pos - dir * GAP * 0.96 * i + Vector3(sin(i * 0.7) * 3.0, 0, 0)
-		low = maxf(low, City.height(want.x, want.z) - 4.0)
-		b.visible = true
-		_drop[i] -= G * 1.4 * dt
-		var p := b.global_position
-		var flat := Vector3(want.x, p.y, want.z)
-		p = p.lerp(flat, 1.0 - exp(-3.0 * dt))
-		p.y = maxf(p.y + _drop[i] * dt, low) if p.y > low else lerpf(p.y, low, 1.0 - exp(-5.0 * dt))
-		if p.y > low + 0.2 or p.distance_to(Vector3(want.x, p.y, want.z)) > 0.6:
-			still = false
-		var x := b.global_transform.interpolate_with(Transform3D(Basis.looking_at(dir), p), 1.0 - exp(-4.0 * dt))
-		x.origin = p
-		b.global_transform = x
-	_open = lerpf(_open, 0.5, dt)
-	if still or age > 5.0:
-		for m: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
-			m.material_override = MeshUtil.dark_material()
-		scene.add_trauma(0.9 * near())
-		scene.sfx.play("beast_step", _pos, 8.0, 0.6, 0.0)
-		for i in range(0, RINGS, 2):
-			scene.trample(_rings[i].global_position, 6.0)
-			scene.fx.puff(_rings[i].global_position, 2.6, 9, true)
-			if i % 4 == 0:
-				smash(_rings[i].global_position, 5.0, 0.5)
-		dead()
+	_vel = _vel.lerp(_out * FAST * 1.2 + Vector3(0, (top + DEEP - _pos.y) * 1.6, 0), 1.0 - exp(-2.0 * dt))
+	_pos += _vel * dt
+	_dust -= dt
+	if _dust < 0.0:
+		_dust = 0.14
+		scene.fx.puff(Vector3(_pos.x, top + 0.3, _pos.z), 1.7, 7)
+		scene.sfx.play("debris_fall", _pos, -6.0, 0.7, 0.4)
+	if age > 9.0 or Land.shore(_pos.x, _pos.z) > 20.0:
+		if Land.shore(_pos.x, _pos.z) > 4.0:
+			scene._sea_splash(Vector3(_pos.x, City.SEA_Y, _pos.z), 2.5)
+		gone()

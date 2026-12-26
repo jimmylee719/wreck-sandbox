@@ -122,6 +122,8 @@ func repair() -> void:
 			if n.phase == Response.REPAIR and n.step != step:
 				step = n.step
 				steps.append("%d@%.0f" % [step, c.t])
+			if n.phase == Response.REPAIR and n.step == 0 and i % 900 == 0:      # who is still on the way?
+				print("t=%.0f sent %s  %s" % [c.t, n.sent, r.squad.units.map(func(u): return "%s state %d at %s v %.1f" % [u.kind, u.state, u.pos.round(), u.v])])
 			if r.repair._jobs.has(n) and not r.repair._jobs[n].held.is_empty():
 				worked += 1
 		elif c.t > 20.0 and r.repair.sites.is_empty():

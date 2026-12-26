@@ -74,6 +74,7 @@ var dark := {}                   # crossings without electricity: everybody stop
 var powered: bool:               # the middle crossing
 	get: return not dark.has(Vector3.ZERO)
 var units: Array = []            # fire engines and the like on the road (Squad.Unit)
+var wrecked := Callable()        # (where): the driver gets out
 var priority := {}               # crossings where one of them is about to come through: red for everybody else
 var closed := {}                 # streets the police have closed (City.street)
 var turns := {}                  # dark crossing -> [the car that may cross, for how long now]
@@ -779,6 +780,8 @@ func _wreck(i: int, vel: Vector3) -> void:
 	else:
 		c.body.linear_velocity += vel
 	wrecks.append(c.body)
+	if wrecked.is_valid() and City.in_streets(c.pos.x, c.pos.z):
+		wrecked.call(c.pos)
 	watch_out(c.pos, 10.0)
 	while wrecks.size() > MAX_WRECKS:      # the oldest wreck is towed away
 		var old: RigidBody3D = wrecks.pop_front()
