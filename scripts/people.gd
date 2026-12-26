@@ -878,7 +878,7 @@ func _on_platform(p: Person) -> void:
 	if _drops(p):
 		return
 	var to := p.st.to_train()
-	p.dir = p.dir.slerp(to, 0.2).normalized() if p.dir.dot(to) > -0.95 else p.st.x.basis.z
+	p.dir = p.dir.lerp(to, 0.2).normalized() if p.dir.dot(to) > -0.95 else p.st.x.basis.z
 	if not p.st.usable():
 		if p.st is Metro.Stop and p.time > 3.0 + p.speed * 3.0:
 			_go_down(p)

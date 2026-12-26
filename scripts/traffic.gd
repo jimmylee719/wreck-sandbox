@@ -451,6 +451,31 @@ func _turning_across(c: Car) -> bool:
 			return true
 	return false
 
+## In the middle of the crossing, about to turn left: does somebody oncoming get there before we are out of his lane?
+func _oncoming(c: Car) -> bool:
+	var need := 2.7 if c.v > 3.0 else 3.1
+	for o: Car in _at.get(c.at, []):
+		if o == c or o.left or o.path.is_empty() or o.path[0].d.dot(c.dir) > -0.9:
+			continue
+		if o.path[0].has("turn"):
+			return true
+		var a := -o.along()
+		if a < -1.0 or a > 60.0:
+			continue
+		var to_line := a - STOP_AT
+		if to_line > 0.0 and light(o.dir, o.at) > 0 and not _makes_it(o, to_line):
+			continue
+		if a - 6.0 < minf(o.v * need + 1.75 * need * need, o.vmax * need):
+			return true
+	return false
+
+## Somebody from the side is still in the middle, waiting to turn left or turning.
+func _still_inside(c: Car) -> bool:
+	for o: Car in _at.get(c.at, []):
+		if o.left and not o.path.is_empty() and absf(o.path[0].d.dot(c.dir)) < 0.5 and (o.path[0].has("turn") or o.path.size() > 1 and o.along() > 1.5 - STOP_AT):
+			return true
+	return false
+
 func _drive(c: Car, dt: float) -> void:
 	if c.back > 0.0:
 		_back_off(c, dt)
@@ -471,9 +496,14 @@ func _drive(c: Car, dt: float) -> void:
 					c.path = []
 					_plan(c, c.pos)
 					c.s = 0.0
-		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and not _my_turn(c)) or (l == 0 and c.v * c.v / 22.0 <= to_line and _turning_across(c))
+		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and not _my_turn(c)) or (l == 0 and c.v * c.v / 22.0 <= to_line and (_turning_across(c) or _still_inside(c)))
 		if held and to_line < gap:
 			gap = maxf(to_line, 0.0)
+			why = "light"
+	if c.left and to_line <= -0.4 and c.path.size() > 1 and not c.path[0].has("turn") and not dark.has(c.at):
+		var bend: float = c.path[0].len - c.s
+		if c.v * c.v / 22.0 <= bend and bend + 0.3 < gap and _oncoming(c):
+			gap = bend + 0.3
 			why = "light"
 	var want := minf(c.vmax, sqrt(2.0 * 4.0 * maxf(gap - 0.3, 0.0)))
 	if c.path[0].has("turn"):

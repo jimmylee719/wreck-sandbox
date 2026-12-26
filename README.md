@@ -2,7 +2,7 @@
 
 「AI Builds a Game」頻道要做的 Godot 物理破壞沙盒。這一版是最小可玩原型（vertical slice）：一棟會照結構倒塌的大樓、一台能操作的吊車破壞球、TNT 和重球、一鍵重置。
 
-- 引擎：Godot 4.7.2（Forward+，3D 物理用 Jolt）
+- 引擎：Godot 4.8（Forward+，3D 物理用 Jolt）
 - 全部程式產生：建模、材質、場景都由 GDScript 產生，沒有外部素材檔
 - 授權：MIT（`LICENSE`）。程式碼是自己寫的，沒有複製任何 GPL 程式碼；音效在本機用 AI 生成，來源與授權列在 `assets/PROVENANCE.md`
 - 原始碼：https://github.com/jimmylee719/wreck-sandbox（影片檔太大不進 git，每版的截圖、接觸表、release.json 有進）
