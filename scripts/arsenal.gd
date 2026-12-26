@@ -101,7 +101,7 @@ func shot_down(b: Node3D) -> void:
 
 ## The surface below (or above) a point: ground, roof or deck.
 func surface(p: Vector3) -> Vector3:
-	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 140, p.z), Vector3(p.x, -30, p.z))
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 140, p.z), Vector3(p.x, DigTerrain.Y0 - 2, p.z))
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.position if hit else Vector3(p.x, 0, p.z)
 

@@ -156,6 +156,7 @@ void fragment() {
 	float near = min(q.x, q.y);
 	vec3 c;
 	float rough = 0.95;
+	vec3 glow = vec3(0.0);
 	float w = fwidth(wpos.x) + fwidth(wpos.z);
 	float d = -100.0;
 	bool town = max(abs(wpos.x), abs(wpos.z)) < 285.0;
@@ -187,6 +188,11 @@ void fragment() {
 		vec3 rock = lin(vec3(0.55, 0.55, 0.57)) * (0.75 + 0.5 * vnoise(wpos * vec3(0.5, 2.6, 0.5)));
 		vec3 stones = mix(vec3(1.0), vec3(1.5), smoothstep(0.80, 0.84, vnoise(wpos * 2.3 + 9.0)));
 		float gravel_y = near < WALK ? -1.15 : -0.05;
+		// further down: bands of slate, warm brown rock, basalt
+		vec3 grain = vec3(0.75 + 0.5 * vnoise(wpos * vec3(0.4, 3.4, 0.4)));
+		rock = mix(rock, lin(vec3(0.50, 0.42, 0.37)) * grain, smoothstep(-20.5, -21.5, y));
+		rock = mix(rock, lin(vec3(0.36, 0.40, 0.47)) * grain, smoothstep(-30.5, -31.5, y));
+		rock = mix(rock, lin(vec3(0.24, 0.23, 0.26)) * grain, smoothstep(-41.0, -42.5, y));
 		c = rock;
 		c = mix(c, clay * stones, smoothstep(-10.6, -10.3, y));
 		c = mix(c, soil * stones, smoothstep(-5.6, -5.2, y));
@@ -195,6 +201,13 @@ void fragment() {
 		if (dep > -top && dep < 0.06) { c = slab; }
 		if (dep >= 0.05) { c = mix(soil, loam, n) * stones; }      // soil thrown out of a hole
 		c *= 0.86 + 0.28 * fine;
+		// the deeper, the hotter: glowing cracks, then lava
+		float hot = smoothstep(-42.0, -54.0, y);
+		if (hot > 0.0) {
+			vec3 flow = wpos * 0.55 + vec3(0.0, 0.0, TIME * 0.12);
+			float crack = 1.0 - smoothstep(0.02, 0.05 + hot * 0.34, abs(vnoise(flow) - 0.5));
+			glow = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.62, 0.12), crack * hot) * crack * hot * 3.2;
+		}
 	}
 	float soot = 0.0;
 	for (int i = 0; i < 16; i++) {
@@ -215,6 +228,7 @@ void fragment() {
 		float lamp = texture(glow_tex, (wpos.xz + HALF) / (HALF * 2.0)).r;
 		EMISSION = ALBEDO * vec3(1.0, 0.66, 0.34) * lamp * far * 2.2 * texture(power_tex, (clamp(floor(wpos.xz / block), -4.0, 3.0) + 5.5) / 10.0).r;
 	}
+	EMISSION += glow * (1.0 - soot * 0.6);
 	ROUGHNESS = rough;
 	SPECULAR = 0.15;
 }

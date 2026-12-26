@@ -805,7 +805,7 @@ func _fly(p: Person) -> void:
 		p.floor_y = City.SEA_Y - 1.25
 		p.node.rotation = Vector3.ZERO
 		splash.emit(Vector3(p.pos.x, City.SEA_Y, p.pos.z))
-	elif t.origin.y < -24.0:
+	elif t.origin.y < -62.0:
 		p.body.queue_free()
 		p.body = null
 		if p.duty:

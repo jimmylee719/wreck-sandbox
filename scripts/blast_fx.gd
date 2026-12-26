@@ -202,7 +202,29 @@ func rubble(c: Vector3, r: float, kind: Callable, solid: Callable) -> void:
 		if is_instance_valid(old):
 			old.queue_free()
 
-func _chunk(s: Vector3, k: int, paved: bool) -> RigidBody3D:
+## Rubble right under a bomb is ground to dust: a hole does not fill up with it.
+func grind(c: Vector3, r: float) -> void:
+	for b in chunks.duplicate():
+		if is_instance_valid(b) and b.global_position.distance_to(c) < r * 0.95 and randf() < 0.85:
+			chunks.erase(b)
+			b.queue_free()
+
+## Deep down there is only rock to throw about.
+func stones(c: Vector3, r: float, deep: float) -> void:
+	for i in int(10 + r * 2.5):
+		var a := randf() * TAU
+		var rad := r * sqrt(randf()) * 0.6
+		var b := _chunk(Vector3(randf_range(0.7, 1.9), randf_range(0.6, 1.5), randf_range(0.7, 1.7)), 3 if deep > 11.0 else 2, false, deep)
+		b.position = c + Vector3(cos(a) * rad, 0.8 + randf() * 1.5, sin(a) * rad)
+		b.basis = Basis.from_euler(Vector3(randf() * TAU, randf() * TAU, 0))
+		b.linear_velocity = Vector3(cos(a), 0, sin(a)) * randf_range(1.0, 3.0 + r * 0.35) + Vector3.UP * randf_range(6.0, 11.0 + r * 1.3)
+		b.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
+	while chunks.size() > MAX_CHUNKS:
+		var old: RigidBody3D = chunks.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
+
+func _chunk(s: Vector3, k: int, paved: bool, deep := 0.0) -> RigidBody3D:
 	# a few sizes only, so the meshes are shared
 	s = Vector3(snappedf(s.x, 0.3), snappedf(s.y, 0.12), snappedf(s.z, 0.3)).max(Vector3.ONE * 0.3)
 	var b := RigidBody3D.new()
@@ -218,7 +240,7 @@ func _chunk(s: Vector3, k: int, paved: bool) -> RigidBody3D:
 	b.add_child(cs)
 	var mi := MeshInstance3D.new()
 	var v := randi() % 3
-	mi.mesh = _slab(s, k, v) if paved else _lump(s, v)
+	mi.mesh = _slab(s, k, v) if paved else (_rock(s, v, clampi(int((deep - 11.0) / 10.0), 0, 3)) if k == 3 else _lump(s, v))
 	b.add_child(mi)
 	add_child(b)
 	chunks.append(b)
@@ -251,6 +273,19 @@ static func _lump(s: Vector3, v: int) -> ArrayMesh:
 		var col: Color = [Color(0.36, 0.24, 0.16), Color(0.54, 0.35, 0.22), Color(0.60, 0.59, 0.58)][v]
 		_prism(st, ring, s.y * 0.5, 0.0, col, 1.0, 0.6)
 		_prism(st, ring, 0.0, -s.y * 0.5, col.darkened(0.12), 0.65))
+
+## A split block of the layer it comes from (see soil.gdshader).
+static func _rock(s: Vector3, v: int, layer: int) -> ArrayMesh:
+	return MeshUtil.cached("rock_%s_%d_%d" % [s, v, layer], func(st: SurfaceTool):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = v + 71
+		var ring := []
+		for i in 5:
+			var a := (i + rng.randf_range(-0.35, 0.35)) / 5.0 * TAU
+			ring.append(Vector2(cos(a) * s.x, sin(a) * s.z) * 0.55 * rng.randf_range(0.75, 1.05))
+		var col: Color = [Color(0.56, 0.56, 0.58), Color(0.50, 0.42, 0.37), Color(0.36, 0.40, 0.47), Color(0.26, 0.25, 0.28)][layer]
+		_prism(st, ring, s.y * 0.5, -s.y * 0.1, col, 1.0, 0.8)
+		_prism(st, ring, -s.y * 0.1, -s.y * 0.5, col.darkened(0.15), 0.8))
 
 ## y0 top, y1 bottom; `low` scales the outline at the bottom, `high` at the top.
 static func _prism(st: SurfaceTool, ring: Array, y0: float, y1: float, col: Color, low: float, high := 1.0) -> void:

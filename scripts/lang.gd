@@ -28,6 +28,7 @@ const ZH := {
 	"FIRE STATION": "消防局", "POLICE": "警察局", "HOSPITAL": "醫院", "PUBLIC WORKS": "工務局", "NEWS": "電視台", "LIVE": "直播",
 	# headlines
 	"BREAKING": "快訊",
+	"Lava under %s!": "%s地底挖到岩漿！",
 	"Explosion near %s": "%s附近發生爆炸", "Fire crews are on their way to %s": "消防隊正趕往%s", "First crews have reached %s": "第一批救援抵達%s",
 	"Fire still burning at %s": "%s的火還在燒", "Fire is out at %s": "%s的火勢已撲滅", "%d people rescued at %s": "已在%2$s救出 %1$d 人",
 	"Streets closed around %s": "%s周邊道路封閉", "Army moves in at %s": "軍隊進駐%s", "Works crews start repairs at %s": "工程隊開始搶修%s",

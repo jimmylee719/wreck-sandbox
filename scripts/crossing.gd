@@ -87,6 +87,7 @@ var _loose: Array[RigidBody3D] = []     # tunnel and pipe bits
 var _things: Array[RigidBody3D] = []    # furniture
 var _spills := 0
 var _spill_tick := 0
+var _lavas: Array[OmniLight3D] = []
 
 func _ready() -> void:
 	Engine.time_scale = 1.0
@@ -101,6 +102,7 @@ func _ready() -> void:
 	add_child(terrain)
 	terrain.setup(Metro.plan_voids())
 	terrain.carved.connect(_on_carved)
+	terrain.slumped.connect(_on_slumped)
 	_dark.fill(Color.WHITE)
 	_dark_tex = ImageTexture.create_from_image(_dark)
 	terrain.mat.set_shader_parameter("power_tex", _dark_tex)
@@ -938,6 +940,10 @@ func drop(at: Vector3, i: int) -> void:
 
 func detonate(p: Vector3, r: float) -> void:
 	bombs += 1
+	for k in int(r * 0.9):       # it goes through the rubble that lies there and into the ground
+		if terrain.solid_at(p - Vector3(0, k + 1.0, 0)):
+			p.y -= k
+			break
 	terrain.carve(p, r)
 	fx.explosion(p + Vector3.UP * r * 0.15, r * 0.75, night, false)
 	blast_fx.ground_blast(p, r)
@@ -1032,12 +1038,96 @@ func _on_carved(c: Vector3, r: float) -> void:
 	cost[2] = Time.get_ticks_usec() - t0
 	await get_tree().physics_frame
 	t0 = Time.get_ticks_usec()
-	if c.y < r * 0.5 and Land.shore(c.x, c.z) < 2.0:      # a bomb on a roof or on the pier throws no road about
+	var deep := City.height(c.x, c.z) - c.y
+	if deep > 3.5:                                        # down in a hole: stones, and a little later the sides come in
+		blast_fx.grind(c, r)
+		blast_fx.stones(c, r, deep)
+		_cave_in(c, r)
+	elif c.y < r * 0.5 and Land.shore(c.x, c.z) < 2.0:    # a bomb on a roof or on the pier throws no road about
 		blast_fx.rubble(c, r, City.ground_kind, terrain.solid_at)
 	cost[3] = Time.get_ticks_usec() - t0
 	reacting -= 1
 	if _stats:
 		print("blast r=%.0f  tunnel+pipe %.1f  towers %.1f  cars+trees %.1f  rubble %.1f ms" % [r, cost[0] / 1000.0, cost[1] / 1000.0, cost[2] / 1000.0, cost[3] / 1000.0])
+
+## The sides of a hole that has been bombed deeper hang over; after a moment they slide in.
+func _cave_in(c: Vector3, r: float) -> void:
+	await get_tree().create_timer(0.8, false, true).timeout
+	sfx.play("debris_fall", c, 2.0, 0.6, 0.3)
+	sfx.play("collapse_rumble", c, 3.0, 0.7, 0.3)
+	add_trauma(0.3 * clampf(120.0 / maxf(c.distance_to(cam.global_position), 1.0), 0.1, 1.0))
+	terrain.slump(c - Vector3(0, r * 0.3, 0), r * 0.75)
+	var deep := c.y - City.height(c.x, c.z) - r * DigTerrain.DEPTH
+	if deep < DigTerrain.LAVA + 3.0:
+		_lava(Vector3(c.x, City.height(c.x, c.z) + DigTerrain.Y0 + 2.0, c.z), r)
+
+## The bottom has reached the hot rock: it lights the shaft from below, spits and smokes.
+func _lava(p: Vector3, r: float) -> void:
+	fx.explosion(p, r * 0.8, night, false)
+	if _lavas.any(func(l): return l.position.distance_to(p) < 14.0):
+		return
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.42, 0.12)
+	l.light_energy = 7.0
+	l.omni_range = 46.0
+	l.position = p + Vector3(0, 9, 0)
+	add_child(l)
+	_lavas.append(l)
+	response.say(Lang.f("Lava under %s!", [Lang.place(p)]), "boom", 6.0)
+
+func _lava_tick(dt: float) -> void:
+	for l: OmniLight3D in _lavas.duplicate():
+		if terrain.solid_at(l.position):      # filled up again
+			_lavas.erase(l)
+			l.queue_free()
+			continue
+		l.light_energy = 6.0 + 1.6 * sin(t * 3.1) + 0.9 * sin(t * 7.7)
+		if randf() < dt * 1.5:
+			fx.puff(l.position + Vector3(randf_range(-4, 4), -8, randf_range(-4, 4)), 1.6, 5, true)
+	if _lavas.is_empty() or Engine.get_physics_frames() % 6 != 0:
+		return
+	for b in blast_fx.chunks + _loose + _things + props:      # what falls in melts
+		if is_instance_valid(b) and not b.freeze and b.global_position.y < DigTerrain.Y0 + 4.5 and _lavas.any(func(l): return l.position.distance_to(b.global_position) < 24.0):
+			fx.puff(b.global_position, 0.9, 6, true)
+			b.global_position.y -= 0.25
+			b.freeze = b.global_position.y < DigTerrain.Y0
+			b.visible = not b.freeze
+
+## The hole has become wider at the top: what stood there loses the ground under it.
+func _on_slumped(c: Vector3, r: float) -> void:
+	reacting += 1
+	scenery.ensure(c, r + 6.0)
+	buildings.ensure(c, r / Buildings.REACH + 2.0)
+	traffic.blast(c, r * 0.55)
+	country.blast(c, r * 0.55)
+	people.blast(c, r * 0.5)
+	railway.blast(c, r * 0.8, terrain.solid_at)
+	_loose.append_array(metro.blast(c, r))
+	_loose.append_array(utilities.blast(c, r, terrain.solid_at))
+	for w in waters:
+		_loose.append_array(w.blast(c, r, metro.open_near(c, 5.0), terrain.solid_at))
+	_loose.append_array(grid.blast(c, r, terrain.solid_at))
+	response.widen(c, r)
+	await get_tree().physics_frame
+	for s: Structure in towers.duplicate():
+		if is_instance_valid(s) and s.reach(c) < r * 1.2 + 2.0:
+			s.undermine(_firm, c, r)
+			await get_tree().physics_frame
+	for b in props:
+		if is_instance_valid(b) and b.freeze and b.global_position.distance_to(c) < r * 1.4 and not _firm(b.global_position + Vector3(0, -1.0, 0)):
+			if b.has_meta("tree"):
+				_uproot(b, (c - b.global_position).normalized())
+			else:
+				b.freeze = false
+	for b in blast_fx.chunks + _loose + _things + props:
+		if is_instance_valid(b) and b.global_position.distance_to(c) < r * 1.6:
+			b.sleeping = false
+	for i in 7:
+		var a := i * 0.9
+		fx.puff(c + Vector3(cos(a), 0, sin(a)) * r * 0.8 + Vector3(0, -2, 0), 2.6, 9)
+	grid.refresh()
+	_show_lamps()
+	reacting -= 1
 
 ## Takes the street (1), the roof of the station (2) and the ticket hall (3) off the nearest metro station.
 func look_below(n: int) -> void:
@@ -1217,6 +1307,7 @@ func _splashes(dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	t += dt
 	_splashes(dt)
+	_lava_tick(dt)
 	if _jet_sound:      # quieter as the pressure drops
 		var age: float = INF
 		for w in waters:

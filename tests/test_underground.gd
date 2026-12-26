@@ -174,7 +174,7 @@ func bombs() -> void:
 				if held < mini(p.need, p.on.size()): air += 1
 			if not p.body.freeze:
 				fast = maxf(fast, p.body.linear_velocity.length())
-				if p.body.global_position.y < -21.0: lost += 1
+				if p.body.global_position.y < -61.0: lost += 1
 	check("no slab hangs in the air without its columns", air == 0, "%d" % air)
 	check("what fell has come to rest and not left the world", fast < 1.5 and lost == 0, "fastest %.2f, lost %d" % [fast, lost])
 	var hang: Array = c.people.list.filter(func(p): return p.st is Metro.Stop and p.state in [People.ROUTE, People.PLATFORM] and p.floor_y < -3.0 and p.time > 0.5 and not m.holds(Vector3(p.pos.x, p.floor_y, p.pos.z)))

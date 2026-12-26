@@ -106,6 +106,23 @@ func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[Ri
 	var out: Array[RigidBody3D] = []
 	var hit := false
 	c -= global_position
+	var floor_y := c.y - r * DigTerrain.DEPTH
+	if absf(c.z - Z) < r + 9.0:      # a deeper hole: the water that stood there runs down into it
+		for i in range(pools.size() - 1, -1, -1):
+			var m: MeshInstance3D = pools[i].mesh
+			if m.position.y < c.y - 0.5 or absf(m.position.x - c.x) > r + 6.0 or absf(m.position.z - c.z) > r + 6.0:
+				continue
+			if m.position.y < Subway.FLOOR_Y + 3.0 and pools[i].mesh.mesh.size.y > 60.0:
+				if floor_y < Subway.FLOOR_Y - 1.0:
+					m.queue_free()
+					pools.remove_at(i)
+				continue
+			if floor_y < DigTerrain.LAVA:      # it boils away
+				m.queue_free()
+				pools.remove_at(i)
+				continue
+			m.position.y = floor_y + 0.2
+			pools[i].top = minf(pools[i].top, floor_y + r * 0.6)
 	if absf(c.z - Z) > r * 2.4:
 		return out
 	for i in range(maxi(floori((c.x - r * 2.4 + END) / SEG), 0), mini(ceili((c.x + r * 2.4 + END) / SEG), segs.size())):
@@ -152,7 +169,7 @@ func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[Ri
 				_pool(Vector3(0, 0, 0), Vector2(16.4, 120), Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
 			if absf(c.x) < r + 3.0:
 				_pool(c, Vector2(r, r) * 2.3, Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
-		elif hit:
+		elif hit and floor_y > DigTerrain.LAVA:
 			var bottom := c.y - r * DigTerrain.DEPTH
 			_pool(c, Vector2(r, r) * 2.4, bottom + 0.2, minf(bottom + r * 0.62, -1.4), 0.16)
 	return out

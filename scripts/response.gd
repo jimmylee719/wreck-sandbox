@@ -153,6 +153,14 @@ func report(c: Vector3, r: float) -> Incident:
 	best.hopeless = 0.0
 	return best
 
+## The sides of a deep hole slid in: it is wider now, the works have to fill all of it.
+func widen(c: Vector3, r: float) -> void:
+	for n in list:
+		for h in n.holes:
+			if n.phase != DONE and Vector2(h[0].x - c.x, h[0].z - c.z).length() < 4.0:
+				h[1] = maxf(h[1], r * 0.8)
+				n.r = maxf(n.r, h[1])
+
 func _on_fire(f: Fires.Fire) -> void:
 	if not enabled or list.any(func(n): return n.phase != DONE and Vector2(n.at.x - f.at.x, n.at.z - f.at.z).length() < RADIUS):
 		return

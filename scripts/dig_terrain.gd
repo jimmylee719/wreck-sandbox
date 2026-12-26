@@ -10,14 +10,16 @@ extends Node3D
 ## What the ground is made of (asphalt, gravel, soil, clay, rock) is painted by depth in soil.gdshader.
 
 signal carved(center: Vector3, radius: float)   # the new hole is in place (mesh and collision)
+signal slumped(center: Vector3, radius: float)  # the sides of a deep hole have slid in: it is this wide at the top now
 
 const CHUNK := 16                # metres (and samples) along the side of a chunk
 const HALF := 1216               # chunks cover -HALF..HALF
 const W := HALF * 2 / CHUNK      # chunks per side
-const Y0 := -20                  # lowest sample
-const NY := 24                   # samples from Y0 up to +3
+const Y0 := -60                  # lowest sample
+const NY := 64                   # samples from Y0 up to +3
 const REGION := 4                # untouched chunks are drawn 4 x 4 at a time
 const ROCK_Y := -11.0            # below this blasts dig less
+const LAVA := -54.0              # below this the rock glows
 const DEPTH := 0.78              # craters are a little wider than deep
 const PAD := CHUNK + 2           # a chunk with one row of its neighbours on each side
 
@@ -83,7 +85,7 @@ func setup(hollow: Array[AABB]) -> void:
 	var bs := BoxShape3D.new()
 	bs.size = Vector3(3000, 20, 3000)
 	cs.shape = bs
-	cs.position.y = -31.0
+	cs.position.y = Y0 - 11.0
 	body.add_child(cs)
 	add_child(body)
 
@@ -127,6 +129,15 @@ func carve(center: Vector3, radius: float, quiet := false) -> void:
 func fill(center: Vector3, radius: float, level: float) -> void:
 	_queue.append([center, radius, true, level])
 
+## How wide the hole gets at height `y` when the sides above `bottom` slide in: rock stands steep, soil does not.
+static func funnel(y: float, bottom: float, r: float) -> float:
+	return r + maxf(minf(y, ROCK_Y) - bottom, 0.0) * 0.2 + maxf(y - maxf(bottom, ROCK_Y), 0.0) * 0.55
+
+## The sides of a hole whose floor is at `center` slide in.
+func slump(center: Vector3, r: float) -> void:
+	var top := center.y - City.height(center.x, center.z)
+	_queue.append([center, funnel(0.0, top, r), true, 0.0, r])
+
 ## The soot of old blasts is gone from here.
 func scrub(c: Vector3, r: float) -> void:
 	_burns = _burns.filter(func(b): return Vector2(b.x - c.x, b.z - c.z).length() > r)
@@ -162,6 +173,8 @@ func _process(_dt: float) -> void:
 		var cuts: Array = _job.cuts
 		_job = {}
 		for c in cuts:
+			if c.size() == 5:
+				slumped.emit(Vector3(c[0].x, City.height(c[0].x, c[0].z), c[0].z), c[1])
 			if c[2]:
 				continue
 			_burns.append(Vector4(c[0].x, c[0].y, c[0].z, c[1]))
@@ -292,7 +305,7 @@ static func _fresh_chunk(c: Vector2i) -> PackedFloat32Array:
 	for b: AABB in voids.get(c, []):
 		var m := b.get_center()
 		var h := b.size * 0.5
-		for j in NY:
+		for j in range(maxi(floori(m.y - h.y) - Y0 - 4, 0), mini(ceili(m.y + h.y) - Y0 + 5, NY)):
 			var dy := absf(j + Y0 - m.y) - h.y
 			for k in CHUNK:
 				var dz := absf(z0 + k - m.z) - h.z
@@ -311,6 +324,8 @@ func _work(job: Dictionary) -> void:
 	for c in job.cuts:
 		if c.size() == 4:
 			_put_back(s, c[0], c[1], c[3], dirty)
+		elif c.size() == 5:
+			_slide(s, c[0], c[1], c[4], dirty)
 		else:
 			_cut(s, c[0], c[1], dirty)
 	for c: Vector2i in dirty.keys():
@@ -412,6 +427,37 @@ func _cut(s: Dictionary, at: Vector3, r: float, dirty: Dictionary) -> void:
 						if (a == 0 or (x0 - ox <= 1 if a < 0 else x1 - ox >= CHUNK - 2)) and (b == 0 or (z0 - oz <= 1 if b < 0 else z1 - oz >= CHUNK - 2)):
 							dirty[e] = true
 
+func _slide(s: Dictionary, at: Vector3, wide: float, r: float, dirty: Dictionary) -> void:
+	var bottom := at.y - City.height(at.x, at.z)
+	var reach := wide * 1.25 + 1.0
+	var c0 := chunk_of(maxf(at.x - reach, CHUNK - HALF), maxf(at.z - reach, CHUNK - HALF))
+	var c1 := chunk_of(minf(at.x + reach, HALF - CHUNK - 1), minf(at.z + reach, HALF - CHUNK - 1))
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			var id := Vector2i(cx, cz)
+			var f := _samples(s, id)
+			var changed := false
+			for k in CHUNK:
+				for i in CHUNK:
+					var x := float(cx * CHUNK - HALF + i)
+					var z := float(cz * CHUNK - HALF + k)
+					var h := Vector2(x - at.x, z - at.z).length()
+					if h > reach:
+						continue
+					for j in range(maxi(ceili(bottom) - Y0, 1), NY):
+						var y := float(j + Y0)
+						# in ledges, not as smooth as a cone
+						var w := funnel(y, bottom, r) * (1.0 + 0.24 * _noise.get_noise_3d(x, floorf(y / 2.5) * 5.0, z))
+						var n := i + CHUNK * (k + CHUNK * j)
+						if (h - w) * 0.9 < f[n]:
+							f[n] = (h - w) * 0.9
+							changed = true
+			if changed:
+				s[id] = f
+				for a in range(-1, 2):
+					for b in range(-1, 2):
+						dirty[id + Vector2i(a, b)] = true
+
 func _apply(c: Vector2i, verts: Array) -> void:
 	if not _dug.has(c):
 		var node := MeshInstance3D.new()
@@ -459,6 +505,12 @@ static func _padded(s: Dictionary, c: Vector2i) -> PackedFloat32Array:
 			f.append(near[row * 3 + 2][n])
 	return f
 
+static func _solid_layer(f: PackedFloat32Array, j: int) -> bool:
+	for n in range(PAD * PAD * j, PAD * PAD * (j + 1)):
+		if f[n] <= 0.0:
+			return false
+	return true
+
 ## Is all of this chunk, edges included, at height 0?
 static func _level(c: Vector2i) -> bool:
 	var x := c.x * CHUNK - HALF - 0.5
@@ -480,7 +532,11 @@ static func mesh_chunk(s: Dictionary, c: Vector2i) -> Array:
 	var at := PackedVector3Array()          # surface point of every cell the surface passes through
 	at.resize(V * V * (NY - 1))
 	const LAYER := PAD * PAD
-	for j in NY - 1:
+	var low := 1                            # nothing but solid ground below this layer
+	while low < NY - 2 and _solid_layer(f, low):
+		low += 1
+	low -= 1
+	for j in range(low, NY - 1):
 		for w in V:
 			var row := PAD * (w + PAD * j)
 			for u in V:
@@ -510,7 +566,7 @@ static func mesh_chunk(s: Dictionary, c: Vector2i) -> Array:
 	const DU := 1
 	const DW := V
 	const DJ := V * V
-	for j in range(1, NY - 1):
+	for j in range(maxi(low, 1), NY - 1):
 		for w in range(1, V):
 			for u in range(1, V):
 				var n := u + PAD * (w + PAD * j)

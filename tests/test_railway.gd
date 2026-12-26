@@ -125,7 +125,7 @@ func breaking() -> void:
 	check("no train rides on air", over == 0)
 	var high: int = c.people.list.filter(func(p): return p.state in [People.PLATFORM, People.ROUTE] and p.st == w.stations[0] and p.time >= 0.0 and p.floor_y > 1.0).size()
 	check("nobody is left standing where the platform was", high == 0, "people=%d" % high)
-	var lost: int = w.loose.filter(func(b): return is_instance_valid(b) and b.global_position.y < -22.0).size()
+	var lost: int = w.loose.filter(func(b): return is_instance_valid(b) and b.global_position.y < -61.0).size()
 	check("no part of it falls through the ground", lost == 0, "lost=%d" % lost)
 	# a train over the gap
 	c = await fresh()

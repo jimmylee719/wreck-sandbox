@@ -974,7 +974,7 @@ func _falling(dt: float) -> void:
 		var dv: float = (v - e[2]).length()
 		var speed: float = e[2].length()
 		e[2] = v
-		if (dv > 2.2 and speed > 3.0 and e[3] > 0.1) or b.global_position.y < -25.0:
+		if (dv > 2.2 and speed > 3.0 and e[3] > 0.1) or b.global_position.y < -62.0:
 			_beams.remove_at(i)
 			for o in b.get_colliding_bodies():
 				if o is Piece and not o.released:

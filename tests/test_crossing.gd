@@ -122,7 +122,7 @@ func ground() -> void:
 		low = minf(low, t.global_position.y)
 		fastest = maxf(fastest, t.linear_velocity.length())
 	check("cars stay in the ground and come to rest", low > -20.0 and fastest < 2.5, "lowest y=%.1f fastest=%.2f" % [low, fastest])
-	var lost: int = c.props.filter(func(b): return b.global_position.y < -21.0 and not b.has_meta("driven")).size()
+	var lost: int = c.props.filter(func(b): return b.global_position.y < -61.0 and not b.has_meta("driven")).size()
 	check("no car, lamp or tree falls out of the world", lost == 0, "lost=%d" % lost)
 	var floating: int = c.props.filter(func(b): return b.freeze and not c.terrain.solid_at(b.global_position + Vector3(0, -1, 0))).size()
 	check("nothing is left standing on air", floating == 0, "floating=%d" % floating)
