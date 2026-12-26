@@ -36,6 +36,7 @@ class Car:
 	var left := false            # will turn left at the crossing
 	var go := false              # and has a gap in the oncoming traffic
 	var back := 0.0              # seconds left of backing away from a dead end
+	var boxed := 0               # how often there was no room for that
 	var waiting := false         # off the map until its lane is free
 	var dest := Vector3.INF      # the crossing nearest to where the driver is going
 	var pull := 0.0              # metres it has moved over towards the kerb
@@ -588,6 +589,7 @@ func _drive(c: Car, dt: float) -> void:
 				c.back = 6.0
 	elif c.v > 0.5:
 		c.still = 0.0
+		c.boxed = 0
 	c.s += c.v * dt
 	c.gap = maxf(c.gap - c.v * dt, 0.0) if c.gap < INF else INF
 	if c.s >= c.path[0].len:
@@ -620,6 +622,7 @@ func _back_off(c: Car, dt: float) -> void:
 		_move(c)
 	elif c.back < 5.0:
 		c.back = 0.0             # boxed in: wait and try again
+		c.boxed += 1
 	if c.back <= 0.0:
 		c.go = false
 
@@ -631,6 +634,12 @@ func _room_behind(c: Car) -> bool:
 		var rel := o.pos - c.pos
 		var a := -rel.dot(c.dir)
 		if o != c and a > 0.0 and a < 6.6 and absf(rel.dot(r)) < 2.4:
+			return false
+	for u in units:
+		var rel: Vector3 = u.pos - c.pos
+		var a := -rel.dot(c.dir)
+		var same := absf(u.dir.dot(c.dir))
+		if a > 0.0 and a < 3.4 + lerpf(1.2, u.half, same) + u.v * 1.2 and absf(rel.dot(r)) < 1.1 + lerpf(u.half, 1.2, same):
 			return false
 	for p in people.list:
 		var rel: Vector3 = p.pos - c.pos
@@ -659,12 +668,13 @@ func _siren_near(c: Car) -> bool:
 	return false
 
 ## In the way of a fire engine for too long: it drives off, or is pushed aside.
-func shoo(c: Car) -> void:
+## `gently`: by somebody without a siren, who has to wait his turn like everybody else.
+func shoo(c: Car, gently := false) -> void:
 	if people and c.pos.distance_to(people.focus) > 90.0:
 		_park(c)
 	elif not c.path[0].has("turn") and absf(c.along()) > 10.0 and _can_turn(c):
 		_turn_round(c)
-	else:
+	elif not gently:
 		_wreck(cars.find(c), right(c.dir) * 5.0 + Vector3.UP * 2.0)
 
 func _can_turn(c: Car) -> bool:
@@ -680,6 +690,11 @@ func _can_turn(c: Car) -> bool:
 			var rel := o.pos - other
 			if absf(rel.dot(right(c.dir))) < 1.8 and absf(rel.dot(c.dir)) < 9.0:
 				return false
+	for u in units if c.boxed < 2 else []:              # its nose swings round: not right behind an ambulance
+		var rel: Vector3 = u.pos - c.pos
+		var a := rel.dot(c.dir)
+		if absf(rel.dot(right(c.dir))) < 2.8 and a > 0.0 and a < 3.7 + lerpf(1.2, u.half, absf(u.dir.dot(c.dir))):
+			return false
 	return _blocker(c, other + Vector3(0, 0.95, 0), c.dir, Vector3(1.8, 1.0, 6.0)) == null
 
 ## What lies ahead, and how far.
@@ -705,9 +720,9 @@ func _look(c: Car, messy: bool) -> void:
 		var a := rel.dot(c.dir)
 		var same := absf(u.dir.dot(c.dir))
 		var askew := sqrt(maxf(1.0 - same * same, 0.0))
-		if a > 0.5 and a < sight + 8.0 and absf(rel.dot(r)) < 1.1 + 1.1 * same + u.half * askew:
+		if a > 0.5 and a < sight + 8.0 and absf(rel.dot(r)) < 1.0 + 1.05 * same + u.half * askew:
 			var half: float = u.half * same + 1.3 * askew
-			_near(c, a - 2.7 - half, "closed" if u.v < 0.2 else "car")
+			_near(c, a - 2.7 - half - (1.6 if u.v < 0.2 else 0.0), "closed" if u.v < 0.2 else "car")      # room to turn round behind it
 	if people and c.pos.distance_squared_to(people.focus) < 150.0 * 150.0:
 		for p in people.list:
 			var rel: Vector3 = p.pos - c.pos

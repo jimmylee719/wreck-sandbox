@@ -4,7 +4,7 @@ extends Node3D
 ## layer by layer and paved, lamps and trees are put back, and what fell down is built again, storey by storey, inside its
 ## scaffolding. All of it goes as fast as the clock runs.
 
-enum { COME, CLEAR, PIPES, FILL, PLANT, OPEN }
+enum { COME, CLEAR, PIPES, FILL, PAVE, PLANT, BUILD, OPEN }
 const RADIUS := 60.0
 const LAYERS := 6
 const PACE := 0.16              # storeys a second
@@ -20,12 +20,14 @@ class Site:                      # a building behind scaffolding
 	var time := 0.0
 	var node: Node3D
 	var levels: Array[MeshInstance3D] = []
-	var jib: Node3D
+	var asm: Assembly
+	var off := 0.0               # the scaffolding comes down again
 
 var response: Response
 var scene: Node3D
 var sites: Array[Site] = []
 var done := 0
+var roads: Roadworks
 var _jobs := {}                  # Incident -> what is going on there
 
 func begin(n: Response.Incident) -> void:
@@ -37,7 +39,13 @@ func begin(n: Response.Incident) -> void:
 	n.sent["van"] = 0
 	n.sent["digger"] = 0
 	n.sent["dumper"] = 0
-	_jobs[n] = {"load": 0.0, "layer": 0, "swing": 0.0, "aim": null, "held": [], "tip": 0.0, "junk": -1}
+	for kind: String in Plant.KINDS:
+		n.sent[kind] = 0
+	if roads == null:
+		roads = Roadworks.new()
+		roads.repair = self
+		add_child(roads)
+	_jobs[n] = {"load": 0.0, "layer": 0, "swing": 0.0, "aim": null, "held": [], "tip": 0.0, "junk": -1, "ask": 0.0, "real": 0.0, "patch": null}
 	n.mouths = n.mouths.filter(func(m): return m.done)
 
 ## Bombed again.
@@ -46,6 +54,8 @@ func stop(n: Response.Incident) -> void:
 		for b in _jobs[n].held:
 			if is_instance_valid(b):
 				b.queue_free()
+		if _jobs[n].patch:
+			roads.close(_jobs[n].patch)
 		_jobs.erase(n)
 
 func _pace() -> float:
@@ -78,6 +88,7 @@ func work(n: Response.Incident, dt: float) -> void:
 	var j: Dictionary = _jobs[n]
 	var k := dt * _pace()
 	n.wait += k
+	j.real += dt                 # vehicles drive no faster when the clock does
 	match n.step:
 		COME:
 			for kind: String in ["van", "digger", "dumper"]:
@@ -93,10 +104,12 @@ func work(n: Response.Incident, dt: float) -> void:
 				response.say(Lang.f("Works crews start repairs at %s", [n.name]), "works", 20.0)
 				_next(n)
 		CLEAR:
+			_send(n, j, k, ["dozer", "roller"])
 			_clear(n, j, k)
 		PIPES:
 			_crew(n)
-			if n.wait > 5.0:
+			_send(n, j, k, ["dozer", "roller"])
+			if n.wait > 5.0 and _there(n, ["dozer", "roller"], j.real > 75.0):
 				var r := _wide(n)
 				scene.utilities.mend(n.at, r)
 				scene.grid.mend(n.at, r)
@@ -110,7 +123,22 @@ func work(n: Response.Incident, dt: float) -> void:
 				_next(n)
 		FILL:
 			_crew(n)
+			_send(n, j, k, ["paver", "marker"])
 			_fill(n, j, k)
+		PAVE:
+			_aside(n, j)
+			_send(n, j, k, ["paver", "marker"])
+			if j.patch == null and n.wait > 1.0:
+				_sweep(n)
+				j.patch = roads.open(n.holes)
+				if j.patch == null:      # no street here
+					_next(n)
+					return
+				n.wait = 1.1
+			if j.get("ready", false):
+				return
+			var gone := not n.units.any(func(u): return u.kind in ["digger", "dozer"])
+			j.ready = (gone or j.real > 30.0) and _there(n, ["paver", "marker", "roller"], j.real > 60.0)
 		PLANT:
 			_crew(n)
 			if n.wait > 3.0:
@@ -129,12 +157,23 @@ func work(n: Response.Incident, dt: float) -> void:
 				scene.country.closed.clear()
 				response.squad.forget_roads()
 				_next(n)
-		OPEN:
-			var u := _unit(n, "digger")
-			if u and not u.trail.is_empty() and n.wait < 200.0:
+		BUILD:                   # the houses, while their machines have the street to themselves
+			if not j.has("built"):
+				j.built = n.buildings.filter(func(b): return _start(b))
+			var mine := sites.filter(func(q): return q.b in j.built and q.asm)
+			if mine.is_empty() or n.wait > 400.0:
+				_next(n)
 				return
-			for b: City.Building in n.buildings:
-				_start(b)
+			_send(n, j, k, ["forklift", "mixer", "pump"])
+			var arm := _unit(n, "pump")
+			for q: Site in mine:
+				q.asm.pump = arm if q == mine[0] else null
+		OPEN:
+			if not j.has("swept"):
+				j.swept = true
+				_sweep(n)
+			if n.units.any(func(q): return q.state == Squad.STAND and not q.trail.is_empty()) and n.wait < 200.0:
+				return
 			response.say(Lang.f("%s is open again", [n.name]), "open", 5.0)
 			_jobs.erase(n)
 			done += 1
@@ -142,7 +181,49 @@ func work(n: Response.Incident, dt: float) -> void:
 
 func _next(n: Response.Incident) -> void:
 	n.step += 1
+	_jobs[n].real = 0.0
 	n.wait = 0.0
+
+## Heavy machines are sent for when they are needed, one after another.
+func _send(n: Response.Incident, j: Dictionary, k: float, kinds: Array) -> void:
+	j.ask -= k / _pace()
+	if j.ask > 0.0 or n.outside:
+		return
+	for kind: String in kinds:
+		if n.sent.get(kind, 0) == 0:
+			j.ask = 1.2
+			j["tries_" + kind] = j.get("tries_" + kind, 0) + 1
+			if response.dispatch(n, kind) == null and j["tries_" + kind] > 25:
+				n.sent[kind] = 1
+			return
+
+## The last look round before the street belongs to the cars again.
+func _sweep(n: Response.Incident) -> void:
+	for b in _junk(n):
+		if is_instance_valid(b) and not b.is_queued_for_deletion():
+			_away(b)
+
+## Have they come? `late`: whoever is not here by now is not waited for.
+func _there(n: Response.Incident, kinds: Array, late: bool) -> bool:
+	if late or n.outside:
+		return true
+	return kinds.all(func(q): return _unit(n, q) != null or n.sent.get(q, 0) > 0 and not n.units.any(func(u): return u.kind == q))
+
+## While machines run over the street the workers stand on the pavement.
+func _aside(n: Response.Incident, j: Dictionary) -> void:
+	var u := _unit(n, "van")
+	if u == null or j.patch == null:
+		return
+	var q: Roadworks.Patch = j.patch
+	for i in u.crew.size():
+		var p: People.Person = u.crew[i]
+		if p.act != "work" or p.time > 14.0:
+			p.time = 0.0
+			p.act = "work"
+			p.run = false
+			var side := -1.6 if i % 2 else q.lo.size() * Roadworks.WIDE + 1.6
+			p.goal = response._spot(p.pos, q.from + q.axis * lerpf(q.a, q.b, 0.2 + 0.3 * i) + q.side * side, 60.0, 0.6)
+		p.look = q.from + q.axis * (q.a + q.b) * 0.5 + q.side * q.lo.size() * 1.5
 
 func _wide(n: Response.Incident) -> float:
 	var r := 30.0
@@ -198,10 +279,17 @@ func _clods(n: Response.Incident, u: Squad.Unit) -> void:
 			h = q
 	var c := Vector3(h[0].x, 0, h[0].z)
 	var out := (u.pos - c).normalized()
-	for i in 14:
-		var p: Vector3 = c + out.rotated(Vector3.UP, (i % 7 - 3) * 0.22) * (h[1] * 1.1 + 1.6 + 0.8 * (i / 7))
-		if not scene.terrain.solid_at(p + Vector3(0, -1, 0)) or City.building_at(p.x, p.z, 0.8) != null:
-			continue
+	var spots := []
+	for way: Vector3 in [out, Vector3(signf(out.x), 0, 0), Vector3(0, 0, signf(out.z)), Vector3(-signf(out.x), 0, 0), Vector3(0, 0, -signf(out.z))]:
+		spots.clear()            # on the street, where the digger can come
+		for i in 14:
+			var p: Vector3 = c + way.rotated(Vector3.UP, (i % 7 - 3) * 0.22) * (h[1] * 1.1 + 1.6 + 0.8 * (i / 7))
+			if scene.terrain.solid_at(p + Vector3(0, -1, 0)) and City.building_at(p.x, p.z, 1.6) == null and City.ground_kind(p) == 0:
+				spots.append(p)
+		if spots.size() >= 6:
+			break
+	for i in spots.size():
+		var p: Vector3 = spots[i]
 		var b: RigidBody3D = scene._body(1.2, false)
 		var s := randf_range(0.7, 1.1)
 		scene._solid(b, Vector3(s, s * 0.7, s), Vector3.ZERO)
@@ -222,9 +310,27 @@ func _physics_process(dt: float) -> void:
 			if u:
 				_dig(n, j, u, k)
 		elif n.step > CLEAR:
-			var u := _unit(n, "digger")
-			if u and not u.trail.is_empty():
-				_return(u, k)
+			for u: Squad.Unit in n.units.duplicate():
+				if u.plant and u.state == Squad.STAND and u.trail.is_empty() and n.step >= PAVE and n.step < OPEN:
+					if u.kind in ["digger", "dozer"] or n.step > PAVE and u.kind in ["roller", "paver", "marker"]:
+						response.recall(u)       # done here: out of the way of the others
+				elif u.plant and u.state == Squad.STAND and not u.trail.is_empty() and not (u.kind == "forklift" and n.step == BUILD):
+					if u.kind == "digger" or n.step > PAVE or n.step == PAVE and u.kind == "dozer":
+						_return(u, k)
+		if n.step == BUILD:
+			_carry(n, j, k)
+		if n.step == FILL and not n.holes.is_empty():
+			var z := _unit(n, "dozer")
+			if z:
+				roads.push(z, n.holes[-1 - int(j.layer) / 3 % n.holes.size()], j, k)
+		if n.step == PAVE and j.patch and j.get("ready", false):
+			if roads.pave(j.patch, _unit(n, "roller"), _unit(n, "paver"), _unit(n, "marker"), k):
+				roads.close(j.patch)
+				j.patch = null
+				_next(n)
+		for u in n.units:
+			if u.plant and u.state == Squad.STAND:
+				u.plant.paddle(k)
 		var d := _unit(n, "dumper")
 		if d:                    # tips its load into the hole while that is filled up
 			var tip: bool = n.step == FILL
@@ -234,6 +340,45 @@ func _physics_process(dt: float) -> void:
 			heap.visible = heap.scale.y > 0.05
 	for i in range(sites.size() - 1, -1, -1):
 		_build(sites[i], k)
+
+## The fork lift brings bricks from the kerb to the house, over and over.
+func _carry(n: Response.Incident, j: Dictionary, k: float) -> void:
+	var arm := _unit(n, "pump")
+	if arm:
+		j.arm = move_toward(j.get("arm", 0.0), 1.0, k * 0.4)
+		if j.arm < 1.0 or not sites.any(func(q): return q.asm and q.asm.pump == arm and q.asm.i < q.asm.lifts.size() and q.asm.lifts[q.asm.i].pour):
+			arm.plant.fold(minf(j.arm, 1.0))
+	var u := _unit(n, "forklift")
+	var mine := sites.filter(func(q): return q.asm and j.has("built") and q.b in j.built)
+	if u == null or mine.is_empty():
+		return
+	if not j.has("lift"):
+		j.lift = 0
+		j.up = 0.0
+		j.kerb = u.pos
+	var a: Assembly = mine[0].asm
+	var house := a._pile + (a._pile - a.b.pos).normalized() * 2.0 + a.b.out.cross(Vector3.UP) * -3.4
+	house.y = 0.0
+	var pal: Node3D = u.plant.parts.pallet
+	match j.lift:
+		0:                       # picks one up
+			pal.visible = j.up > 0.02 or j.lift == 0
+			j.up = move_toward(j.up, 0.35, k * 0.5)
+			if j.up >= 0.35:
+				j.lift = 1
+		1:
+			if roads.drive(u, house, k, 3.0, Vector3.ZERO, 3.0):
+				j.lift = 2
+		2:                       # up, and there it stays
+			j.up = move_toward(j.up, 2.2, k * 1.1)
+			if j.up >= 2.2:
+				pal.visible = false
+				j.lift = 3
+		3:
+			j.up = move_toward(j.up, 0.0, k * 1.4)
+			if j.up <= 0.0 and roads.drive(u, j.kerb, k, 3.0, Vector3.ZERO, 3.0):
+				j.lift = 0
+	u.plant.lift(j.up)
 
 ## Room for a digger here? Not at the edge of a hole.
 func _firm(p: Vector3) -> bool:
@@ -257,7 +402,11 @@ func _alone(u: Squad.Unit, p: Vector3) -> bool:
 
 ## Crawls back the way it came, to its place at the kerb.
 func _return(u: Squad.Unit, k: float) -> void:
-	Fleet.arm(u, lerp_angle(u.turret.rotation.y, 0.0, minf(k * 2.0, 1.0)), 5.0, 2.2)
+	if u.kind == "digger":
+		Fleet.arm(u, lerp_angle(u.turret.rotation.y, 0.0, minf(k * 2.0, 1.0)), 5.0, 2.2)
+	elif u.kind == "dozer":
+		u.plant.blade(1.0)
+		u.plant.parts.heap.visible = false
 	var to: Vector3 = u.trail[-1] - u.pos
 	if to.length() < 0.4 and u.trail.size() > 1:
 		u.trail.pop_back()
@@ -297,15 +446,19 @@ func _dig(n: Response.Incident, j: Dictionary, u: Squad.Unit, k: float) -> void:
 	to.y = 0.0
 	if j.phase == 0:             # drives up to it
 		if to.length() > 5.6:
-			var d := to.normalized()
-			var q := u.pos + d * (u.half + 0.8)
+			var goal := Vector3(u.pos.x + to.x, 0, u.pos.z + to.z)
+			var here := Vector3(u.pos.x, 0, u.pos.z)
+			var via := roads._round(here, goal)      # by the street, when a house stands between
+			var left := here.distance_to(via) - (5.4 if via == goal else 0.0)
+			var d := (via - here).normalized()
+			var q := u.pos + d * minf(u.half + 0.8, maxf(left, 0.6))
 			var free: bool = _firm(u.pos + u.dir * 0.5) and _alone(u, u.pos + d * 0.6) and scene.terrain.solid_at(q + Vector3(0, -1, 0)) and City.building_at(q.x, q.z, 1.3) == null and not Railway.blocked(q.x, q.z, 1.2)
-			if free and j.swing < 14.0:
+			if free and j.swing < 26.0:
 				if u.trail.is_empty() or u.trail[-1].distance_to(u.pos) > 1.5:
 					u.trail.append(u.pos)
 				u.dir = _turn(u.dir, d, k * 1.6)
 				if u.dir.dot(d) > 0.5:
-					u.pos += u.dir * minf(3.2 * k, to.length() - 5.4)
+					u.pos += u.dir * minf(3.2 * k, left)
 				u.dir.y = 0.0
 				response.squad._move(u)
 				Fleet.arm(u, lerp_angle(u.turret.rotation.y, 0.0, minf(k * 2.0, 1.0)), 4.6, 2.6)
@@ -393,7 +546,9 @@ func _forget(b: RigidBody3D) -> void:
 # ---------------------------------------------------------------- the ground
 
 func _fill(n: Response.Incident, j: Dictionary, k: float) -> void:
-	if n.wait < 2.6 or scene.terrain.busy():
+	if n.wait < 3.6 or scene.terrain.busy():
+		return
+	if _unit(n, "dozer") and j.get("tips", 0) <= j.layer and n.wait < 14.0:      # each layer is what the dozer has pushed in
 		return
 	n.wait = 0.0
 	if j.layer > LAYERS:
@@ -411,15 +566,16 @@ func _fill(n: Response.Incident, j: Dictionary, k: float) -> void:
 
 # ---------------------------------------------------------------- buildings
 
-func _start(b: City.Building) -> void:
+## True when there is something to build.
+func _start(b: City.Building) -> bool:
 	if sites.any(func(s): return s.b == b) or scene.buildings.site.has(b) or not scene.buildings.real.has(b) or b.works >= Works.PIER:
-		return
+		return false
 	var old: Structure = scene.buildings.real[b]
 	if Buildings.unhurt(old):
-		return
+		return false
 	var s := Site.new()
 	s.b = b
-	s.new = old.broken_count > old.links.size() * BIG
+	s.new = old.broken_count > old.links.size() * BIG or old.has_meta("half")
 	s.node = Node3D.new()
 	add_child(s.node)
 	s.node.position = b.pos
@@ -435,30 +591,48 @@ func _start(b: City.Building) -> void:
 		response.say(Lang.f("A building is being rebuilt at %s", [Lang.place(b.pos)]), "rebuild", 12.0)
 		scene.buildings.clear_away(b)
 		scene.fx.puff(b.pos + Vector3(0, 1.5, 0), 3.0, 16, true)
-		_crane(s, size)
+		s.asm = Assembly.new()
+		s.node.get_parent().add_child(s.asm)
+		s.asm.start(scene, b)
 	sites.append(s)
+	return true
 
 func _build(s: Site, k: float) -> void:
 	s.time += k
-	if s.jib:
-		s.jib.rotation.y = atan2(-s.b.out.x, -s.b.out.z) + sin(s.time * 0.35) * 0.75      # over the street: nothing stands there
 	if not s.new:
 		if s.time > 9.0:
 			_finish(s)
 		return
-	s.f = minf(s.f + k * PACE, s.b.floors)
-	var whole := floorf(s.f)
-	if whole != scene.buildings.site.get(s.b, -1.0):      # a storey is finished
-		scene.buildings.raise(s.b, whole)
-		if randf() < 0.5:
-			scene.sfx.play("jackhammer", s.b.pos + Vector3(0, whole * s.b.storey, 0), -14.0, 1.1, 1.5)
+	s.asm.work(k)
+	s.f = s.asm.share() * s.b.floors
+	scene.buildings.site[s.b] = s.f
+	if s.asm.done:               # from the top down
+		s.off += k * maxf(s.levels.size() / 6.0, 1.0)
 	for i in s.levels.size():
-		s.levels[i].visible = i <= whole and (s.f < s.b.floors or true)
-	if s.f >= s.b.floors and s.time > s.b.floors / PACE + 4.0:
+		s.levels[i].visible = i <= int(s.asm.high / s.b.storey) and i < s.levels.size() - int(s.off)
+	if s.asm.done and s.off > s.levels.size() + 0.5:
 		_finish(s)
 
+## Something went off beside a building that is only half there.
+func struck(b: City.Building) -> void:
+	for s: Site in sites.duplicate():
+		if s.b != b:
+			continue
+		sites.erase(s)
+		if s.asm:
+			s.asm.struck()
+			s.asm.queue_free()
+			response.say(Lang.f("A half-built house was hit at %s: the builders start again", [Lang.place(b.pos)]), "half", 8.0)
+		else:
+			scene.buildings.site.erase(b)
+		s.node.queue_free()
+
 func _finish(s: Site) -> void:
-	scene.buildings.complete(s.b)
+	if s.asm:
+		s.asm.finish()
+		s.asm.queue_free()
+	else:
+		scene.buildings.complete(s.b)
 	s.node.queue_free()
 	sites.erase(s)
 	done += 1
@@ -480,34 +654,3 @@ static func _scaffold(size: Vector3, storey: float) -> ArrayMesh:
 				var w := along / n
 				MeshUtil.add_box(st, turn * Vector3((i + 0.5) * w - along * 0.5, storey * 0.5, deep * 0.5 + 1.08), Vector3(0.06, Vector2(w, storey).length(), 0.05), STEEL, turn * Basis(Vector3.BACK, atan2(w, storey)))
 	)
-
-func _crane(s: Site, size: Vector3) -> void:
-	var high := size.y + 9.0
-	var mast := MeshInstance3D.new()
-	mast.mesh = MeshUtil.cached("crane_mast_%.0f" % high, func(st: SurfaceTool):
-		for x: float in [-0.6, 0.6]:
-			for z: float in [-0.6, 0.6]:
-				MeshUtil.add_box(st, Vector3(x, high * 0.5, z), Vector3(0.16, high, 0.16), CRANE)
-		for i in int(high / 1.5):
-			for f in 4:
-				var t := Basis(Vector3.UP, f * PI * 0.5)
-				MeshUtil.add_box(st, t * Vector3(0, i * 1.5 + 0.75, 0.6), Vector3(0.08, 1.9, 0.08), CRANE, t * Basis(Vector3.BACK, 0.68 if i % 2 else -0.68)))
-	s.node.add_child(mast)
-	s.jib = Node3D.new()
-	s.jib.position.y = high
-	s.node.add_child(s.jib)
-	var j := MeshInstance3D.new()
-	j.mesh = MeshUtil.cached("crane_jib", func(st: SurfaceTool):
-		MeshUtil.add_box(st, Vector3(0, 0.3, 0), Vector3(1.6, 0.6, 1.6), CRANE.darkened(0.2))
-		MeshUtil.add_box(st, Vector3(0.9, 1.0, -0.9), Vector3(1.1, 1.5, 1.2), Color(0.86, 0.88, 0.90))
-		MeshUtil.add_box(st, Vector3(0, 1.9, 0), Vector3(0.2, 3.8, 0.2), CRANE)
-		for x: float in [-0.45, 0.45]:
-			MeshUtil.add_box(st, Vector3(x, 0.8, -7.5), Vector3(0.12, 0.12, 18.0), CRANE)
-		MeshUtil.add_box(st, Vector3(0, 1.5, -7.0), Vector3(0.12, 0.12, 17.0), CRANE)
-		for i in 14:
-			MeshUtil.add_box(st, Vector3(0, 1.15, -1.0 - i * 1.15), Vector3(0.9, 0.07, 0.07), CRANE, Basis(Vector3.UP, 0.6 if i % 2 else -0.6))
-		MeshUtil.add_box(st, Vector3(0, 0.6, 5.2), Vector3(1.4, 1.3, 1.6), Color(0.55, 0.55, 0.54))
-		MeshUtil.add_box(st, Vector3(0, 0.9, 3.0), Vector3(0.7, 0.2, 5.0), CRANE)
-		MeshUtil.add_box(st, Vector3(0, -2.6, -10.0), Vector3(0.05, 6.6, 0.05), Color(0.2, 0.2, 0.22))
-		MeshUtil.add_box(st, Vector3(0, -6.2, -10.0), Vector3(2.4, 0.3, 1.0), Color(0.70, 0.69, 0.66)))
-	s.jib.add_child(j)

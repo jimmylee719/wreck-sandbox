@@ -209,10 +209,42 @@ func complete(b: City.Building) -> void:
 
 # ---------------------------------------------------------------- swapping
 
+var struck := Callable()         # (City.Building): something hits a building that is just being built
+
 func promote(b: City.Building) -> Structure:
 	if real.has(b):
 		return real[b]
 	_show(b, false)
+	var s := _structure(b)
+	if b.works != Works.RC:
+		for mi: MeshInstance3D in _drawn[b]:
+			mi.visible = true
+		s.cover(_drawn[b])
+	_enter(b, s)
+	return s
+
+## Its structure without a single piece in it: a building site.
+func bare(b: City.Building) -> Structure:
+	var s := _structure(b)
+	s.bare()
+	return s
+
+## And that is what became of it.
+func adopt(b: City.Building, s: Structure) -> void:
+	site.erase(b)
+	if b.works != Works.RC:
+		for mi: MeshInstance3D in _drawn[b]:
+			mi.set_instance_shader_parameter("upto", 9999.0)
+	_enter(b, s)
+
+func _enter(b: City.Building, s: Structure) -> void:
+	real[b] = s
+	_since[s] = Time.get_ticks_msec()
+	towers.append(s)
+	s.touched.connect(_struck)
+	built.emit(s)
+
+func _structure(b: City.Building) -> Structure:
 	var s := Structure.new()
 	s.works = b.works
 	if b.works != Works.RC:
@@ -231,17 +263,8 @@ func promote(b: City.Building) -> Structure:
 	s.roof = b.roof
 	s.position = b.pos
 	add_child(s)
-	if b.works != Works.RC:
-		for mi: MeshInstance3D in _drawn[b]:
-			mi.visible = true
-		s.cover(_drawn[b])
 	if b.works != Works.RC and b.out != Vector3.ZERO:
 		s.hang_door(Transform3D(Basis.looking_at(b.out), b.door))
-	real[b] = s
-	_since[s] = Time.get_ticks_msec()
-	towers.append(s)
-	s.touched.connect(_struck)
-	built.emit(s)
 	return s
 
 ## Debris has hit a building that is only a box so far.
@@ -262,7 +285,7 @@ func _demote(b: City.Building) -> void:
 	_show(b, true)
 
 static func unhurt(s: Structure) -> bool:
-	return s.broken_count == 0 and s.windows_broken == 0 and not s.has_meta("burnt")
+	return s.broken_count == 0 and s.windows_broken == 0 and not s.has_meta("burnt") and not s.has_meta("half")
 
 ## A bomb of size `r` is on its way to `c`: get everything it can hurt ready, a building per frame.
 func prepare(c: Vector3, r: float) -> void:
@@ -277,6 +300,8 @@ func ensure(c: Vector3, r: float) -> void:
 	for b in City.buildings_near(c, r * REACH):
 		if not site.has(b):
 			promote(b)
+		elif struck.is_valid() and City.gap(b, c) < r * 1.6:
+			struck.call(b)
 	_queue.clear()
 
 func set_lit(b: City.Building, on: bool) -> void:

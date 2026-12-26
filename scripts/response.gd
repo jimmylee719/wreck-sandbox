@@ -15,7 +15,7 @@ const DRESS := {                 # shirt, trousers, helmet or cap
 	"army": [Color(0.36, 0.42, 0.26), Color(0.32, 0.36, 0.23), Color(0.28, 0.33, 0.20)],
 	"press": [Color(0.80, 0.22, 0.24), Color(0.18, 0.20, 0.28), Color(0.25, 0.16, 0.10)],
 	"works": [Color(0.98, 0.50, 0.10), Color(0.20, 0.26, 0.42), Color(0.98, 0.96, 0.92)]}
-const CREW := {"fire": 4, "ladder": 3, "ambulance": 2, "police": 2, "press": 2, "truck": 4, "flak": 0, "van": 3, "dumper": 0, "digger": 0}
+const CREW := {"fire": 4, "ladder": 3, "ambulance": 2, "police": 2, "press": 2, "truck": 4, "flak": 0, "van": 3, "dumper": 0, "digger": 0, "dozer": 0, "roller": 0, "paver": 0, "marker": 0, "forklift": 0, "mixer": 0, "pump": 0}
 const WEARS := {"ladder": "fire", "truck": "army", "van": "works"}
 
 class Incident:
@@ -98,6 +98,7 @@ func setup() -> void:
 	repair = Repair.new()
 	repair.response = self
 	repair.scene = scene
+	buildings.struck = repair.struck
 	add_child(repair)
 	_drops = _many(MeshUtil.box_mesh(Vector3(0.16, 0.16, 0.75), Color(0.80, 0.92, 1.0)), 180)
 	_hoses = _many(MeshUtil.box_mesh(Vector3(0.12, 0.10, 1.0), Color(0.86, 0.80, 0.62)), 96)
@@ -386,7 +387,7 @@ func _slot_outside(n: Incident, half: float) -> Dictionary:
 			best = {"road": road, "legs": legs, "gate": g, "total": total, "pos": q[0] + Country.side(q[1]) * 1.6}
 	return best
 
-const HOME := {"fire": "fire", "ladder": "fire", "ambulance": "hospital", "police": "police", "press": "press", "van": "works", "dumper": "works", "digger": "works"}
+const HOME := {"fire": "fire", "ladder": "fire", "ambulance": "hospital", "police": "police", "press": "press", "van": "works", "dumper": "works", "digger": "works", "dozer": "works", "roller": "works", "paver": "works", "marker": "works", "forklift": "works", "mixer": "works", "pump": "works"}
 
 ## Sends one more of a kind. False: nobody can come.
 func dispatch(n: Incident, kind: String, toward := Vector3.INF) -> Squad.Unit:
@@ -513,8 +514,7 @@ func _arrived(u: Squad.Unit) -> void:
 		if free.is_empty():
 			break
 		var p: People.Person = free[0]
-		var side := (1.0 if k % 2 == 0 else -1.0)
-		var q := u.place(Vector3(side * 1.9, 0, -u.half + 1.5 + (k / 2) * 1.4))
+		var q := u.place(Vector3(1.9, 0, -u.half + 1.3 + k * 1.1))      # they get out on the side of the pavement
 		p.pos = Vector3(q.x, 0, q.z)
 		p.floor_y = City.height(q.x, q.z)
 		p.goal = p.pos
@@ -867,7 +867,7 @@ func _guard(u: Squad.Unit, n: Incident) -> void:
 					say(Lang.f("Streets closed around %s", [n.name]), "closed", 30.0)
 				_gather(mine)
 		else:
-			p.goal = u.place(Vector3(-2.2, 0, -2.0 + k * 3.0))
+			p.goal = u.place(Vector3(2.0, 0, -2.0 + k * 3.0))      # on the pavement: the lane beside it is open
 			p.act = "wave"
 
 ## Passers-by stop at the barrier to look.
@@ -1203,7 +1203,7 @@ func _process(_dt: float) -> void:
 func numbers() -> Dictionary:
 	var count := func(kinds: Array) -> int: return squad.units.reduce(func(a, u): return a + (1 if u.kind in kinds and u.state != Squad.HOME else 0), 0)
 	var out := {}
-	for k in [["Fire engines", ["fire", "ladder"]], ["Ambulances", ["ambulance"]], ["Police", ["police"]], ["Army", ["truck", "flak"]], ["Press", ["press"]], ["Works", ["van", "digger", "dumper"]]]:
+	for k in [["Fire engines", ["fire", "ladder"]], ["Ambulances", ["ambulance"]], ["Police", ["police"]], ["Army", ["truck", "flak"]], ["Press", ["press"]], ["Works", ["van", "dumper"] + Plant.KINDS]]:
 		var c: int = count.call(k[1])
 		if c > 0:
 			out[k[0]] = str(c)

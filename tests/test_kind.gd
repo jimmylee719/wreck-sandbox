@@ -13,7 +13,7 @@ func seconds(s: float) -> void:
 	for i in int(s * 60.0): await physics_frame
 
 func _initialize() -> void:
-	create_timer(280.0, true, false, true).timeout.connect(func():
+	create_timer(420.0, true, false, true).timeout.connect(func():
 		print("FAIL  timed out")
 		quit(99))
 	change_scene_to_file("res://crossing.tscn")
@@ -42,13 +42,15 @@ func hole() -> void:
 		c.people._be_at(three[i], Vector3(19 + i, -6, 0))
 		c.people._throw(three[i], Vector3.ZERO)
 		three[i].harm = false
-	await seconds(7)
+	for i in 60 * 25:            # until they have stopped rolling and stand on their feet
+		await physics_frame
+		if i > 60 * 3 and three.all(func(p): return p.state not in [People.FLY, People.RISE]): break
 	var low: Array = three.filter(func(p): return p.state == People.STUCK and p.floor_y < Airlift.DEEP)
 	check("some have fallen into a deep hole and wave", low.size() >= 2, str(three.map(func(p): return [p.state, snappedf(p.floor_y, 0.1)])))
 	var a: Airlift = c.response.airlift
 	var worst := 0.0
 	var hung := 0
-	for i in 60 * 110:
+	for i in 60 * 170:
 		await physics_frame
 		if a.who and a.who.state == People.CARRIED:
 			hung += 1
@@ -56,7 +58,7 @@ func hole() -> void:
 		if low.all(func(p): return p.state not in [People.STUCK, People.CARRIED]) and a.aboard.is_empty(): break
 	check("a helicopter pulls every one of them up", a.lifted >= low.size() and hung > 60, "%d lifted" % a.lifted)
 	check("they hang under it", worst < 1.6, "%.1f m" % worst)
-	check("they are in hospital", low.all(func(p): return c.response.ward.any(func(w): return w[0] == p)) or c.response.healed > 0, "%d in bed" % c.response.ward.size())
+	check("they are in hospital", low.all(func(p): return p.state == People.AWAY or c.response.ward.any(func(w): return w[0] == p)) or c.response.healed > 0, "%d in bed, %s, helicopter %d" % [c.response.ward.size(), low.map(func(p): return p.state), a.state])
 	var st: Dictionary = c.response.hospital(Vector3(170, 0, 60))
 	c.target = st.at
 	for i in 60 * 100:

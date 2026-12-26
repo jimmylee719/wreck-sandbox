@@ -103,6 +103,7 @@
 - **救災**（`response.gd`、`squad.gd`、`fleet.gd`）：爆炸或起火就是一件通報。消防隊從消防局車庫開出來，走還通的最短路，路口替它轉紅燈，前面的車靠邊讓；路斷了就改道。消防員拉水線滅火、雲梯車打高處的火、把人從坑裡和樓裡帶出來；救護員用擔架把傷者抬上車；警察封路；記者和直升機來拍。破壞太大時軍隊帶防空炮進城，會把落下的炸彈打掉。救援車輛一樣會被炸壞。
 - **火**（`fires.gd`）：受損的樓和車會燒，沒人救就燒到沒東西可燒。
 - **修復**（`repair.gd`）：安靜一陣子後，怪手把瓦礫一斗一斗裝上卡車，接回管線和電纜，坑一層一層回填、鋪回路面，路燈和樹補種；輕傷的樓搭鷹架修，重傷的拆掉後一層一層重蓋。時鐘調快，工程也變快。地鐵隧道和車站目前還不會修。
+- **工程**（`plant.gd`、`roadworks.gd`、`assembly.gd`）：八種會動的重機。路是推土、壓碎石、一條一條鋪柏油、壓平、畫線修好的；房子由塔吊把真的零件一批批吊上去，蓋到一半被炸，會照當時的結構倒下。
 - **地底怪獸**（`depths.gd`、`beast.gd`、`brute.gd`、`worm.gd`）：有東西睡在地底深處，線索是天上一直繞圈的鳥群。挖到牠就醒，爬上地面拆大樓。軍隊（`war.gd`）會一波一波加派戰車、攻擊直升機和戰機。被打到受不了，牠會頭冒星星坐下來，然後鑽回地底，或一躍跳過屋頂跳進海裡游走；清潔隊把掉下來的甲殼運去博物館。
 - **沒有人會死**（`airlift.gd`、`parachutes.gd`）：這是給小朋友玩的遊戲，可以很誇張，但沒有死亡、見血和屍體。受傷的人送醫，治好了包著繃帶、拿著氣球走出醫院；掉進深坑的由救援直升機吊上來；掉進岩漿會被噴回地面；被打下來的飛機，機上的人會跳傘。
 - **事件**（`events.gd`、`swarm.gd`）：不破壞也能玩。放一千隻老鼠，市府會派貓，再派吹笛車把牠們引到海裡；放一千隻異形，牠們會爬牆進樓，警察和軍隊來守。老鼠最後躲回地洞或套著泳圈游走，異形坐泡泡飄回太空。還有撒鈔票、煙火、流星雨。
@@ -180,6 +181,8 @@ cd ~/AI_Project/wreck-sandbox
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_park.gd     # 海上樂園：設施運轉、摩天輪滾進市區、出軌和垮塌
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 --script res://tests/test_airport.gd     # 機場：十分鐘的起降滑行、炸跑道、炸飛機、空中擊落
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_response.gd -- --part=1   # 救災（1）、修復（2）、武器（3）、軍隊（4）
+/Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_roads.gd   # 修路的重機和順序
+/Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_build.gd -- --part=1   # 蓋房子（1、4）、蓋到一半被炸再重蓋：鋼構（2）、鋼筋混凝土（3）
 ```
 
 後十支可以分段同時跑，比較快：後面加 `-- --part=1`、`2`（`test_crossing.gd`、`test_railway.gd`、`test_underground.gd` 、`test_works.gd`、`test_island.gd` 、`test_park.gd` 和 `test_airport.gd` 還有 `3`）。

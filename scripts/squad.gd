@@ -5,11 +5,11 @@ extends Node3D
 ## A unit that is hit by a blast is a wreck like any other car.
 
 const WIDE := 1.1                # half the width of a unit
-const KERB := 4.1                # a parked unit's middle, from the middle of the street
+const KERB := 5.0                # a parked unit's middle, from the middle of the street: two wheels on the pavement, so that cars get past
 const SIDE := 1.35               # a moving one's: between the middle of the road and the cars that have moved over
 const SIDE_LINE := 2.05          # ... where the pillars of the railway stand in the middle
-const LONG := {"fire": 8.0, "ladder": 9.0, "ambulance": 5.8, "police": 4.5, "truck": 7.0, "flak": 6.6, "press": 5.6, "dumper": 7.4, "digger": 6.0, "van": 5.6}
-const SPEED := {"fire": 17.0, "ladder": 16.0, "ambulance": 18.0, "police": 19.0, "truck": 15.0, "flak": 13.0, "press": 14.0, "dumper": 13.0, "digger": 12.0, "van": 12.0}
+const LONG := {"fire": 8.0, "ladder": 9.0, "ambulance": 5.8, "police": 4.5, "truck": 7.0, "flak": 6.6, "press": 5.6, "dumper": 7.4, "digger": 6.0, "van": 5.6, "dozer": 6.2, "roller": 4.8, "paver": 6.4, "marker": 4.0, "forklift": 3.6, "mixer": 8.6, "pump": 9.6}
+const SPEED := {"fire": 17.0, "ladder": 16.0, "ambulance": 18.0, "police": 19.0, "truck": 15.0, "flak": 13.0, "press": 14.0, "dumper": 13.0, "digger": 12.0, "van": 12.0, "dozer": 11.0, "roller": 10.0, "paver": 10.0, "marker": 11.0, "forklift": 10.0, "mixer": 13.0, "pump": 13.0}
 const SIREN := {"fire": "siren_fire", "ladder": "siren_fire", "ambulance": "siren_ambulance", "police": "siren_police"}
 enum { GO, STAND, HOME, WRECK }
 
@@ -39,6 +39,7 @@ class Unit:
 	var job = null                       # the incident it works at (Response.Incident)
 	var crew: Array = []                 # People.Person
 	var stuck := 0.0
+	var asked := 0               # how often it has asked a car to make room
 	var cut_off := false                 # no way home, last time it looked
 	var trail: Array[Vector3] = []       # where a digger has crawled from its place at the kerb
 	var ghost := 0.0                     # squeezes past another unit
@@ -46,6 +47,7 @@ class Unit:
 	var age := 0.0
 	var why := ""                       # what it waits for
 	var id := 0
+	var plant: Plant                     # a machine of the building site
 	var turret: Node3D                   # ladder, arm of the digger, guns, body of the lorry
 	func place(o: Vector3) -> Vector3:   # a place beside it: x to the right, z backwards
 		return pos + dir.cross(Vector3.UP) * o.x - dir * o.z
@@ -426,11 +428,16 @@ func make(kind: String, base: Dictionary) -> Unit:
 	cs.position.y = 0.3 + size.y * 0.5
 	u.body.add_child(cs)
 	var mi := MeshInstance3D.new()
-	mi.mesh = Fleet.mesh(kind)
 	u.body.add_child(mi)
-	Fleet.fit(u)
+	if kind in Plant.KINDS:
+		u.plant = Plant.make(kind)
+		u.body.add_child(u.plant)
+		u.turret = u.plant.turret
+	else:
+		mi.mesh = Fleet.mesh(kind)
+		Fleet.fit(u)
 	for k in 2:
-		var bar := Fleet.beacon(kind, k)
+		var bar := Fleet.beacon(kind, k) if u.plant == null else null
 		if bar:
 			var l := MeshInstance3D.new()
 			l.mesh = bar
@@ -538,6 +545,7 @@ func _drive(u: Unit, dt: float) -> void:
 				u.ghost = 4.0
 	elif u.v > 1.0:
 		u.stuck = 0.0
+		u.asked = 0
 	u.s += u.v * dt
 	while u.i < u.path.size() - 2 and u.way[u.i + 1] < u.s:
 		u.i += 1
@@ -560,7 +568,12 @@ func _drive(u: Unit, dt: float) -> void:
 			arrived.emit(u)
 
 func _move(u: Unit) -> void:
+	var was := u.body.global_transform
 	u.body.global_transform = Transform3D(Basis.looking_at(u.dir), u.pos + Vector3(0, 0.02, 0))
+	if u.plant:
+		var d := u.pos - was.origin
+		if d.length_squared() < 4.0:
+			u.plant.roll(d.dot(u.dir), (-was.basis.z).signed_angle_to(u.dir, Vector3.UP))
 
 ## Metres until the way of `u` touches a box on the road, or INF. `rel` is where the box is from here.
 func _touch(u: Unit, line: Array, p: Vector3, d: Vector3, half: float, wide: float) -> float:
@@ -638,7 +651,8 @@ func _shove(u: Unit) -> bool:
 		var rel := Traffic.seat(c) - u.pos
 		var a := rel.dot(u.dir)
 		if a > 0.0 and a < u.half + 7.0 and absf(rel.dot(r)) < 3.2:
-			traffic.shoo(c)
+			u.asked += 1
+			traffic.shoo(c, not u.siren and u.asked < 12)
 			return true
 	return false
 

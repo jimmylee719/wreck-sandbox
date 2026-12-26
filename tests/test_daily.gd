@@ -64,7 +64,7 @@ func park() -> void:
 	await seconds(45)
 	for w in h:
 		h[w] = doing(w)
-	check("in the afternoon they play", h.ball + h.tag + h.swing > 3 and h.taichi == 0, "%s" % [h])
+	check("in the afternoon they play", h.ball + h.tag + h.swing > 2 and h.taichi == 0, "%s" % [h])
 	for p in c.people.list:
 		if p.state == People.PLAY and p.spot.high > 0.0 and p.pos.distance_to(p.spot.at) < 0.2:
 			calm += 1

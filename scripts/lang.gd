@@ -60,7 +60,7 @@ const ZH := {
 	"%s is open again": "%s恢復通行", "A building is being rebuilt at %s": "%s的大樓開始重建", "Air defence shot down a bomb over %s": "防空部隊在%s上空擊落炸彈",
 	"The city is under heavy attack. Stay indoors": "全城遭受猛烈攻擊，請留在室內", "A rescue vehicle was hit at %s": "一輛救援車輛在%s被炸",
 	"A rescue helicopter is on its way to %s": "救援直升機趕往%s，準備吊掛救人", "Everybody is safe at %s": "%s所有人都平安", "%d people have left hospital, fit as a fiddle": "已有 %d 人康復出院",
-	"Power is back at %s": "%s恢復供電", "A helicopter is down near %s": "直升機在%s附近墜毀", "Trains are running again": "鐵路恢復通車",
+	"A half-built house was hit at %s: the builders start again": "%s蓋到一半的房子被炸了，工程隊重新來過", "Power is back at %s": "%s恢復供電", "A helicopter is down near %s": "直升機在%s附近墜毀", "Trains are running again": "鐵路恢復通車",
 	"Central": "市中心", "Downtown": "商業區", "Old Town": "老街區", "Northside": "北區", "Southside": "南區", "Eastside": "東區", "Westside": "西區", "the Pier": "海上樂園", "the airport": "機場", "the countryside": "郊外",
 }
 

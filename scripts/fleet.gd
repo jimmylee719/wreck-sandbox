@@ -98,20 +98,16 @@ static func mesh(kind: String) -> ArrayMesh:
 				_box(st, Vector3(0, 0.8, 0.8), Vector3(1.7, 0.35, 5.6), Color(0.25, 0.26, 0.28))
 				_wheels(st, [-2.6, 1.3, 2.6], 0.55)
 				_lamps(st, -3.75, 3.7)
-			"digger":
-				for x: float in [-0.95, 0.95]:
-					_box(st, Vector3(x, 0.45, 0.4), Vector3(0.55, 0.85, 3.7), TYRE)
-				_box(st, Vector3(0, 0.6, 0.4), Vector3(1.5, 0.4, 2.4), Color(0.28, 0.29, 0.31))
 	)
 
 ## The lamps on the roof that flash in turn (k: 0 or 1).
 static func beacon(kind: String, k: int) -> ArrayMesh:
 	var at := {"fire": Vector3(0, 2.86, -3.3), "ladder": Vector3(0, 2.86, -3.8), "ambulance": Vector3(0, 2.16, -1.9), "police": Vector3(0, 1.64, 0.1), "truck": Vector3.ZERO,
-		"dumper": Vector3(0, 2.66, -3.0), "van": Vector3(0, 2.2, -2.0), "digger": Vector3(0, 3.0, 1.0)}
+		"dumper": Vector3(0, 2.66, -3.0), "van": Vector3(0, 2.2, -2.0)}
 	var p: Vector3 = at.get(kind, Vector3.ZERO)
 	if p == Vector3.ZERO:
 		return null
-	if kind in ["dumper", "van", "digger"]:
+	if kind in ["dumper", "van"]:
 		return MeshUtil.cached("beacon_%s" % kind, func(st: SurfaceTool): _box(st, p, Vector3(0.24, 0.2, 0.24), ORANGE)) if k == 0 else null
 	return MeshUtil.cached("beacon_%s_%d" % [kind, k], func(st: SurfaceTool):
 		_box(st, p + Vector3((k - 0.5) * 0.9, 0, 0), Vector3(0.8, 0.2, 0.3), Color.WHITE))
@@ -167,20 +163,6 @@ static func fit(u: Squad.Unit) -> void:
 					_box(st, Vector3(sin(k * 2.3) * 0.6, 0.45 + 0.25 * cos(k * 1.7), -0.6 - k * 0.3), Vector3.ONE * (0.7 + 0.2 * sin(k * 3.1)), [Color(0.45, 0.44, 0.43), Color(0.62, 0.60, 0.56), Color(0.42, 0.30, 0.21)][k % 3], Basis.from_euler(Vector3(k, k * 1.7, k * 0.6))), Vector3.ZERO, u.turret)
 			heap.scale.y = 0.02
 			heap.visible = false
-		"digger":                # cab that turns; then boom, stick, bucket
-			u.turret = node.call("unit_digger_top", func(st: SurfaceTool):
-				_box(st, Vector3(0, 0.55, 0.9), Vector3(2.1, 0.95, 2.6), ORANGE)
-				_box(st, Vector3(-0.6, 1.25, -0.2), Vector3(0.95, 1.6, 1.3), ORANGE)
-				_box(st, Vector3(-0.6, 1.45, -0.25), Vector3(1.0, 0.9, 1.1), GLASS)
-				_box(st, Vector3(0, 0.75, 2.2), Vector3(2.1, 0.8, 0.3), Color(0.28, 0.29, 0.31)), Vector3(0, 0.95, 0.4), u.body)
-			var boom: MeshInstance3D = node.call("unit_boom", func(st: SurfaceTool): _box(st, Vector3(0, 0, -1.8), Vector3(0.34, 0.5, 3.8), ORANGE), Vector3(0.35, 0.7, -0.5), u.turret)
-			var stick: MeshInstance3D = node.call("unit_stick", func(st: SurfaceTool): _box(st, Vector3(0, 0, -1.4), Vector3(0.28, 0.36, 3.0), ORANGE), Vector3(0, 0, -3.6), boom)
-			node.call("unit_bucket", func(st: SurfaceTool):
-				_box(st, Vector3(0, -0.35, -0.3), Vector3(1.1, 0.12, 0.9), Color(0.24, 0.25, 0.27))
-				_box(st, Vector3(0, 0.0, 0.1), Vector3(1.1, 0.8, 0.12), Color(0.24, 0.25, 0.27))
-				for x: float in [-0.52, 0.52]:
-					_box(st, Vector3(x, -0.1, -0.25), Vector3(0.08, 0.6, 0.8), Color(0.24, 0.25, 0.27)), Vector3(0, 0, -2.8), stick)
-			arm(u, 0.0, 6.0, 1.5)
 
 ## Points the arm of a digger: turned by `yaw`, with its bucket `far` metres out at height `y`.
 static func arm(u: Squad.Unit, yaw: float, far: float, y: float) -> void:
@@ -195,6 +177,8 @@ static func arm(u: Squad.Unit, yaw: float, far: float, y: float) -> void:
 	boom.rotation.x = up
 	boom.get_child(0).rotation.x = -(PI - acos(clampf((A * A + B * B - d * d) / (2.0 * A * B), -1.0, 1.0)))
 	boom.get_child(0).get_child(0).rotation.x = -(up + boom.get_child(0).rotation.x) - 0.3
+	if u.plant:
+		u.plant.rams_()
 
 static func heli() -> ArrayMesh:
 	return MeshUtil.cached("unit_heli", func(st: SurfaceTool):

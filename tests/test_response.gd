@@ -26,7 +26,7 @@ func blow(at: Vector3, r: float) -> void:
 	while c.terrain.busy() or c.reacting > 0: await process_frame
 
 func _initialize() -> void:
-	create_timer(280.0, true, false, true).timeout.connect(func():
+	create_timer(450.0, true, false, true).timeout.connect(func():
 		print("\n".join(story))
 		print("FAIL  timed out")
 		quit(99))
@@ -114,8 +114,15 @@ func repair() -> void:
 	var step := -1
 	var steps := []
 	var worked := 0
+	var crashed := 0
+	var before: Array = []
 	for i in 60 * 330:
 		await physics_frame
+		for w in c.traffic.wrecks:
+			if not w in before:
+				before.append(w)
+				if step >= 0:
+					crashed += 1
 		if not r.list.is_empty():
 			var n: Response.Incident = r.list[0]
 			damaged = n.buildings.duplicate()
@@ -130,14 +137,17 @@ func repair() -> void:
 			break
 	print("steps ", steps)
 	check("there was a hole", dug)
+	check("the machines leave the cars alone", crashed <= 2, "%d wrecked during the repair" % crashed)
 	check("the digger dug", worked > 0, "%d" % worked)
 	check("the hole is filled", spots.all(func(q): return c.terrain.solid_at(q)), str(spots.filter(func(q): return not c.terrain.solid_at(q))))
 	check("the streets are open", c.traffic.closed.is_empty())
 	check("the cables are whole", c.grid.segs.all(func(s): return s.live))
 	check("no water gushes", c.waters.all(func(w): return w.jets.is_empty()))
 	check("the damaged buildings stand again", not damaged.is_empty() and damaged.all(func(b): return not c.buildings.site.has(b) and (not c.buildings.real.has(b) or Buildings.unhurt(c.buildings.real[b]))), "%d" % damaged.size())
+	for b in r.repair._junk(_at(Vector3(68, 0, 30))):
+		print("left: %s at %s m %.1f %s" % [b.get_script().resource_path if b.get_script() else b.get_class(), b.global_position.round(), b.mass, b.get_meta_list()])
 	check("nothing left lying about", r.repair._junk(_at(Vector3(68, 0, 30))).size() < 4, "%d" % r.repair._junk(_at(Vector3(68, 0, 30))).size())
-	for i in 60 * 75:
+	for i in 60 * 130:
 		await physics_frame
 		if r.squad.units.is_empty(): break
 	check("everybody went home", r.squad.units.is_empty(), str(r.squad.units.map(func(u): return [u.kind, u.state, u.pos, u.v, u.why, u.s, u.cut_off, u.slot])))

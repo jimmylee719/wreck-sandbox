@@ -670,6 +670,44 @@ func _link(a: Piece, b: Piece, kind: int, strength := -1.0, rests := false) -> v
 	links.append(l)
 	link_total[kind] += 1
 
+# ---------------------------------------------------------------- being built (assembly.gd)
+
+## Nothing of it is there yet.
+func bare() -> void:
+	for p in pieces:
+		p.visible = false
+		(p.get_child(0) as CollisionShape3D).disabled = true
+	for g in _ground:
+		g[0].visible = false
+	set_physics_process(false)
+
+## This piece is in its place.
+func put(p: Piece) -> void:
+	p.visible = true
+	(p.get_child(0) as CollisionShape3D).disabled = false
+
+## The pieces in `away` were never put in: the rest is a structure of its own from now on.
+func strip(away: Dictionary) -> void:
+	for p: Piece in away:
+		for l: Link in p.links:
+			l.broken = true
+	links = links.filter(func(l): return not l.broken)
+	link_total = [0, 0, 0]
+	for l in links:
+		link_total[l.kind] += 1
+	pieces = pieces.filter(func(p): return not away.has(p))
+	for p in pieces:
+		p.links = p.links.filter(func(l): return not l.broken)
+		p.rests = p.rests.filter(func(l): return not l.broken)
+	for lists in [columns_by_storey, walls_by_storey]:
+		for k in lists.size():
+			lists[k] = lists[k].filter(func(p): return not away.has(p))
+	for p: Piece in away:
+		p.queue_free()
+	set_meta("half", true)
+	set_physics_process(true)
+	_dirty = true
+
 # ---------------------------------------------------------------- damage API
 
 ## Damages links around `point`. `direct` (optional) takes the full amount.
