@@ -257,6 +257,26 @@ func refresh() -> void:
 			l.flicker = randf_range(0.35, 0.9)
 			went_dark.emit(l.pos, l.name)
 
+## New cable is laid within `r` of `c`, and a new transformer set where one was flattened.
+func mend(c: Vector3, r: float) -> void:
+	for s in segs:
+		if not s.whole and Vector2(s.pos.x - c.x, s.pos.z - c.z).length() < r:
+			s.whole = true
+			s.node = null
+	for k in boxes:
+		var at := Vector3(places[k][1].x, 0, places[k][1].y)
+		var b: RigidBody3D = boxes[k]
+		if at.distance_to(c) < r and is_instance_valid(b) and not b.freeze:
+			b.freeze = true
+			b.global_transform = Transform3D(Basis(Vector3.UP, places[k][2]), at)
+			b.reset_physics_interpolation()
+	refresh()
+	for l in loads:
+		if not l.on and segs[l.seg].live and (l.box == null or (is_instance_valid(l.box) and l.box.freeze)):
+			l.on = true
+			l.flicker = 0.0
+			l.apply.call(true)
+
 func _arc(at: Vector3) -> void:
 	if sparks.size() >= 5:
 		return

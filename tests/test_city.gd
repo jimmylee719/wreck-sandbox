@@ -14,6 +14,7 @@ func fresh() -> Node:
 		old.free()
 	change_scene_to_file("res://crossing.tscn")
 	while current_scene == null or not current_scene.is_node_ready(): await process_frame
+	current_scene.response.enabled = false      # nobody comes to repair anything
 	for i in 8: await physics_frame
 	return current_scene
 

@@ -157,6 +157,27 @@ func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[Ri
 			_pool(c, Vector2(r, r) * 2.4, bottom + 0.2, minf(bottom + r * 0.62, -1.4), 0.16)
 	return out
 
+## New pipe within `r` of `c`; the water that stood in the hole is pumped out.
+func mend(c: Vector3, r: float) -> bool:
+	c -= global_position
+	var any := false
+	if absf(c.z - Z) < r:
+		for i in segs.size():
+			if segs[i] == null and absf(_x(i) - c.x) < r:
+				segs[i] = 0
+				any = true
+	if any:
+		_refresh_jets()
+	for i in range(pools.size() - 1, -1, -1):
+		var m: MeshInstance3D = pools[i].mesh
+		if absf(m.position.x - c.x) < r and absf(m.position.z - c.z) < r + 4.0:
+			any = true
+			m.queue_free()
+			pools.remove_at(i)
+	if pools.is_empty():
+		_tunnel_pool = false
+	return any
+
 func _pool(c: Vector3, size: Vector2, y: float, top: float, rate: float) -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()

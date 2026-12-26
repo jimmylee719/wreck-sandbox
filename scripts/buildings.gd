@@ -129,7 +129,7 @@ func _paint(b: City.Building) -> void:
 	_mm.set_instance_custom_data(i, Color(b.stripe.r, b.stripe.g, b.stripe.b, b.seed * 2 + (1 if b.bay > 3.5 else 0)))
 
 func share(b: City.Building) -> float:
-	return glow[b] if lit[b] else 0.0
+	return glow[b] if lit[b] and not site.has(b) else 0.0
 
 func _show(b: City.Building, on: bool) -> void:
 	var s := b.size()
@@ -165,6 +165,46 @@ static func _shape(body: Node3D, size: Vector3, at: Transform3D) -> void:
 	cs.shape = bs
 	cs.transform = at
 	body.add_child(cs)
+
+# ---------------------------------------------------------------- building sites
+
+var site := {}                   # City.Building -> storeys built so far: gone, and being put up again
+
+## The ruin is cleared away: from now on it is a building site.
+func clear_away(b: City.Building) -> void:
+	if real.has(b):
+		var s: Structure = real[b]
+		real.erase(b)
+		_since.erase(s)
+		towers.erase(s)
+		s.queue_free()
+	_show(b, false)
+	site[b] = 0.0
+	raise(b, 0.0)
+
+## It is `f` storeys high now.
+func raise(b: City.Building, f: float) -> void:
+	site[b] = f
+	var s := b.size()
+	var h := maxf(f * b.storey, 0.02)
+	if b.works == Works.RC:
+		_mm.set_instance_transform(b.seed - 1, Transform3D(Basis.from_scale(Vector3(s.x, h, s.z)), b.pos + Vector3(0, h * 0.5, 0)))
+	else:
+		for mi: MeshInstance3D in _drawn[b]:
+			mi.visible = f > 0.0
+			mi.set_instance_shader_parameter("upto", h)
+
+## Finished, or as good as new behind its scaffolding.
+func complete(b: City.Building) -> void:
+	site.erase(b)
+	if b.works != Works.RC:
+		for mi: MeshInstance3D in _drawn[b]:
+			mi.set_instance_shader_parameter("upto", 9999.0)
+	if real.has(b):
+		_demote(b)
+	else:
+		_paint(b)
+		_show(b, true)
 
 # ---------------------------------------------------------------- swapping
 
@@ -221,20 +261,21 @@ func _demote(b: City.Building) -> void:
 	_show(b, true)
 
 static func unhurt(s: Structure) -> bool:
-	return s.broken_count == 0 and s.windows_broken == 0
+	return s.broken_count == 0 and s.windows_broken == 0 and not s.has_meta("burnt")
 
 ## A bomb of size `r` is on its way to `c`: get everything it can hurt ready, a building per frame.
 func prepare(c: Vector3, r: float) -> void:
 	var near := City.buildings_near(c, r * REACH)
 	near.sort_custom(func(a, b): return City.gap(a, c) < City.gap(b, c))
 	for b in near:
-		if not real.has(b) and not b in _queue:
+		if not real.has(b) and not b in _queue and not site.has(b):
 			_queue.append(b)
 
 ## It went off: whatever is still missing now.
 func ensure(c: Vector3, r: float) -> void:
 	for b in City.buildings_near(c, r * REACH):
-		promote(b)
+		if not site.has(b):
+			promote(b)
 	_queue.clear()
 
 func set_lit(b: City.Building, on: bool) -> void:
@@ -258,7 +299,9 @@ func _physics_process(_dt: float) -> void:
 	_tick += 1
 	_evening(5)
 	if not _queue.is_empty():
-		promote(_queue.pop_front())
+		var q: City.Building = _queue.pop_front()
+		if not site.has(q):
+			promote(q)
 		return
 	if _tick % 8 != 0:
 		return
@@ -268,7 +311,7 @@ func _physics_process(_dt: float) -> void:
 		if s.groups.is_empty():
 			continue
 		for o in City.buildings_near(b.pos, b.size().y * 0.22 + 3.0):
-			if not real.has(o) and not o in _queue:
+			if not real.has(o) and not o in _queue and not site.has(o):
 				_queue.append(o)
 	if _tick % 64 == 0:
 		var idle: Array[City.Building] = []

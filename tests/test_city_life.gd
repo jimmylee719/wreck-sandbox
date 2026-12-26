@@ -18,6 +18,7 @@ func fresh(hour: float, day := 0) -> Node:
 	root.add_child(c)
 	current_scene = c
 	for i in 8: await physics_frame
+	c.response.enabled = false
 	return c
 
 func _initialize() -> void:

@@ -1035,6 +1035,64 @@ func blast(c: Vector3, r: float, solid: Callable) -> void:
 		if is_instance_valid(b):
 			_push(b, c, r * 1.8, 6.0)
 
+## Is a piece of the line missing within `r` of `c`?
+func hurt_near(c: Vector3, r: float) -> bool:
+	for o in pillars:
+		if o.body == null and Vector2(o.pos.x - c.x, o.pos.z - c.z).length() < r:
+			return true
+	for g in segs:
+		if g.body == null and Vector2(g.x.origin.x - c.x, g.x.origin.z - c.z).length() < r:
+			return true
+	return false
+
+## New pillars and beams within `r` of `c`. When the ring is closed again, the trains go back on it.
+func mend(c: Vector3, r: float) -> void:
+	for p in pillars:
+		if p.body == null and Vector2(p.pos.x - c.x, p.pos.z - c.z).length() < r:
+			p.body = _assemble([[_pillar_part(), Transform3D.IDENTITY]], at(p.s), true)
+			p.body.set_meta("rail", p)
+			p.hp = Pillar.new().hp
+	for g in segs:
+		if g.body == null and pillars[g.span].body != null and pillars[(g.span + 1) % pillars.size()].body != null and Vector2(g.x.origin.x - c.x, g.x.origin.z - c.z).length() < r + 12.0:
+			g.body = _assemble(g.parts.map(func(q): return [q, Transform3D.IDENTITY]), g.x, true)
+			g.body.set_meta("rail", g)
+			g.hp = Seg.new().hp
+	for st in stations:
+		if st.stair == null and st.whole() and st.x.origin.distance_to(c) < r + 25.0:
+			st.stair = _assemble([[_stair_part(), Transform3D.IDENTITY]], st.x, true)
+			st.stair.set_meta("rail", st)
+	if not segs.all(func(g): return g.body != null) or not pillars.all(func(p): return p.body != null):
+		return
+	broken = false
+	_news = 0.0
+	for t in trains:
+		if not t.running:
+			_rerail(t)
+
+## A crane has put the train back: it starts again at a station nobody stands in.
+func _rerail(t: Train) -> void:
+	for k in stations.size():
+		var s := fposmod(stop_at(stations[k]), LOOP)
+		if trains.any(func(o): return o != t and o.running and (fposmod(o.s - s, LOOP) < LEN + 30.0 or fposmod(s - o.s, LOOP) < LEN + 30.0)):
+			continue
+		for n in get_children():
+			if n is PinJoint3D and t.cars.any(func(c): return n.node_a == n.get_path_to(c) or n.node_b == n.get_path_to(c)):
+				n.queue_free()
+		t.s = s
+		t.next = k
+		t.v = 0.0
+		t.running = true
+		_arrive(t)
+		t.due = clock + 12.0
+		for c in t.cars:
+			c.freeze = true
+			c.linear_velocity = Vector3.ZERO
+			c.angular_velocity = Vector3.ZERO
+		_place(t)
+		for c in t.cars:
+			c.reset_physics_interpolation()
+		return
+
 func _push(b: RigidBody3D, c: Vector3, reach: float, f: float) -> void:
 	var off := b.global_position + Vector3(0, 1, 0) - c
 	var d := off.length()

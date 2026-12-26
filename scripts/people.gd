@@ -17,7 +17,7 @@ const TOTAL := 190               # at the busiest time of day
 const RIDERS := 56               # so many start out on the trains
 const UNDER := 85                # and so many more are kept for the metro station one can look into
 
-enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE, SWIM }
+enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE, SWIM, DUTY, HURT, CARRIED, CLIMB, IDLE, WATCH }
 
 class Person:
 	var node: MeshInstance3D
@@ -48,8 +48,14 @@ class Person:
 	var field: Rect2             # or at work in this field
 	var fun := -1                # at the funfair: what they are at (Park.FUN)
 	var tries := 0
+	var duty := false            # a firefighter, a policeman, a paramedic... (Response gives the orders)
+	var harm := false            # will not get up by himself
+	var act := ""                # what they do once they are where they were sent
+	var look := Vector3.INF      # facing this
+	var run := false
+	var claimed := false         # somebody is on the way to help
 	func on_ground() -> bool:
-		return state not in [4, 7, 10, 12] and floor_y < 3.5 and floor_y > -1.5
+		return state not in [4, 7, 10, 12, 15, 16, 17] and floor_y < 3.5 and floor_y > -1.5
 
 var life: CityLife
 var buildings: Buildings
@@ -270,11 +276,11 @@ func _arrive(p: Person, far: float) -> bool:
 ## Can somebody still go in there?
 func _stands(b: int) -> bool:
 	var c := City.buildings[b]
-	return c.out != Vector3.ZERO and (not buildings.real.has(c) or Buildings.unhurt(buildings.real[c]))
+	return c.out != Vector3.ZERO and not buildings.site.has(c) and (not buildings.real.has(c) or Buildings.unhurt(buildings.real[c]))
 
 func _count() -> void:
 	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()) * ((0.85 if Park.near(focus, 50.0) and life.fair() else 0.24) if _outside(focus) else 1.0))
-	out = list.reduce(func(n, p): return n + (0 if p.state in [AWAY, ABOARD] or p.floor_y < -3.0 else 1), 0)
+	out = list.reduce(func(n, p): return n + (0 if p.duty or p.state in [AWAY, ABOARD, HURT, CARRIED] or p.floor_y < -3.0 else 1), 0)
 
 ## Nobody sees the people in a closed station, so there are none. Once one can look in, they have been there all along.
 func fill(h: Metro.Hall) -> void:
@@ -449,7 +455,7 @@ func _physics_process(dt: float) -> void:
 		var p := list[i]
 		p.time += dt
 		var think := (_tick + i) % 4 == 0
-		if think and p.state not in [AWAY, FLY, ABOARD] and p.pos.distance_squared_to(focus) > 140.0 * 140.0:
+		if think and not p.duty and p.state not in [AWAY, FLY, ABOARD, CARRIED] and p.pos.distance_squared_to(focus) > 140.0 * 140.0:
 			_leave(p)            # the player has moved on
 			p.time = 0.0
 		match p.state:
@@ -515,14 +521,45 @@ func _physics_process(dt: float) -> void:
 				var upright := Basis(Vector3.UP, atan2(-p.dir.x, -p.dir.z))
 				var b := p.up.slerp(upright, k * k * (3.0 - 2.0 * k))
 				p.node.global_transform = Transform3D(b.scaled(Vector3.ONE * p.node.scale.x), p.pos + Vector3(0, p.floor_y + 0.85 * (1.0 - k), 0) - b.y * 0.85 * (1.0 - k))
-				if k >= 1.0:
+				if p.harm and not p.duty and p.floor_y > -1.2:
+					_lie(p)
+				elif k >= 1.0:
 					p.time = 0.0
 					p.state = RUN if p.floor_y > -1.2 else STUCK
+					if p.duty:
+						p.state = DUTY
+					elif p.harm and p.state == RUN:
+						_lie(p)
 			STUCK:      # at the bottom of a hole: wave for help
 				p.phase += dt * 7.0
 				_show(p, 0.0, 1.0)
 				if think and _ground(p, p.pos) == 1 and p.state == STUCK:
 					_throw(p, Vector3.ZERO)
+			DUTY:
+				_serve(p, dt, think)
+			HURT:                # waits for the ambulance; if none comes they get up again after a while
+				if think and _ground(p, p.pos) == 2:
+					continue
+				if p.time > 120.0 and not p.claimed:
+					p.harm = false
+					p.up = p.node.global_basis.orthonormalized()
+					p.state = RISE
+					p.time = 0.0
+			WATCH:               # stands at the barrier and looks
+				p.dir = Vector3(p.fear.x - p.pos.x, 0, p.fear.z - p.pos.z).normalized()
+				_show(p, 0.0, 0.0 if i % 3 else 0.5)      # some of them film it
+				if p.time > 22.0:
+					p.state = WALK
+			CLIMB:               # up a rope out of the hole
+				var k := clampf(p.time / 3.0, 0.0, 1.0)
+				var q := p.look.lerp(p.goal, k)
+				p.pos = Vector3(q.x, 0, q.z)
+				p.floor_y = q.y
+				p.phase += dt * 6.0
+				_show(p, 0.4, 0.8)
+				if k >= 1.0:
+					p.time = 0.0
+					p.state = RUN
 			ROUTE:
 				_follow(p, dt, think)
 			SWIM:
@@ -542,6 +579,66 @@ func _physics_process(dt: float) -> void:
 			ABOARD:
 				if think and not (metro if p.train is Subway.Train else railway).service and p.train.standing:
 					_leave(p)    # last stop
+
+## Somebody lies on the ground, on their back.
+func _lie(p: Person) -> void:
+	p.state = HURT
+	p.time = 0.0
+	p.claimed = false
+	lay(p, Vector3(p.pos.x, p.floor_y + 0.17, p.pos.z), p.dir)
+
+## Draws somebody lying at `at` (the middle of the body), head towards `d`.
+func lay(p: Person, at: Vector3, d: Vector3) -> void:
+	var h := Vector3(d.x, 0, d.z).normalized() if Vector2(d.x, d.z).length() > 0.01 else Vector3.FORWARD
+	var b := Basis(Vector3.UP.cross(h), h, Vector3.DOWN)      # face up
+	p.node.global_transform = Transform3D(b.scaled(Vector3.ONE * p.node.scale.x), at - h * 0.85)
+	p.node.set_instance_shader_parameter("pose", Vector4(0, 0, 0, 0))
+
+## `n` people who are not passers-by: they wait until they are sent somewhere.
+func hire(n: int) -> Array[Person]:
+	var got: Array[Person] = []
+	for i in n:
+		var p := Person.new()
+		p.duty = true
+		p.node = MeshInstance3D.new()
+		p.node.mesh = _mesh
+		p.node.scale = Vector3.ONE * randf_range(1.08, 1.18)
+		p.node.visible = false
+		add_child(p.node)
+		p.node.set_instance_shader_parameter("skin", Color(0.95, 0.76, 0.62).lerp(Color(0.38, 0.24, 0.17), randf()))
+		p.speed = randf_range(1.4, 1.7)
+		p.phase = randf() * TAU
+		p.state = IDLE
+		p.pos = Vector3(0, -80, 0)
+		list.append(p)
+		got.append(p)
+	return got
+
+## Goes where he was sent, then does what he is there for.
+func _serve(p: Person, dt: float, think: bool) -> void:
+	var to := Vector3(p.goal.x - p.pos.x, 0, p.goal.z - p.pos.z)
+	if to.length() > 0.45:
+		if think or p.dir.dot(to) < 0.0:
+			p.dir = to.normalized()
+			var g := _ground(p, p.pos + p.dir * 0.7)
+			if g == 2 or g == 1 and not _steer(p, p.dir):
+				return
+		_step(p, p.speed * (2.3 if p.run else 1.0), dt, 0.95 if p.run else 0.55, 0.0)
+		return
+	if think and _ground(p, p.pos) == 2:
+		return
+	if p.look != Vector3.INF:
+		var d := p.look - p.pos
+		d.y = 0.0
+		if d.length() > 0.1:
+			p.dir = d.normalized()
+	p.phase += dt * 5.0
+	match p.act:
+		"hose", "film": _show(p, 0.0, 0.52)
+		"wave": _show(p, 0.0, 0.55 + 0.4 * sin(p.phase * 0.8))
+		"work": _show(p, 0.35, 0.3 + 0.25 * sin(p.phase * 1.7))
+		"talk": _show(p, 0.0, 0.18 + 0.12 * sin(p.phase * 0.9))
+		_: _show(p, 0.0, 0.0)
 
 func _step(p: Person, v: float, dt: float, swing: float, arms: float) -> void:
 	p.pos += p.dir * v * dt
@@ -634,6 +731,7 @@ func _leave(p: Person) -> void:
 		p.train.boarding = maxi(p.train.boarding - 1, 0)
 	p.state = AWAY
 	p.time = -randf_range(0.0, 15.0)
+	p.harm = false
 	p.node.visible = false
 	p.pos = Vector3(0, -80, 0)
 
@@ -642,7 +740,7 @@ func _leave(p: Person) -> void:
 func blast(at: Vector3, r: float) -> void:
 	last_blast = clock
 	for p in list:
-		if p.state in [AWAY, ABOARD]:
+		if p.state in [AWAY, ABOARD, IDLE]:
 			continue
 		var off := p.pos + Vector3(0, p.floor_y, 0) - at
 		var d := off.length()
@@ -651,9 +749,10 @@ func blast(at: Vector3, r: float) -> void:
 			var f := pow(1.0 - d / (r * 2.0), 0.7)
 			var out := Vector3(off.x, 0, off.z).normalized()
 			_throw(p, (out * 0.9 + Vector3.UP * 0.8) * f * (9.0 + r * 1.2))
+			p.harm = not p.duty and d < r * 1.6 and randf() < 0.45
 			if randf() < 0.25:
 				scream.emit(p.pos)
-		elif d < 95.0 and p.state in [WALK, WAIT, REACT, RUN, LANE]:
+		elif d < 95.0 and p.state in [WALK, WAIT, REACT, RUN, LANE, WATCH]:
 			if p.state != RUN:
 				p.state = REACT
 			p.time = 0.0
@@ -709,7 +808,11 @@ func _fly(p: Person) -> void:
 	elif t.origin.y < -24.0:
 		p.body.queue_free()
 		p.body = null
-		_leave(p)
+		if p.duty:
+			p.state = IDLE
+			p.node.visible = false
+		else:
+			_leave(p)
 	elif p.time > 1.0 and (p.body.sleeping or p.body.linear_velocity.length() < 0.35 or p.time > 9.0):
 		p.floor_y = t.origin.y - 0.3
 		_ray.from = t.origin + Vector3(0, 0.3, 0)
@@ -836,7 +939,7 @@ func flee(at: Vector3, r: float) -> void:
 			continue
 		if p.state == RUN:
 			p.fear = at
-		elif p.state in [WALK, WAIT, LANE, ROUTE]:
+		elif p.state in [WALK, WAIT, LANE, ROUTE, WATCH]:
 			p.fear = at
 			p.state = REACT
 			p.aim = ""

@@ -1,0 +1,66 @@
+class_name Lang
+## The words on the screen, in English and in Traditional Chinese. English is the key; what has no translation stays English.
+
+static var zh := OS.get_locale_language() == "zh"
+
+const ZH := {
+	# weapons
+	"Small bomb": "小炸彈", "Big bomb": "大炸彈", "Bunker buster": "鑽地彈", "Cluster bomb": "集束炸彈", "Air raid": "地毯式轟炸",
+	"Fire bomb": "燃燒彈", "Missile": "導引飛彈", "Dynamite": "定時炸藥",
+	"A neat hole in the road.": "馬路上炸一個小洞。", "Takes the front off a building.": "炸掉大樓的一面。",
+	"Digs down to the metro.": "一路炸穿到捷運。", "Opens in the air and scatters a dozen small ones.": "在空中打開，灑下十幾顆小炸彈。",
+	"A bomber drops a row of six along the way you look.": "轟炸機飛過，沿著你看的方向丟一排六顆。",
+	"Little damage, a lot of fire.": "破壞不大，但是到處起火。", "Flies in low and hits the wall you point at.": "低空飛來，直接打中你指的那面牆。",
+	"Place as many as you like, then press F.": "想放幾個就放幾個，再按 F 一起引爆。",
+	# buttons
+	"Day / night": "白天／晚上", "Clock": "時鐘", "Slow motion": "慢動作", "Under the street": "看地底下", "Look inside": "看大樓裡面",
+	"News camera": "新聞直升機鏡頭", "Go to the scene": "去看災情", "Start over": "重新開始", "Sound": "聲音", "Shake": "鏡頭晃動", "Hide": "隱藏介面",
+	"BLOW IT UP": "引爆", "Click a building to look inside": "點一棟大樓看裡面",
+	# the city
+	"night": "夜晚", "early morning": "清晨", "morning rush": "早上尖峰", "quiet morning": "悠閒的早上", "morning": "上午", "lunch time": "中午",
+	"afternoon": "下午", "evening rush": "傍晚尖峰", "evening": "晚上", "the city sleeps": "城市睡著了",
+	"Mon": "週一", "Tue": "週二", "Wed": "週三", "Thu": "週四", "Fri": "週五", "Sat": "週六", "Sun": "週日",
+	"asleep": "睡覺", "at home": "在家", "at work": "上班", "on the way": "在路上", "clock stopped": "時鐘停住",
+	# emergency
+	"All quiet": "一切正常", "Accident": "事故", "Emergency": "緊急狀況", "Major disaster": "重大災害", "Army called in": "軍隊出動", "State of emergency": "全城戒嚴",
+	"Fire engines": "消防車", "Ambulances": "救護車", "Police": "警車", "Army": "軍隊", "Press": "記者", "Works": "工程隊",
+	"Fires": "起火", "Hurt": "待救", "Rescued": "已救出", "Under repair": "修復中", "Repaired": "已修好",
+	"FIRE STATION": "消防局", "POLICE": "警察局", "HOSPITAL": "醫院", "PUBLIC WORKS": "工務局", "NEWS": "電視台", "LIVE": "直播",
+	# headlines
+	"BREAKING": "快訊",
+	"Explosion near %s": "%s附近發生爆炸", "Fire crews are on their way to %s": "消防隊正趕往%s", "First crews have reached %s": "第一批救援抵達%s",
+	"Fire still burning at %s": "%s的火還在燒", "Fire is out at %s": "%s的火勢已撲滅", "%d people rescued at %s": "已在%2$s救出 %1$d 人",
+	"Streets closed around %s": "%s周邊道路封閉", "Army moves in at %s": "軍隊進駐%s", "Works crews start repairs at %s": "工程隊開始搶修%s",
+	"%s is open again": "%s恢復通行", "A building is being rebuilt at %s": "%s的大樓開始重建", "Air defence shot down a bomb over %s": "防空部隊在%s上空擊落炸彈",
+	"The city is under heavy attack. Stay indoors": "全城遭受猛烈攻擊，請留在室內", "A rescue vehicle was hit at %s": "一輛救援車輛在%s被炸",
+	"Power is back at %s": "%s恢復供電", "A helicopter is down near %s": "直升機在%s附近墜毀", "Trains are running again": "鐵路恢復通車",
+	"Central": "市中心", "Downtown": "商業區", "Old Town": "老街區", "Northside": "北區", "Southside": "南區", "Eastside": "東區", "Westside": "西區", "the Pier": "海上樂園", "the countryside": "郊外",
+}
+
+static func t(s: String) -> String:
+	return ZH.get(s, s) if zh else s
+
+## The same with values filled in. Chinese may want them in another order: %1$d, %2$s.
+static func f(s: String, v: Array) -> String:
+	var o := t(s)
+	if "$" in o:
+		for i in v.size():
+			o = o.replace("%%%d$d" % (i + 1), str(v[i])).replace("%%%d$s" % (i + 1), str(v[i]))
+		return o
+	return o % v
+
+## Which part of town this is.
+static func place(p: Vector3) -> String:
+	if Park.within(p.x, p.z):
+		return t("the Pier")
+	if maxf(absf(p.x), absf(p.z)) > City.EDGE + 40.0:
+		return t("the countryside")
+	if maxf(absf(p.x), absf(p.z)) < 50.0:
+		return t("Central")
+	if Vector2(p.x, p.z).distance_to(City.DOWNTOWN) < 75.0:
+		return t("Downtown")
+	if p.x < -City.BLOCK * 2.0 and absf(p.z) < City.BLOCK * 2.0:
+		return t("Old Town")
+	if absf(p.z) > absf(p.x):
+		return t("Northside") if p.z < 0.0 else t("Southside")
+	return t("Westside") if p.x < 0.0 else t("Eastside")

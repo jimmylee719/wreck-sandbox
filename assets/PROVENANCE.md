@@ -12,6 +12,7 @@
 | `media/crossing/target_district.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1011） | Apache-2.0（模型）；輸出為本專案自有 |
 | `media/crossing/target_island.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1616） | Apache-2.0（模型）；輸出為本專案自有 |
 | `media/crossing/target_park.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 2323） | Apache-2.0（模型）；輸出為本專案自有 |
+| `media/crossing/target_rescue.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 2424） | Apache-2.0（模型）；輸出為本專案自有 |
 | 地面格線 | shader（`scripts/ground.gdshader`） | 本專案自有 |
 | 煙塵、碎屑、爆炸光 | CPUParticles3D／程式 | 本專案自有 |
 
@@ -57,3 +58,13 @@
 | wood_crack.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | twigs/snap |
 | spark_zap_1.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A torn live power cable short-circuits: one sharp loud electric spark crack followed by crackling electrical arcing, close up, dry, no music. |
 | door_chime.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | note/fm_bell |
+| heli_loop.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | helicopter, loop |
+| truck_beep.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | truck reversing beep |
+| rocket.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | rocket launch |
+| jet_pass.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | jet passing |
+| ui_click.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | ui click |
+| fire_loop.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | fire, loop |
+| jackhammer.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | jackhammer |
+| siren_fire.ogg | 程式合成（numpy，本機） | 本專案自有 | 消防車警笛，循環 |
+| siren_police.ogg | 程式合成（numpy，本機） | 本專案自有 | 警車警笛，循環 |
+| siren_ambulance.ogg | 程式合成（numpy，本機） | 本專案自有 | 救護車警笛，循環 |

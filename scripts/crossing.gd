@@ -2,10 +2,9 @@ extends Node3D
 ## C01–C09, C13, C14: a city district on an island, from the rooftops down to the bedrock. Drop bombs on it.
 ##   godot --path . res://crossing.tscn
 ## For recordings and tests (after `--`):  --drop=x,z,size@t   --shot=/path.png@t   --cam=yaw,pitch,dist,x,y,z
-##   --quit-after=s   --clean   --stats
+##   --fire=weapon,x,z@t   --quit-after=s   --clean   --stats
 
 const SIZES := [4.0, 7.0, 11.0]
-const NAMES := ["small bomb", "big bomb", "bunker buster"]
 const BARK := Color(0.42, 0.30, 0.20)
 
 var terrain: DigTerrain
@@ -37,14 +36,18 @@ var fx: Fx
 var blast_fx: BlastFx
 var sfx: Sfx
 var cam: Camera3D
-var hud: Label
-var help: Label
+var menu: Menu
+var arsenal: Arsenal
+var fires: Fires
+var response: Response
+var tv := false                  # looking through the camera of the news helicopter
+var _pick := false               # the next click looks into a building instead of bombing it
 var _asked: Array = []                 # where the player pointed to look into a building
 var _open: Structure                   # the one without its skin
 var _open_at := Vector3.INF            # for pictures
 var sun: DirectionalLight3D
 
-var size_i := 1
+var weapon := Arsenal.BIG
 var bombs := 0
 var reacting := 0                # blasts whose effects are still being worked out
 var cost := [0, 0, 0, 0]
@@ -63,14 +66,17 @@ var _stopping := false
 var _orbiting := false
 var _clicks: Array = []
 var _drops: Array = []
+var _fire: Array = []
 var _shots: Array = []
 var _stats := false
 var _clean := false
+var _alone := false              # nobody comes to help (for tests of the destruction itself)
 var _peel := 0                   # layers of the street taken off to look inside
 var _quit_at := INF
 var _frames := 0
 var _slowest: Array = []
 var _acc := 0.0
+var _seen := -1
 var _train_sounds: Array[AudioStreamPlayer3D] = []
 var _rail_sounds: Array[AudioStreamPlayer3D] = []
 var _jet_sound: AudioStreamPlayer3D
@@ -134,6 +140,8 @@ func _ready() -> void:
 		w.mist = blast_fx.puff_mesh
 	for r in SIZES:
 		blast_fx.prepare(r)
+	fires = Fires.new()
+	add_child(fires)
 	sfx = Sfx.new()
 	add_child(sfx)
 	sfx.make_loop("ambience_wind_loop", self, -24.0)
@@ -261,7 +269,22 @@ func _ready() -> void:
 	cam.far = 9000.0
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
-	_build_hud()
+	arsenal = Arsenal.new()
+	arsenal.scene = self
+	add_child(arsenal)
+	arsenal.setup()
+	response = Response.new()
+	response.scene = self
+	response.fires = fires
+	response.people = people
+	response.traffic = traffic
+	response.terrain = terrain
+	response.buildings = buildings
+	response.arsenal = arsenal
+	response.enabled = not _alone
+	add_child(response)
+	response.setup()
+	_build_menu()
 	if _open_at < Vector3.INF:
 		look_into(City.nearest(_open_at))
 	if _peel > 0:
@@ -273,6 +296,9 @@ func _parse_args() -> void:
 		if a.begins_with("--drop="):
 			var p := v.get_slice("@", 0).split_floats(",")
 			_drops.append([float(v.get_slice("@", 1)), Vector3(p[0], Park.DECK if Park.on_deck(p[0], p[1]) else 0.0, p[1]), int(p[2])])
+		elif a.begins_with("--fire="):       # weapon,x,z@t
+			var p := v.get_slice("@", 0).split_floats(",")
+			_fire.append([float(v.get_slice("@", 1)), int(p[0]), Vector3(p[1], 0, p[2])])
 		elif a.begins_with("--shot="):
 			_shots.append([float(v.get_slice("@", 1)), v.get_slice("@", 0)])
 		elif a.begins_with("--cam="):
@@ -294,6 +320,12 @@ func _parse_args() -> void:
 			_open_at = Vector3(v.split_floats(",")[0], 0, v.split_floats(",")[1])
 		elif a.begins_with("--peel="):
 			_peel = int(v)
+		elif a == "--alone":
+			_alone = true
+		elif a.begins_with("--speed="):
+			city.speed = float(v)
+		elif a == "--tv":
+			tv = true
 		elif a == "--clean":
 			_clean = true
 		elif a == "--stats":
@@ -902,25 +934,7 @@ func set_night(n: float) -> void:
 # ---------------------------------------------------------------- bombs
 
 func drop(at: Vector3, i: int) -> void:
-	var r: float = SIZES[i]
-	buildings.prepare(at, r)      # while it falls
-	var b := MeshInstance3D.new()
-	b.mesh = MeshUtil.cached("bomb", func(st: SurfaceTool):
-		_extrude(st, [Vector2(-1.0, -0.35), Vector2(0.7, -0.35), Vector2(1.2, 0.0), Vector2(0.7, 0.35), Vector2(-1.0, 0.35)], 0.35, 0.35, Color(0.22, 0.26, 0.24))
-		MeshUtil.add_box(st, Vector3(0, 0, 0.3), Vector3(0.74, 0.74, 0.22), Color(0.92, 0.72, 0.16))
-		for a: float in [0.0, PI * 0.5]:
-			MeshUtil.add_box(st, Vector3(0, 0, -1.2), Vector3(1.1, 0.06, 0.6), Color(0.22, 0.26, 0.24), Basis(Vector3.BACK, a)))
-	b.scale = Vector3.ONE * (0.6 + r * 0.12)
-	b.rotation.x = PI * 0.5          # nose down
-	b.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(b)
-	b.position = at + Vector3(0, 60, 0)
-	sfx.play("heavy_whoosh", at, 0.0, 0.7, 0.05)
-	var tw := create_tween()
-	tw.tween_property(b, "position", at + Vector3(0, 0.6, 0), 0.75).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func():
-		b.queue_free()
-		detonate(at, r))
+	arsenal.fall(at, 0.6 + SIZES[i] * 0.12, SIZES[i])
 
 func detonate(p: Vector3, r: float) -> void:
 	bombs += 1
@@ -961,6 +975,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 	for w in waters:
 		_loose.append_array(w.blast(c, r, metro.open_near(c, 5.0), terrain.solid_at))
 	_loose.append_array(grid.blast(c, r, terrain.solid_at))
+	response.report(c, r)
 	while _loose.size() > 150:
 		var old: RigidBody3D = _loose.pop_front()
 		if is_instance_valid(old):
@@ -1011,6 +1026,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 		if is_instance_valid(b) and b.global_position.distance_to(c) < r * 1.8:
 			b.sleeping = false
 			b.apply_central_impulse((b.global_position - c).normalized() * b.mass * 5.0)
+	_set_alight(c, r)
 	grid.refresh()      # a transformer box may have gone over
 	_show_lamps()
 	cost[2] = Time.get_ticks_usec() - t0
@@ -1099,36 +1115,18 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
-			KEY_1, KEY_2, KEY_3:
-				size_i = e.physical_keycode - KEY_1
-			KEY_R:
-				Engine.time_scale = 1.0
-				get_tree().reload_current_scene()
-			KEY_N:
-				if city.night() < 0.5:
-					city.hour = 20.5
-				else:
-					if city.hour > 12.0:
-						city.day = (city.day + 1) % 7
-					city.hour = 7.5
-			KEY_T:
-				city.speed = {1.0: 10.0, 10.0: 0.0}.get(city.speed, 1.0)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
+				weapon = e.physical_keycode - KEY_1
+				menu.choose(weapon)
 			KEY_B:
 				_asked.append(get_viewport().get_mouse_position())
-			KEY_V:
-				look_below((metro.peel + 1) % 4)
-			KEY_SPACE:
-				slow = not slow
-				if not _stopping:
-					Engine.time_scale = 0.2 if slow else 1.0
-			KEY_K:
-				shake_strength = 0.5 if shake_strength == 1.0 else (0.0 if shake_strength == 0.5 else 1.0)
-			KEY_M:
-				sfx.set_muted(not sfx.muted)
 			KEY_H:
-				help.visible = not help.visible
+				menu.visible = not menu.visible
 			KEY_ESCAPE:
 				get_tree().quit()
+			_:
+				if KEYS.has(e.physical_keycode):
+					do(KEYS[e.physical_keycode])
 	elif e is InputEventMouseButton:
 		if e.button_index in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 			_orbiting = e.pressed
@@ -1141,6 +1139,50 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseMotion and _orbiting:
 		yaw -= e.relative.x * 0.005
 		pitch = clampf(pitch - e.relative.y * 0.004, deg_to_rad(-85), deg_to_rad(-8))
+
+const KEYS := {KEY_R: "reset", KEY_N: "day", KEY_T: "clock", KEY_V: "below", KEY_SPACE: "slow", KEY_K: "shake", KEY_M: "mute", KEY_F: "blow", KEY_C: "tv", KEY_G: "scene"}
+
+## A button of the menu, or its key.
+func do(what: String) -> void:
+	match what:
+		"reset":
+			Engine.time_scale = 1.0
+			get_tree().reload_current_scene()
+		"day":
+			if city.night() < 0.5:
+				city.hour = 20.5
+			else:
+				if city.hour > 12.0:
+					city.day = (city.day + 1) % 7
+				city.hour = 7.5
+		"clock":
+			city.speed = {1.0: 10.0, 10.0: 0.0}.get(city.speed, 1.0)
+		"below":
+			look_below((metro.peel + 1) % 4)
+		"inside":
+			if is_instance_valid(_open):
+				look_into(null)
+			else:
+				_pick = not _pick
+		"slow":
+			slow = not slow
+			if not _stopping:
+				Engine.time_scale = 0.2 if slow else 1.0
+		"shake":
+			shake_strength = 0.5 if shake_strength == 1.0 else (0.0 if shake_strength == 0.5 else 1.0)
+		"mute":
+			sfx.set_muted(not sfx.muted)
+		"blow":
+			arsenal.blow()
+		"tv":
+			tv = not tv and response.heli != null
+		"scene":                 # to the last disaster, and to the one before with the next click
+			if not response.list.is_empty():
+				_seen = (_seen + 1) % response.list.size()
+				var n: Response.Incident = response.list[-1 - _seen]
+				target = n.at
+				_lift = 1.0
+				dist = clampf(dist, 45.0, 95.0)
 
 func _key(k: Key) -> float:
 	return 1.0 if _quit_at == INF and Input.is_physical_key_pressed(k) else 0.0
@@ -1185,12 +1227,21 @@ func _physics_process(dt: float) -> void:
 		if t >= d[0] and d.size() == 3:
 			d.append(true)
 			drop(d[1], d[2])
+	for f in _fire:
+		if t >= f[0] and f.size() == 3:
+			f.append(true)
+			arsenal.fire(f[1], arsenal.surface(f[2]), Vector3.UP, Vector3(sin(yaw), 0, cos(yaw)) * -1.0)
 	for c: Vector2 in _clicks:
 		var from := cam.project_ray_origin(c)
 		var q := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(c) * 4000.0)
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if hit:
-			drop(hit.position, size_i)
+		if not hit:
+			continue
+		if _pick:
+			_pick = false
+			look_into(_building_under(c))
+		else:
+			arsenal.fire(weapon, hit.position, hit.normal, cam.project_ray_normal(c))
 	_clicks.clear()
 	for c: Vector2 in _asked:
 		look_into(_building_under(c))
@@ -1229,6 +1280,17 @@ func _process(dt: float) -> void:
 	cam.global_position = target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.global_position.y = maxf(cam.global_position.y, City.height(cam.global_position.x, cam.global_position.z) + 2.5)      # not inside a hill
 	cam.look_at(target)
+	if tv and response.heli:
+		var n: Response.Incident = response.list.back() if not response.list.is_empty() else null
+		cam.global_position = response.heli.global_transform * Vector3(0, -1.6, -2.2)
+		cam.look_at(n.at + Vector3(0, 4, 0) if n else target)
+		cam.fov = 38.0
+		if n:
+			target = target.lerp(n.at, 0.05)
+	else:
+		if tv and _quit_at == INF:
+			tv = false
+		cam.fov = 50.0
 	trauma = maxf(trauma - 0.9 * real_dt, 0.0)
 	var shk := trauma * trauma * shake_strength
 	_shake_t += real_dt * 28.0
@@ -1236,11 +1298,12 @@ func _process(dt: float) -> void:
 		var b := cam.global_basis
 		cam.global_position += b.x * sin(_shake_t * 1.7) * shk * 1.2 + b.y * sin(_shake_t * 2.3 + 1.0) * shk * 0.9
 		cam.rotate_object_local(Vector3.FORWARD, sin(_shake_t * 1.1) * shk * 0.03)
+	fires.focus = target
+	fires.night = night
 	_acc -= real_dt
 	if _acc <= 0.0:
 		_acc = 0.2
-		var who := city.census()
-		hud.text = "%s%s\nasleep %d · at home %d · at work %d · on the way %d\n%s%s\n%d fps" % [city.label(), {10.0: "  ×10", 0.0: "  (clock stopped)"}.get(city.speed, ""), who[0], who[1], who[2], who[3], NAMES[size_i].to_upper(), "   SLOW MOTION" if slow else "", Engine.get_frames_per_second()]
+		_show_menu()
 	if _stats and t > 1.0:
 		_frames += 1
 		_slowest.append([snappedf(real_dt * 1000.0, 0.1), snappedf(t, 0.01), snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
@@ -1258,28 +1321,71 @@ func _exit_tree() -> void:
 		var last := _slowest.filter(func(a): return a[1] > t - 2.0).map(func(a): return a[0])
 		print("  bombs %d  real buildings %d of %d  blocks %d  last 2 s %.1f fps" % [bombs, towers.size(), City.buildings.size(), towers.reduce(func(a, s): return a + s.pieces.size(), 0), 1000.0 * last.size() / maxf(last.reduce(func(a, b): return a + b, 0.0), 0.001)])
 
-func _build_hud() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	var ls := LabelSettings.new()
-	ls.font_size = 26
-	ls.outline_size = 8
-	ls.outline_color = Color(0.1, 0.15, 0.25, 0.85)
-	hud = Label.new()
-	hud.label_settings = ls
-	hud.position = Vector2(24, 18)
-	layer.add_child(hud)
-	var hs := LabelSettings.new()
-	hs.font_size = 17
-	hs.outline_size = 6
-	hs.outline_color = Color(0.1, 0.15, 0.25, 0.8)
-	help = Label.new()
-	help.label_settings = hs
-	help.text = "LEFT CLICK drop a bomb · 1 / 2 / 3 bomb size · SPACE slow motion · N day / night · T faster clock · V look under the street · B look into a building · R start over\nW A S D move · right-drag or arrows look around · wheel zoom · K camera shake · M mute · H hide help"
-	help.anchor_top = 1.0
-	help.anchor_bottom = 1.0
-	help.offset_left = 24
-	help.offset_top = -66
-	layer.add_child(help)
-	hud.visible = not _clean
-	help.visible = not _clean
+func _build_menu() -> void:
+	menu = Menu.new()
+	menu.weapon = weapon
+	add_child(menu)
+	menu.visible = not _clean
+	menu.chosen.connect(func(i: int):
+		weapon = i
+		sfx.play("ui_click", cam.global_position, -8.0))
+	menu.pressed.connect(func(what: String):
+		sfx.play("ui_click", cam.global_position, -8.0)
+		do(what))
+	arsenal.placed.connect(menu.charges)
+	response.news.connect(menu.headline)
+
+func _show_menu() -> void:
+	var who := city.census()
+	menu.clock.text = "%s %02d:%02d  %s%s" % [Lang.t(CityLife.DAYS[city.day]), int(city.hour), int(fposmod(city.hour, 1.0) * 60.0), Lang.t(city.part()), {10.0: "  ×10", 0.0: "  ⏸"}.get(city.speed, "")]
+	menu.who.text = "%s %d · %s %d · %s %d · %s %d      %d fps" % [Lang.t("asleep"), who[0], Lang.t("at home"), who[1], Lang.t("at work"), who[2], Lang.t("on the way"), who[3], Engine.get_frames_per_second()]
+	menu.mark("day", night > 0.5)
+	menu.mark("clock", city.speed != 1.0)
+	menu.mark("slow", slow)
+	menu.mark("below", metro.peel > 0)
+	menu.mark("inside", _pick or is_instance_valid(_open))
+	menu.status(response.level, response.numbers())
+	menu.mark("tv", tv)
+	menu.mark("shake", shake_strength > 0.0)
+	menu.mark("mute", not sfx.muted)
+
+## After a blast something always burns: a broken flat, a wrecked car.
+func _set_alight(c: Vector3, r: float) -> void:
+	var left := int(r * 0.5)
+	for s in towers:
+		if not is_instance_valid(s) or s.reach(c) > r * 1.6 or s.broken_count < 6:
+			continue
+		var near := s.pieces.filter(func(p): return is_instance_valid(p) and not p.released and p.kind == 1 and p.global_position.distance_to(c) < r * 2.6 and p.global_position.distance_to(c) > r * 0.8)
+		for i in mini(left, 3):
+			if near.is_empty():
+				break
+			var p: Piece = near.pick_random()
+			ignite(p.global_position + Vector3(0, 0.2, 0), p, randf_range(0.7, 1.3))
+			left -= 1
+	for w in traffic.wrecks:
+		if is_instance_valid(w) and w.global_position.distance_to(c) < r * 2.5 and randf() < 0.35 and left > 0:
+			left -= 1
+			ignite(w.global_position + Vector3(0, 0.9, 0), w, 0.8)
+
+## Sets fire to what lies within `r` of `at`, in `n` places.
+func burn(at: Vector3, r: float, n: int) -> void:
+	for i in n:
+		var a := i * 2.4
+		var p := at + Vector3(cos(a), 0, sin(a)) * r * sqrt((i + 0.3) / n)
+		var from := at + Vector3(0, 5.0, 0)
+		var q := PhysicsRayQueryParameters3D.create(from, from + (p - from).normalized() * r * 1.6 if i % 2 == 0 else p + Vector3(0, -20, 0))
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit:
+			ignite(hit.position, hit.collider, randf_range(0.8, 1.5))
+
+## Sets fire to one thing. Buildings burn longer than a car.
+func ignite(p: Vector3, on: Object, size: float) -> void:
+	var b: City.Building = null
+	if on is Piece:
+		b = City.buildings[on.structure.home_seed - 1]
+		on.structure.set_meta("burnt", true)
+	elif on and on.has_meta("building"):
+		b = on.get_meta("building")
+		buildings.promote(b).set_meta("burnt", true)
+		on = null
+	fires.light(p, size, randf_range(110.0, 170.0) if b else randf_range(35.0, 60.0), on as RigidBody3D, b)

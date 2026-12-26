@@ -1,0 +1,336 @@
+class_name Menu
+extends CanvasLayer
+## Everything on the screen: the clock, the row of weapons, the buttons on the right, how the city copes, and the
+## headline at the bottom. It only shows things and says what was clicked.
+
+signal chosen(weapon: int)
+signal pressed(what: String)
+
+const NAVY := Color(0.07, 0.10, 0.17, 0.80)
+const EDGE := Color(0.30, 0.38, 0.52, 0.55)
+const GOLD := Color(0.99, 0.79, 0.22)
+const PALE := Color(0.95, 0.96, 0.98)
+const DIM := Color(0.70, 0.76, 0.85)
+const RED := Color(0.93, 0.25, 0.20)
+const LEVELS := ["All quiet", "Accident", "Emergency", "Major disaster", "Army called in", "State of emergency"]
+const BUTTONS := [["day", "N", "Day / night"], ["clock", "T", "Clock"], ["slow", "␣", "Slow motion"], ["below", "V", "Under the street"], ["inside", "B", "Look inside"],
+	["tv", "C", "News camera"], ["scene", "G", "Go to the scene"], ["shake", "K", "Shake"], ["mute", "M", "Sound"], ["reset", "R", "Start over"]]
+
+class Icon extends Control:      # a weapon, drawn with a few flat shapes
+	var kind := 0
+	func _draw() -> void:
+		var o := size * 0.5
+		var body := Color(0.55, 0.62, 0.60)
+		var band := Color(0.99, 0.79, 0.22)
+		var bomb := func(c: Vector2, s: float) -> void:
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-7, -14) * s, c + Vector2(7, -14) * s, c + Vector2(8, 6) * s, c + Vector2(0, 17) * s, c + Vector2(-8, 6) * s]), body)
+			draw_rect(Rect2(c + Vector2(-8, -4) * s, Vector2(16, 4) * s), band)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-10, -20) * s, c + Vector2(10, -20) * s, c + Vector2(5, -13) * s, c + Vector2(-5, -13) * s]), body.darkened(0.25))
+		match kind:
+			0: bomb.call(o, 0.75)
+			1: bomb.call(o, 1.15)
+			2:
+				bomb.call(o + Vector2(0, -5), 1.0)
+				for k in 3:
+					draw_rect(Rect2(o + Vector2(-20 + k * 4, 13 + k * 4), Vector2(40 - k * 8, 2.5)), Color(0.62, 0.42, 0.28))
+			3:
+				for k in 7:
+					bomb.call(o + Vector2((k % 4 - 1.5) * 13 + (6 if k > 3 else 0), -9 if k < 4 else 11), 0.42)
+			4:
+				var g := Color(0.62, 0.70, 0.68)
+				draw_colored_polygon(PackedVector2Array([o + Vector2(-26, -10), o + Vector2(-4, -15), o + Vector2(0, -24), o + Vector2(4, -15), o + Vector2(26, -10), o + Vector2(26, -6), o + Vector2(4, -7), o + Vector2(0, 0), o + Vector2(-4, -7), o + Vector2(-26, -6)]), g)
+				for k in 3:
+					bomb.call(o + Vector2((k - 1) * 14, 12), 0.42)
+			5:
+				draw_colored_polygon(PackedVector2Array([o + Vector2(0, -22), o + Vector2(9, -6), o + Vector2(14, 6), o + Vector2(8, 18), o + Vector2(-8, 18), o + Vector2(-14, 6), o + Vector2(-8, -4)]), Color(0.96, 0.42, 0.12))
+				draw_colored_polygon(PackedVector2Array([o + Vector2(1, -6), o + Vector2(8, 8), o + Vector2(4, 18), o + Vector2(-5, 18), o + Vector2(-7, 7)]), Color(1.0, 0.82, 0.30))
+			6:
+				draw_set_transform(o, 0.8)
+				draw_colored_polygon(PackedVector2Array([Vector2(-5, 14), Vector2(-5, -12), Vector2(0, -22), Vector2(5, -12), Vector2(5, 14)]), Color(0.93, 0.93, 0.92))
+				draw_rect(Rect2(-5, -10, 10, 4), Color(0.90, 0.25, 0.20))
+				draw_colored_polygon(PackedVector2Array([Vector2(-12, 17), Vector2(-5, 5), Vector2(5, 5), Vector2(12, 17)]), body)
+				draw_colored_polygon(PackedVector2Array([Vector2(-4, 17), Vector2(4, 17), Vector2(0, 28)]), Color(1.0, 0.66, 0.2))
+				draw_set_transform(Vector2.ZERO)
+			7:
+				for k in 4:
+					draw_rect(Rect2(o + Vector2(-19 + k * 10, -8), Vector2(8, 26)), Color(0.86, 0.22, 0.17))
+				draw_rect(Rect2(o + Vector2(-21, 1), Vector2(42, 6)), Color(0.15, 0.17, 0.2))
+				draw_polyline(PackedVector2Array([o + Vector2(0, -8), o + Vector2(3, -16), o + Vector2(12, -18)]), Color(0.8, 0.8, 0.78), 2.0)
+				draw_circle(o + Vector2(13, -19), 4.0, band)
+
+var weapon := 1
+var clock: Label
+var who: Label
+var _cards: Array[Button] = []
+var _hint: Label
+var _hint_box: PanelContainer
+var _tool := {}                  # what -> Button
+var _level: Label
+var _lamps: Array[Panel] = []
+var _rows := {}
+var _status: PanelContainer
+var _news: PanelContainer
+var _headline: Label
+var _fuse: Button
+var _said := 0.0
+var _root: Control
+var _hover := -1
+
+static func _box(bg: Color, line := Color.TRANSPARENT, pad := 10.0) -> StyleBoxFlat:
+	var b := StyleBoxFlat.new()
+	b.bg_color = bg
+	b.set_corner_radius_all(8)
+	b.set_content_margin_all(pad)
+	if line.a > 0.0:
+		b.border_color = line
+		b.set_border_width_all(2)
+	return b
+
+static func _label(size: int, col := PALE) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func _style(b: Button, on: bool) -> void:
+	b.add_theme_stylebox_override("normal", _box(Color(0.16, 0.20, 0.31, 0.92) if on else NAVY, GOLD if on else EDGE, 7))
+	b.add_theme_stylebox_override("hover", _box(Color(0.15, 0.20, 0.31, 0.95), GOLD if on else DIM, 7))
+	b.add_theme_stylebox_override("pressed", _box(Color(0.24, 0.28, 0.40, 0.98), GOLD, 7))
+	b.focus_mode = Control.FOCUS_NONE
+
+func _ready() -> void:
+	_root = Control.new()
+	_fit()
+	get_viewport().size_changed.connect(_fit)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_root)
+	_build_clock()
+	_build_weapons()
+	_build_status()
+	_build_tools()
+	_build_news()
+	choose(weapon)
+
+## The same size on every screen: drawn for 900 lines.
+func _fit() -> void:
+	var v := get_viewport().get_visible_rect().size
+	var k := clampf(minf(v.y / 900.0, v.x / 1500.0), 0.5, 4.0)
+	scale = Vector2.ONE * k
+	_root.size = v / k
+
+func _build_clock() -> void:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", _box(NAVY, EDGE, 12))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.position = Vector2(18, 16)
+	_root.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	p.add_child(v)
+	clock = _label(24)
+	who = _label(18, DIM)
+	v.add_child(clock)
+	v.add_child(who)
+
+func _build_weapons() -> void:
+	var col := VBoxContainer.new()
+	col.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE)
+	col.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	col.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	col.offset_bottom = -58
+	col.offset_top = -58
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 8)
+	_root.add_child(col)
+	_fuse = Button.new()
+	_fuse.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_fuse.add_theme_font_size_override("font_size", 22)
+	_style(_fuse, true)
+	_fuse.add_theme_stylebox_override("normal", _box(Color(0.72, 0.15, 0.12, 0.95), GOLD, 10))
+	_fuse.visible = false
+	_fuse.pressed.connect(func(): pressed.emit("blow"))
+	col.add_child(_fuse)
+	_hint_box = PanelContainer.new()
+	_hint_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_hint_box.add_theme_stylebox_override("panel", _box(NAVY, Color.TRANSPARENT, 7))
+	_hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint = _label(18)
+	_hint_box.add_child(_hint)
+	col.add_child(_hint_box)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(row)
+	for i in Arsenal.LIST.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(112, 98)
+		b.pressed.connect(func():
+			choose(i)
+			chosen.emit(i))
+		b.mouse_entered.connect(func():
+			_hover = i
+			_say_hint())
+		b.mouse_exited.connect(func():
+			_hover = -1
+			_say_hint())
+		row.add_child(b)
+		var ic := Icon.new()
+		ic.kind = i
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ic.offset_bottom = -28
+		b.add_child(ic)
+		var key := _label(18, DIM)
+		key.text = str(i + 1)
+		key.position = Vector2(9, 4)
+		b.add_child(key)
+		var name := _label(18)
+		name.text = Lang.t(Arsenal.LIST[i][0])
+		name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		name.offset_top = -31
+		name.offset_bottom = -5
+		if not Lang.zh:
+			name.add_theme_font_size_override("font_size", 15)
+		b.add_child(name)
+		_cards.append(b)
+
+func _say_hint() -> void:
+	var i := _hover if _hover >= 0 else weapon
+	_hint.text = "%s — %s" % [Lang.t(Arsenal.LIST[i][0]), Lang.t(Arsenal.LIST[i][1])]
+
+func choose(i: int) -> void:
+	weapon = i
+	for k in _cards.size():
+		_style(_cards[k], k == i)
+	_say_hint()
+
+func _build_status() -> void:
+	_status = PanelContainer.new()
+	_status.add_theme_stylebox_override("panel", _box(NAVY, EDGE, 12))
+	_status.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_status.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_status.offset_left = -18
+	_status.offset_right = -18
+	_status.offset_top = 16
+	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_status)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 7)
+	_status.add_child(v)
+	_level = _label(22)
+	v.add_child(_level)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	v.add_child(row)
+	for i in 5:
+		var p := Panel.new()
+		p.custom_minimum_size = Vector2(38, 9)
+		row.add_child(p)
+		_lamps.append(p)
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 18)
+	g.add_theme_constant_override("v_separation", 1)
+	v.add_child(g)
+	for k in ["Fire engines", "Ambulances", "Police", "Army", "Press", "Works", "Fires", "Hurt", "Rescued", "Under repair", "Repaired"]:
+		var a := _label(18, DIM)
+		a.text = Lang.t(k)
+		a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var b := _label(18)
+		b.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		g.add_child(a)
+		g.add_child(b)
+		_rows[k] = [a, b]
+	status(0, {})
+
+## `rows`: name -> text. Rows that are not in it are left out.
+func status(level: int, rows: Dictionary) -> void:
+	_level.text = Lang.t(LEVELS[level])
+	var c: Color = [Color(0.45, 0.80, 0.50), GOLD, Color(0.98, 0.62, 0.20), RED.lightened(0.1), RED, RED][level]
+	_level.add_theme_color_override("font_color", c)
+	for i in 5:
+		_lamps[i].add_theme_stylebox_override("panel", _box(c if i < level else Color(1, 1, 1, 0.13), Color.TRANSPARENT, 0))
+	for k in _rows:
+		for l: Label in _rows[k]:
+			l.visible = rows.has(k)
+		if rows.has(k):
+			_rows[k][1].text = rows[k]
+	_status.reset_size()
+
+func _build_tools() -> void:
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	v.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	v.offset_left = 18
+	v.offset_top = -58
+	v.offset_bottom = -58
+	v.add_theme_constant_override("separation", 4)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(v)
+	for t in BUTTONS:
+		var b := Button.new()
+		b.text = "%s  %s" % [t[1], Lang.t(t[2])]
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size = Vector2(176, 0)
+		b.add_theme_font_size_override("font_size", 18)
+		_style(b, false)
+		for s in ["normal", "hover", "pressed"]:
+			var box: StyleBoxFlat = b.get_theme_stylebox(s)
+			box.set_content_margin_all(4)
+			box.content_margin_left = 11
+		b.pressed.connect(func(): pressed.emit(t[0]))
+		v.add_child(b)
+		_tool[t[0]] = b
+
+## A button that is switched on is lit; `text` replaces its label.
+func mark(what: String, on: bool, text := "") -> void:
+	var b: Button = _tool[what]
+	if b.get_meta("on", false) != on:
+		b.set_meta("on", on)
+		b.add_theme_color_override("font_color", GOLD if on else PALE)
+	if text != "" and b.get_meta("text", "") != text:
+		b.set_meta("text", text)
+		b.text = text
+
+func charges(n: int) -> void:
+	_fuse.visible = n > 0
+	_fuse.text = "F  %s  × %d" % [Lang.t("BLOW IT UP"), n]
+
+func _build_news() -> void:
+	_news = PanelContainer.new()
+	_news.add_theme_stylebox_override("panel", _box(Color(0.96, 0.96, 0.95, 0.94), Color.TRANSPARENT, 0))
+	_news.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_news.offset_left = 18
+	_news.offset_right = -18
+	_news.offset_top = -48
+	_news.offset_bottom = -12
+	_news.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_news.visible = false
+	_root.add_child(_news)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	_news.add_child(row)
+	var tag := PanelContainer.new()
+	tag.add_theme_stylebox_override("panel", _box(RED, Color.TRANSPARENT, 6))
+	var l := _label(20)
+	l.text = "  %s  " % Lang.t("BREAKING")
+	tag.add_child(l)
+	row.add_child(tag)
+	_headline = _label(20, Color(0.09, 0.11, 0.16))
+	_headline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_headline.clip_text = true
+	row.add_child(_headline)
+
+func headline(text: String) -> void:
+	_headline.text = text
+	_news.visible = true
+	_said = 9.0
+
+func _process(dt: float) -> void:
+	if _said > 0.0:
+		_said -= dt / maxf(Engine.time_scale, 0.05)
+		if _said <= 0.0:
+			_news.visible = false

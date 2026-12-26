@@ -1,0 +1,674 @@
+class_name Squad
+extends Node3D
+## Fire engines, ambulances, police cars, army lorries... (C24). They come out of their garage, drive the shortest way
+## that is still whole, everybody else moves over for them, and they stop at the kerb close to where they are needed.
+## A unit that is hit by a blast is a wreck like any other car.
+
+const WIDE := 1.1                # half the width of a unit
+const KERB := 4.1                # a parked unit's middle, from the middle of the street
+const SIDE := 1.35               # a moving one's: between the middle of the road and the cars that have moved over
+const SIDE_LINE := 2.05          # ... where the pillars of the railway stand in the middle
+const LONG := {"fire": 8.0, "ladder": 9.0, "ambulance": 5.8, "police": 4.5, "truck": 7.0, "flak": 6.6, "press": 5.6, "dumper": 7.4, "digger": 6.0, "van": 5.6}
+const SPEED := {"fire": 17.0, "ladder": 16.0, "ambulance": 18.0, "police": 19.0, "truck": 15.0, "flak": 13.0, "press": 14.0, "dumper": 13.0, "digger": 12.0, "van": 12.0}
+const SIREN := {"fire": "siren_fire", "ladder": "siren_fire", "ambulance": "siren_ambulance", "police": "siren_police"}
+enum { GO, STAND, HOME, WRECK }
+
+class Unit:
+	var kind := ""
+	var body: RigidBody3D
+	var state := GO
+	var path := PackedVector3Array()
+	var way := PackedFloat32Array()      # metres to every point of the path
+	var top := PackedFloat32Array()      # and how fast it may go there
+	var i := 0
+	var s := 0.0
+	var v := 0.0
+	var vmax := 16.0
+	var pos := Vector3.ZERO
+	var dir := Vector3.FORWARD
+	var half := 4.0
+	var siren := false:                  # lights and siren
+		set(on):
+			siren = on
+			if horn:
+				horn.playing = on and state != STAND
+	var horn: AudioStreamPlayer3D
+	var lights: Array[MeshInstance3D] = []
+	var slot: Dictionary = {}
+	var base: Dictionary = {}            # the station it belongs to
+	var job = null                       # the incident it works at (Response.Incident)
+	var crew: Array = []                 # People.Person
+	var stuck := 0.0
+	var cut_off := false                 # no way home, last time it looked
+	var trail: Array[Vector3] = []       # where a digger has crawled from its place at the kerb
+	var ghost := 0.0                     # squeezes past another unit
+	var load := 0
+	var age := 0.0
+	var why := ""                       # what it waits for
+	var id := 0
+	var turret: Node3D                   # ladder, arm of the digger, guns, body of the lorry
+	func place(o: Vector3) -> Vector3:   # a place beside it: x to the right, z backwards
+		return pos + dir.cross(Vector3.UP) * o.x - dir * o.z
+
+signal arrived(u: Unit)
+signal back(u: Unit)
+signal lost(u: Unit)
+signal blocked(u: Unit)          # the road is gone in front of it
+
+var traffic: Traffic
+var people: People
+var terrain: DigTerrain
+var sfx: Sfx
+var fires: Fires
+var units: Array[Unit] = []
+var doors := {}                  # station -> the leaf of its garage door
+var _edges := {}                 # street -> whole or not, until the next blast
+var _tick := 0
+var _ids := 0
+var _box := BoxShape3D.new()
+var _on: Array[StandardMaterial3D] = []
+
+static func right(d: Vector3) -> Vector3:
+	return d.cross(Vector3.UP)
+
+func _ready() -> void:
+	for c in [Color(1.0, 0.16, 0.12), Color(0.2, 0.45, 1.0)]:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = c
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = 2.5
+		_on.append(m)
+	for st in City.stations:
+		_front(st)
+
+const SIGN := {"fire": "FIRE STATION", "police": "POLICE", "hospital": "HOSPITAL", "works": "PUBLIC WORKS", "press": "NEWS"}
+
+## Garage door, drive and the sign over it.
+func _front(st: Dictionary) -> void:
+	var n := Node3D.new()
+	add_child(n)
+	n.global_transform = Transform3D(Basis.looking_at(-st.out), st.at)      # +Z points to the street
+	var b: City.Building = st.b
+	var mi := MeshInstance3D.new()
+	mi.mesh = MeshUtil.cached("garage_%s" % st.kind, func(m: SurfaceTool):
+		var c: Color = b.stripe
+		MeshUtil.add_box(m, Vector3(0, 1.75, 0.04), Vector3(3.5, 3.5, 0.10), Color(0.07, 0.08, 0.10))
+		for x: float in [-1.0, 1.0]:
+			MeshUtil.add_box(m, Vector3(x * 1.9, 1.85, 0.12), Vector3(0.32, 3.7, 0.3), c)
+		MeshUtil.add_box(m, Vector3(0, 3.75, 0.12), Vector3(4.12, 0.4, 0.3), c)
+		MeshUtil.add_box(m, Vector3(0, 4.55, 0.22), Vector3(4.4, 1.05, 0.2), b.wall.darkened(0.35) if st.kind != "hospital" else Color(0.16, 0.48, 0.42))
+		MeshUtil.add_box(m, Vector3(0, 0.02, 2.7), Vector3(3.6, 0.05, 5.0), Color(0.55, 0.55, 0.54))
+		if st.kind == "hospital":
+			for q in [Vector3(1.6, 0.5, 0.2), Vector3(0.5, 1.6, 0.2)]:
+				MeshUtil.add_box(m, Vector3(0, 6.2, 0.2), q, Color(0.16, 0.48, 0.42)))
+	n.add_child(mi)
+	var leaf := MeshInstance3D.new()
+	leaf.mesh = MeshUtil.cached("garage_leaf_%s" % st.kind, func(m: SurfaceTool):
+		for k in 7:
+			MeshUtil.add_box(m, Vector3(0, 0.25 + k * 0.5, 0), Vector3(3.46, 0.46, 0.08), Color(0.90, 0.90, 0.88) if st.kind != "fire" else Color(0.72, 0.16, 0.12))
+			MeshUtil.add_box(m, Vector3(0, 0.0 + k * 0.5, 0), Vector3(3.46, 0.05, 0.06), Color(0.4, 0.4, 0.4)))
+	n.add_child(leaf)
+	leaf.position.z = 0.14
+	var l := Label3D.new()
+	l.text = Lang.t(SIGN[st.kind])
+	l.font_size = 80
+	l.pixel_size = 0.0072 if not Lang.zh else 0.009
+	l.outline_size = 0
+	l.double_sided = false
+	l.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+	n.add_child(l)
+	l.position = Vector3(0, 4.55, 0.34)
+	doors[st.b] = leaf
+	st.node = n
+	st.open = 0.0
+
+## Is anybody left there who could come?
+func alive(st: Dictionary, buildings: Buildings) -> bool:
+	if st.is_empty():
+		return true
+	return not buildings.site.has(st.b) and (not buildings.real.has(st.b) or (buildings.real[st.b] as Structure).broken_count < 25)
+
+# ---------------------------------------------------------------- the way there
+
+func forget_roads() -> void:
+	_edges.clear()
+
+static func offset(at: Vector3, d: Vector3) -> float:
+	return SIDE_LINE if absf(d.z) > 0.5 and absf(absf(at.x) - Railway.X) < 1.0 else SIDE
+
+## Can one drive from `at` along `d`, between these two distances from the middle of the crossing?
+func passable(at: Vector3, d: Vector3, from := 0.0, to := City.BLOCK) -> bool:
+	if not traffic.mess.has(Traffic._square(at + d * (from + 4.0))) and not traffic.mess.has(Traffic._square(at + d * (from + to) * 0.5)) and not traffic.mess.has(Traffic._square(at + d * (to - 4.0))):
+		return true
+	var u := from
+	while u <= to:
+		for w: float in [-2.2, 0.0, 2.2]:
+			if not terrain.solid_at(at + d * u + right(d) * w + Vector3(0, -1.0, 0)):
+				return false
+		u += 3.0
+	_box.size = Vector3(5.0, 1.2, maxf(to - from, 1.0))
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = _box
+	q.transform = Transform3D(Basis.looking_at(d), at + d * (from + to) * 0.5 + Vector3(0, 1.1, 0))
+	var heavy := 0.0
+	for h in get_world_3d().direct_space_state.intersect_shape(q, 24):
+		var b := h.collider as RigidBody3D
+		if b and not b.has_meta("driven") and not b.has_meta("person") and not b.has_meta("rail"):
+			heavy += b.mass
+	return heavy < 26.0
+
+func _edge(at: Vector3, d: Vector3) -> bool:
+	if not City.is_crossing(at + d * City.BLOCK):
+		return false
+	var k := City.street(at, d)
+	if not _edges.has(k):
+		_edges[k] = passable(at, d)
+	return _edges[k]
+
+const WAYS := [Vector3.FORWARD, Vector3.RIGHT, Vector3.BACK, Vector3.LEFT]
+
+## Crossings from one of `starts` ([crossing, direction one comes from], ...) until `goal` accepts one.
+## Returns [number of the start, [[crossing, direction out of it]...]] or nothing.
+func _search(starts: Array, goal: Callable) -> Array:
+	var came := {}
+	var line := []
+	for i in starts.size():
+		var k := [starts[i][0], starts[i][1]]
+		if not came.has(k):
+			came[k] = [null, i]
+			line.append(k)
+	while not line.is_empty():
+		var k: Array = line.pop_front()
+		if goal.call(k[0], k[1]):
+			var out := []
+			var n = k
+			var first := 0
+			while n != null:
+				out.push_front(n)
+				first = came[n][1]
+				n = came[n][0]
+			return [first, out]
+		for d: Vector3 in WAYS:
+			if d.dot(k[1]) < -0.5 or not _edge(k[0], d):
+				continue
+			var to := [(k[0] + d * City.BLOCK).round(), d]
+			if not came.has(to):
+				came[to] = [k, came[k][1]]
+				line.append(to)
+	return []
+
+## Where a unit can go from where it is now: [crossing, direction, the first points of the way]
+func _starts(u: Unit) -> Array:
+	var out := []
+	if u.path.is_empty() and not u.base.is_empty() and u.base.has("out"):
+		var o: Vector3 = u.base.out
+		var g: Vector3 = u.base.at
+		var road := roundf((g + o * 10.0).dot(o.abs()) / City.BLOCK) * City.BLOCK
+		var gap := absf(road - g.dot(o.abs()))
+		for turn: float in [1.0, -1.0]:
+			var d := right(o) * turn
+			var near := City.crossing_at(g + d * 20.0)
+			var next := (near if (near - g).dot(d) > 0.0 else near + d * City.BLOCK).round()
+			var u0 := (g - next).dot(d) + City.BLOCK
+			if not passable(next - d * City.BLOCK, d, clampf(u0 - 3.0, 0.0, City.BLOCK), City.BLOCK):
+				continue
+			var c := g + o * (gap - offset(next, d) * turn)
+			var pts := [g - o * 5.0, g + o * 0.5]
+			pts.append_array(_bow(c, o, d, 4.8))
+			out.append([next, d, pts])
+		return out
+	var d := u.dir.round()
+	if d.length() > 1.1 or d.length() < 0.9:
+		d = Vector3(signf(u.dir.x), 0, 0) if absf(u.dir.x) > absf(u.dir.z) else Vector3(0, 0, signf(u.dir.z))
+	var at := City.crossing_at(u.pos)
+	var ahead := (at if (at - u.pos).dot(d) > 6.0 else at + d * City.BLOCK).round()
+	var gone := City.BLOCK - (ahead - u.pos).dot(d)
+	if City.is_crossing(ahead) and passable(ahead - d * City.BLOCK, d, clampf(gone + 3.0, 0.0, City.BLOCK - 1.0), City.BLOCK):
+		out.append([ahead, d, [u.pos, u.pos + d * 2.0]])
+	var behind := (ahead - d * City.BLOCK).round()
+	if City.is_crossing(behind) and passable(behind, d, 0.0, clampf(gone, 1.0, City.BLOCK)):
+		var across := (u.pos - behind).dot(right(d))
+		var r := (across + offset(behind, d)) * 0.5
+		var pts := [u.pos]
+		for k in range(1, 9):
+			var a := k / 8.0 * PI
+			pts.append(u.pos - right(d) * r * (1.0 - cos(a)) + d * sin(a) * absf(r) * 1.15)
+		out.append([behind, -d, pts])
+	return out
+
+## A bend from direction `a` to `b` round the corner `c`.
+static func _bow(c: Vector3, a: Vector3, b: Vector3, r: float) -> Array:
+	var out := []
+	for k in 9:
+		var t := k / 8.0
+		out.append((c - a * r).lerp(c, t).lerp(c.lerp(c + b * r, t), t))
+	return out
+
+## The way across all these crossings, on the right-hand side of the road.
+func _lay(pts: Array, ways: Array, last: Vector3) -> void:
+	for i in ways.size():
+		var n: Vector3 = ways[i][0]
+		var d: Vector3 = ways[i][1]
+		var e: Vector3 = ways[i + 1][1] if i + 1 < ways.size() else last
+		if e == Vector3.ZERO:
+			return
+		if d.dot(e) > 0.5:
+			pts.append(n - d * 9.0 + right(d) * offset(n, d))
+			pts.append(n + d * 9.0 + right(d) * offset(n, d))
+		else:
+			pts.append_array(_bow(n + right(d) * offset(n, d) + right(e) * offset(n, e), d, e, 5.5 if right(d).dot(e) > 0.5 else 6.5))
+
+## Sends a unit to a place at the kerb: {at (crossing), d, u (metres from there), pos}. False: no way there.
+func send(u: Unit, slot: Dictionary) -> bool:
+	var starts := _starts(u)
+	var pts := []
+	if slot.has("road"):
+		return _send_out(u, slot, starts)
+	var w := _search(starts, func(n: Vector3, d: Vector3) -> bool: return n == slot.at and d.dot(slot.d) > -0.5)
+	if w.is_empty():
+		return false
+	pts = starts[w[0]][2].duplicate()
+	_lay(pts, w[1], slot.d)
+	var o := offset(slot.at, slot.d)
+	var from := maxf(slot.u - 16.0, 9.0)
+	for k in 7:
+		var t := k / 6.0
+		pts.append(slot.at + slot.d * lerpf(from, slot.u - 1.5, t) + right(slot.d) * lerpf(o, slot.get("off", KERB), smoothstep(0.0, 1.0, t)))
+	pts.append(slot.pos)
+	_take(u, pts)
+	u.slot = slot
+	u.state = GO
+	return true
+
+## Out into the country: to the end of the street, then along the roads.
+func _send_out(u: Unit, slot: Dictionary, starts: Array) -> bool:
+	var g: Dictionary = slot.gate
+	var pts := []
+	if u.path.is_empty() or City.in_streets(u.pos.x, u.pos.z):
+		var w := _search(starts, func(n: Vector3, d: Vector3) -> bool: return n == g.at and d.dot(g.d) > -0.5)
+		if w.is_empty():
+			return false
+		pts = starts[w[0]][2].duplicate()
+		_lay(pts, w[1], g.d)
+		pts.append_array(_country(slot.legs, true))
+	else:
+		return false
+	_take(u, pts)
+	u.slot = slot
+	u.state = GO
+	return true
+
+static func _country(legs: Array, park: bool) -> Array:
+	var pts := []
+	for k in legs.size():
+		var l: Array = legs[k]      # [road, from metre, to metre]
+		var way := signf(l[2] - l[1])
+		var s: float = l[1]
+		while (l[2] - s) * way > 0.0:
+			var q := Country.lane(l[0], s, way)
+			var end := absf(l[2] - s)
+			pts.append(q[0] + Country.side(q[1]) * (lerpf(1.6, 0.0, clampf(end / 9.0, 0.0, 1.0)) if park and k == legs.size() - 1 else -0.9))
+			s += way * 3.0
+	return pts
+
+## Home again, into the garage (or out of the city, for those from outside).
+func go_home(u: Unit) -> void:
+	u.slot = {}
+	u.siren = false
+	var starts := _starts(u)
+	var pts := []
+	if u.base.has("out"):
+		var o: Vector3 = u.base.out
+		var g: Vector3 = u.base.at
+		var d := right(o)
+		var near := City.crossing_at(g - d * 20.0)
+		var from := (near if (near - g).dot(d) < 0.0 else near - d * City.BLOCK).round()
+		var w := _search(starts, func(n: Vector3, e: Vector3) -> bool: return n == from and e.dot(d) > -0.5)
+		if not w.is_empty():
+			pts = starts[w[0]][2].duplicate()
+			_lay(pts, w[1], d)
+			var road := roundf((g + o * 10.0).dot(o.abs()) / City.BLOCK) * City.BLOCK
+			pts.append_array(_bow(g + o * (absf(road - g.dot(o.abs())) - offset(from, d)), d, -o, 4.8))
+			pts.append(g + o * 0.5)
+			pts.append(g - o * 5.0)
+	elif u.base.has("gate"):
+		var g: Dictionary = u.base.gate
+		var w := _search(starts, func(n: Vector3, e: Vector3) -> bool: return n == g.at and e.dot(g.d) > -0.5)
+		if not w.is_empty():
+			pts = starts[w[0]][2].duplicate()
+			_lay(pts, w[1], g.d)
+			var r: Land.Road = g.road
+			pts.append_array(_country([[r, 12.0, 150.0] if g.way > 0.0 else [r, r.len - 12.0, r.len - 150.0]], false))
+	u.state = HOME
+	u.cut_off = pts.is_empty()
+	if pts.is_empty():           # cut off: it stays until somebody has mended the road
+		u.state = STAND
+		u.age = 0.0
+		u.job = null
+		return
+	_take(u, pts)
+
+func _take(u: Unit, pts: Array) -> void:
+	var p := PackedVector3Array()
+	for q: Vector3 in pts:
+		if p.is_empty():
+			p.append(q)
+			continue
+		var a := p[-1]
+		var d := a.distance_to(q)
+		if d < 0.05:
+			continue
+		var n := ceili(d / 1.2)
+		for k in n:
+			p.append(a.lerp(q, (k + 1.0) / n))
+	for turn in 2:               # rounds off what is left of the corners
+		for i in range(1, p.size() - 1):
+			p[i] = (p[i - 1] + p[i] * 2.0 + p[i + 1]) * 0.25
+	var way := PackedFloat32Array([0.0])
+	for i in range(1, p.size()):
+		way.append(way[-1] + p[i].distance_to(p[i - 1]))
+	var top := PackedFloat32Array()
+	top.resize(p.size())
+	top.fill(u.vmax)
+	for i in range(2, p.size() - 2):
+		var a := (p[i] - p[i - 2]).normalized()
+		var b := (p[i + 2] - p[i]).normalized()
+		var bend := a.angle_to(b) / maxf(p[i + 2].distance_to(p[i - 2]) * 0.5, 0.1)
+		top[i] = minf(u.vmax, sqrt(6.5 / maxf(bend, 0.001)))
+	top[-1] = 0.0
+	for i in range(p.size() - 2, -1, -1):
+		top[i] = minf(top[i], sqrt(top[i + 1] * top[i + 1] + 2.0 * 4.5 * p[i].distance_to(p[i + 1])))
+	u.path = p
+	u.way = way
+	u.top = top
+	u.i = 0
+	u.s = 0.0
+	u.stuck = 0.0
+	if u.horn and u.siren:
+		u.horn.playing = true
+
+func _point(u: Unit, s: float) -> Vector3:
+	if s <= 0.0:
+		return u.path[0] + (u.path[0] - u.path[1]).normalized() * -s
+	if s > u.way[-1]:
+		return u.path[-1] + (u.path[-1] - u.path[-2]).normalized() * (s - u.way[-1])
+	var i := u.i
+	while i > 0 and u.way[i] > s:
+		i -= 1
+	while i < u.path.size() - 2 and u.way[i + 1] < s:
+		i += 1
+	return u.path[i].lerp(u.path[i + 1], clampf((s - u.way[i]) / maxf(u.way[i + 1] - u.way[i], 0.001), 0.0, 1.0))
+
+# ---------------------------------------------------------------- new units
+
+## A unit in its garage, ready to be sent.
+func make(kind: String, base: Dictionary) -> Unit:
+	var u := Unit.new()
+	_ids += 1
+	u.id = _ids
+	u.kind = kind
+	u.base = base
+	u.half = LONG[kind] * 0.5
+	u.vmax = SPEED[kind]
+	u.body = RigidBody3D.new()
+	u.body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	u.body.freeze = true
+	u.body.mass = 7.0 if kind == "police" else 14.0
+	u.body.set_meta("driven", true)
+	u.body.set_meta("unit", u)
+	var size: Vector3 = Vector3(1.85, 1.2, 4.4) if kind == "police" else Vector3(2.2, 2.2, LONG[kind] - 0.2)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.position.y = 0.3 + size.y * 0.5
+	u.body.add_child(cs)
+	var mi := MeshInstance3D.new()
+	mi.mesh = Fleet.mesh(kind)
+	u.body.add_child(mi)
+	Fleet.fit(u)
+	for k in 2:
+		var bar := Fleet.beacon(kind, k)
+		if bar:
+			var l := MeshInstance3D.new()
+			l.mesh = bar
+			l.material_override = _on[k]
+			l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			l.visible = false
+			u.body.add_child(l)
+			u.lights.append(l)
+	var beam := SpotLight3D.new()
+	beam.name = "Beam"
+	beam.position = Vector3(0, 0.9, -u.half - 0.1)
+	beam.rotation.x = -0.14
+	beam.light_color = Color(1.0, 0.93, 0.78)
+	beam.light_energy = 6.0
+	beam.spot_range = 20.0
+	beam.spot_angle = 28.0
+	beam.visible = traffic.headlights
+	u.body.add_child(beam)
+	add_child(u.body)
+	if SIREN.has(kind) and sfx.has(SIREN[kind]):
+		u.horn = sfx.make_loop(SIREN[kind], u.body, -10.0) as AudioStreamPlayer3D
+		u.horn.playing = false
+	if base.has("out"):
+		u.dir = base.out
+		u.pos = base.at - base.out * 5.0
+	units.append(u)
+	traffic.units = units
+	_move(u)
+	u.body.reset_physics_interpolation()
+	return u
+
+## Puts a unit on a road outside the city, on its way in.
+func from_outside(kind: String, gate: Dictionary, back_m: float, slot: Dictionary) -> Unit:
+	var r: Land.Road = gate.road
+	var w := _search([[gate.at, -gate.d]], func(n: Vector3, d: Vector3) -> bool: return n == slot.at and d.dot(slot.d) > -0.5)
+	if w.is_empty():
+		return null
+	var u := make(kind, {"gate": gate})
+	var pts := _country([[r, back_m, 12.0] if gate.way > 0.0 else [r, r.len - back_m, r.len - 12.0]], false)
+	_lay(pts, w[1], slot.d)
+	var o := offset(slot.at, slot.d)
+	for k in 7:
+		var t := k / 6.0
+		pts.append(slot.at + slot.d * lerpf(maxf(slot.u - 16.0, 9.0), slot.u - 1.5, t) + right(slot.d) * lerpf(o, slot.get("off", KERB), smoothstep(0.0, 1.0, t)))
+	pts.append(slot.pos)
+	_take(u, pts)
+	u.slot = slot
+	u.pos = u.path[0]
+	u.dir = (u.path[1] - u.path[0]).normalized()
+	_move(u)
+	u.body.reset_physics_interpolation()
+	return u
+
+func dismiss(u: Unit) -> void:
+	units.erase(u)
+	if is_instance_valid(u.body):
+		u.body.queue_free()
+
+# ---------------------------------------------------------------- driving
+
+func _physics_process(dt: float) -> void:
+	_tick += 1
+	traffic.priority.clear()
+	for st in City.stations:
+		var want := 0.0
+		for u in units:
+			if u.base == st and u.state != STAND and u.pos.distance_to(st.at) < 13.0:
+				want = 1.0
+		st.open = move_toward(st.open, want, dt * 1.1)
+		doors[st.b].scale.y = maxf(1.0 - st.open * 0.94, 0.04)
+		doors[st.b].position.y = 3.3 * st.open
+	for i in range(units.size() - 1, -1, -1):
+		var u := units[i]
+		u.age += dt
+		var blink := int(u.age * 5.0 + u.id) % 2
+		for k in u.lights.size():
+			u.lights[k].visible = u.siren and blink == k
+		if not u.body.freeze:
+			wreck(u, Vector3.ZERO)
+			continue
+		if not terrain.solid_at(Vector3(u.pos.x, City.height(u.pos.x, u.pos.z) - 1.0, u.pos.z)) and not Park.within(u.pos.x, u.pos.z):
+			wreck(u, u.dir * u.v)
+			continue
+		if u.state in [GO, HOME]:
+			_drive(u, dt)
+
+func _drive(u: Unit, dt: float) -> void:
+	# their lights turn red for everybody else a few seconds before
+	if u.siren:
+		var at := City.crossing_at(u.pos + u.dir * 24.0)
+		if (at - u.pos).dot(u.dir) > -9.0 and at.distance_to(u.pos) < 52.0 and City.in_streets(u.pos.x, u.pos.z):
+			traffic.priority[at.round()] = true
+	var want := minf(u.vmax, u.top[u.i])
+	if u.ghost > 0.0:
+		u.ghost -= dt
+	var gap := _ahead(u)
+	want = minf(want, sqrt(2.0 * 6.0 * maxf(gap - 0.6, 0.0)))
+	u.v = move_toward(u.v, want, (4.0 if want > u.v else 12.0) * dt)
+	if u.v < 0.1 and u.s < u.way[-1] - 0.5:
+		u.v = 0.0 if gap < 1.0 else 0.6
+		u.stuck += dt
+		if u.stuck > 6.0:
+			u.stuck = 3.0
+			if not _shove(u):
+				u.ghost = 4.0
+	elif u.v > 1.0:
+		u.stuck = 0.0
+	u.s += u.v * dt
+	while u.i < u.path.size() - 2 and u.way[u.i + 1] < u.s:
+		u.i += 1
+	var a := _point(u, u.s + u.half * 0.5)
+	var b := _point(u, u.s - u.half * 0.5)
+	u.pos = (a + b) * 0.5
+	if a.distance_to(b) > 0.1:
+		u.dir = (a - b).normalized()
+	_move(u)
+	if u.s >= u.way[-1] - 0.35 or u.s > u.way[-1] - 1.5 and u.v < 0.7:
+		u.v = 0.0
+		if u.state == HOME:
+			back.emit(u)
+			dismiss(u)
+		else:
+			u.state = STAND
+			u.age = 0.0
+			if u.horn:
+				u.horn.playing = false
+			arrived.emit(u)
+
+func _move(u: Unit) -> void:
+	u.body.global_transform = Transform3D(Basis.looking_at(u.dir), u.pos + Vector3(0, 0.02, 0))
+
+## Metres until the way of `u` touches a box on the road, or INF. `rel` is where the box is from here.
+func _touch(u: Unit, line: Array, p: Vector3, d: Vector3, half: float, wide: float) -> float:
+	var r := right(d)
+	for q: Array in line:
+		var o: Vector3 = q[0] - p
+		if absf(o.dot(d)) < half + WIDE and absf(o.dot(r)) < wide + WIDE + 0.12:
+			return q[1] - u.half
+	return INF
+
+## Free metres in front, along the way it is going to take.
+func _ahead(u: Unit) -> float:
+	var sight := u.half + 5.0 + u.v * 1.5
+	var out := INF
+	u.why = ""
+	var line := []
+	var k := u.half * 0.6
+	while k < sight:
+		line.append([_point(u, u.s + k), k])
+		k += 1.1
+	var reach := (sight + 8.0) * (sight + 8.0)
+	for o in units:
+		if o == u or u.ghost > 0.0 or o.state == HOME and u.state == GO and u.id < o.id or o.pos.distance_squared_to(u.pos) > reach:
+			continue
+		if absf(u.dir.dot(o.dir)) < 0.7 and u.id < o.id and o.v > 0.5:      # two at a crossing: the older one goes first
+			continue
+		if (o.pos - u.pos).dot(u.dir) > 0.5:
+			var g := _touch(u, line, o.pos, o.dir, o.half, WIDE) - 0.5
+			if g < out:
+				out = g
+				u.why = "%s %d" % [o.kind, o.state]
+	for c in traffic.cars:
+		if c.waiting or c.pos.distance_squared_to(u.pos) > reach:
+			continue
+		var at := Traffic.seat(c)
+		if (at - u.pos).dot(u.dir) > 0.5:
+			var g := _touch(u, line, at, c.dir, 2.2, 0.9) - 0.6
+			if g < out:
+				out = g
+				u.why = "car " + c.why
+	if traffic.country and not City.in_streets(u.pos.x, u.pos.z):
+		for c in traffic.country.cars:
+			if c.state != Country.PARKED and c.pos.distance_squared_to(u.pos) < reach and (c.pos - u.pos).dot(u.dir) > 0.5:
+				out = minf(out, _touch(u, line, c.pos, c.dir, 2.2, 0.8) - 0.6)
+	for p in people.list:
+		if p.duty or not p.on_ground() or p.pos.distance_squared_to(u.pos) > reach:
+			continue
+		if (p.pos - u.pos).dot(u.dir) > 0.0:
+			var g := _touch(u, line, Vector3(p.pos.x, u.pos.y, p.pos.z), u.dir, 0.3, 0.3) - 0.5
+			if g < out:
+				out = g
+				u.why = "somebody"
+	if _tick % 3 == u.id % 3 and u.i < u.path.size() - 2:      # is there still a road?
+		for e: float in [u.half + 1.0, u.half + 3.5]:
+			var q := _point(u, u.s + e)
+			if traffic.mess.has(Traffic._square(q)) and not terrain.solid_at(Vector3(q.x, City.height(q.x, q.z) - 1.0, q.z)):
+				u.v = minf(u.v, 2.0)
+				blocked.emit(u)
+				return 0.0
+	return out
+
+## Gets a car out of the way that has stood there for too long. False: it was not a car.
+func _shove(u: Unit) -> bool:
+	var r := right(u.dir)
+	for c in traffic.cars:
+		if c.waiting:
+			continue
+		var rel := Traffic.seat(c) - u.pos
+		var a := rel.dot(u.dir)
+		if a > 0.0 and a < u.half + 7.0 and absf(rel.dot(r)) < 3.2:
+			traffic.shoo(c)
+			return true
+	return false
+
+## Stops where it is: that is as near as it gets.
+func halt(u: Unit) -> void:
+	u.state = STAND
+	u.age = 0.0
+	u.v = 0.0
+	if u.horn:
+		u.horn.playing = false
+	arrived.emit(u)
+
+func wreck(u: Unit, vel: Vector3) -> void:
+	units.erase(u)
+	u.state = WRECK
+	if u.horn:
+		u.horn.playing = false
+		u.horn = null
+	for l in u.lights:
+		l.visible = false
+	u.body.get_node("Beam").visible = false
+	u.body.remove_meta("driven")
+	u.body.remove_meta("unit")
+	u.body.freeze = false
+	u.body.sleeping = false
+	u.body.linear_velocity += vel
+	u.body.angular_velocity += Vector3(randf_range(-1.5, 1.5), randf_range(-1, 1), randf_range(-1.5, 1.5))
+	traffic.wrecks.append(u.body)
+	traffic.watch_out(u.pos, 10.0)
+	if fires:
+		fires.light(u.pos + Vector3(0, 1.6, 0), 0.9, 45.0, u.body)
+	lost.emit(u)
+
+func blast(c: Vector3, r: float) -> void:
+	forget_roads()
+	for u: Unit in units.duplicate():
+		var off := u.pos + Vector3(0, 1, 0) - c
+		var d := off.length()
+		if d < r * 1.5:
+			wreck(u, (off.normalized() * 0.8 + Vector3.UP) * (3.0 + r * 0.9) * (1.0 - d / (r * 1.9)))

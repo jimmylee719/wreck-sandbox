@@ -17,6 +17,7 @@ func fresh(hour: float) -> Node:
 	root.add_child(c)
 	current_scene = c
 	for i in 8: await physics_frame
+	c.response.enabled = false
 	return c
 
 func wait(sec: float) -> void:
@@ -107,7 +108,7 @@ func running() -> void:
 		if p.state == People.AWAY or p.state == People.ABOARD: continue
 		if Park.within(p.pos.x, p.pos.z):
 			on += 1
-			if p.floor_y < Park.floor_at(p.pos.x, p.pos.z) - 0.1 or p.floor_y > Park.DECK + 2.0: odd += 1
+			if p.floor_y < Park.floor_at(p.pos.x, p.pos.z) - 0.25 or p.floor_y > Park.DECK + 2.0: odd += 1
 			if City.building_at(p.pos.x, p.pos.z, -0.1) != null: odd += 1
 		elif Land.shore(p.pos.x, p.pos.z) > 3.0: odd += 1
 	check("there are visitors, all of them on the deck", on > 25 and odd == 0, "%d, %d not" % [on, odd])

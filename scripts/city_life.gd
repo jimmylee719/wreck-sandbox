@@ -258,6 +258,9 @@ func night() -> float:
 	return 1.0 - smoothstep(5.4, 6.9, hour) * (1.0 - smoothstep(17.9, 19.4, hour))
 
 func label() -> String:
+	return "%s %02d:%02d  %s" % [DAYS[day], int(hour), int(fposmod(hour, 1.0) * 60.0), part()]
+
+func part() -> String:
 	var what := "night"
 	if hour >= 5.0 and hour < 6.6: what = "early morning"
 	elif hour < 9.2 and hour >= 6.6: what = "morning rush" if off() == 0 else "quiet morning"
@@ -267,4 +270,4 @@ func label() -> String:
 	elif hour < 19.2 and hour >= 6.6: what = "evening rush" if off() == 0 else "evening"
 	elif hour < 23.0 and hour >= 6.6: what = "evening"
 	elif hour < 5.0: what = "the city sleeps"
-	return "%s %02d:%02d  %s" % [DAYS[day], int(hour), int(fposmod(hour, 1.0) * 60.0), what]
+	return what

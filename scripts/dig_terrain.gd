@@ -28,6 +28,7 @@ var store := {}                  # chunk -> samples, only where somebody has dug
 static var voids := {}           # chunk -> hollow boxes from the start (tunnels, stations)
 static var _solid_chunk := PackedFloat32Array()      # what most chunks look like before the first hole
 var _dug := {}                   # chunk -> [MeshInstance3D, CollisionShape3D]
+var _open := {}                  # chunks where the way into a station opens the ground
 var _regions := {}               # Vector2i -> [MeshInstance3D, StaticBody3D]
 var _queue: Array = []           # [[center, radius, quiet], ...]
 var _job := {}
@@ -66,6 +67,7 @@ func setup(hollow: Array[AABB]) -> void:
 	for j in NY:
 		for n in CHUNK * CHUNK:
 			_solid_chunk[CHUNK * CHUNK * j + n] = -float(j + Y0)
+	_open = open
 	for c in open:
 		_apply(c, mesh_chunk({}, c))
 	const R := W / REGION
@@ -121,6 +123,21 @@ func busy() -> bool:
 func carve(center: Vector3, radius: float, quiet := false) -> void:
 	_queue.append([center, radius, quiet])
 
+## Puts the ground back as it was, up to height `level` (below the street), within `radius`. At 0 the street is whole again.
+func fill(center: Vector3, radius: float, level: float) -> void:
+	_queue.append([center, radius, true, level])
+
+## The soot of old blasts is gone from here.
+func scrub(c: Vector3, r: float) -> void:
+	_burns = _burns.filter(func(b): return Vector2(b.x - c.x, b.z - c.z).length() > r)
+	_show_burns()
+
+func _show_burns() -> void:
+	var b := _burns.duplicate()
+	while b.size() < 16:
+		b.append(Vector4(0, 999, 0, 1))
+	mat.set_shader_parameter("burn", b)
+
 func _process(_dt: float) -> void:
 	if _task != -1 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)
@@ -132,6 +149,12 @@ func _process(_dt: float) -> void:
 			if not _dug.has(c):
 				regions[Vector2i(c.x / REGION, c.y / REGION)] = true
 			_apply(c, _job.out[c])
+		for c in _job.whole:         # nothing left of the hole: flat ground like before
+			if _dug.has(c):
+				_dug[c][0].queue_free()
+				_dug[c][1].get_parent().queue_free()
+				_dug.erase(c)
+				regions[Vector2i(c.x / REGION, c.y / REGION)] = true
 		for r in regions:
 			_draw_region(r)
 		last_job_ms = _job.ms
@@ -144,13 +167,10 @@ func _process(_dt: float) -> void:
 			_burns.append(Vector4(c[0].x, c[0].y, c[0].z, c[1]))
 			if _burns.size() > 16:
 				_burns.pop_front()
-			var b := _burns.duplicate()
-			while b.size() < 16:
-				b.append(Vector4(0, 999, 0, 1))
-			mat.set_shader_parameter("burn", b)
+			_show_burns()
 			carved.emit(c[0], c[1])
 	if _task == -1 and not _queue.is_empty():
-		_job = {"store": store.duplicate(), "cuts": _queue.duplicate(), "out": {}, "ms": 0.0}
+		_job = {"store": store.duplicate(), "cuts": _queue.duplicate(), "out": {}, "whole": [], "ms": 0.0}
 		_queue.clear()
 		_task = WorkerThreadPool.add_task(_work.bind(_job), true, "dig")
 
@@ -289,13 +309,52 @@ func _work(job: Dictionary) -> void:
 	var s: Dictionary = job.store
 	var dirty := {}
 	for c in job.cuts:
-		_cut(s, c[0], c[1], dirty)
-	for c in dirty:
+		if c.size() == 4:
+			_put_back(s, c[0], c[1], c[3], dirty)
+		else:
+			_cut(s, c[0], c[1], dirty)
+	for c: Vector2i in dirty.keys():
 		if not s.has(c):
 			s[c] = _fresh_chunk(c)
+	for c: Vector2i in dirty.keys():      # whole again, and so is everything around it?
+		if _open.has(c) or not s.has(c) or s[c] != _fresh_chunk(c):
+			continue
+		var clean := true
+		for n in 9:
+			var o := c + Vector2i(n % 3 - 1, n / 3 - 1)
+			clean = clean and (not s.has(o) or s[o] == _fresh_chunk(o))
+		if clean:
+			job.whole.append(c)
+	for c in job.whole:
+		s.erase(c)
+		dirty.erase(c)
 	for c in dirty:
 		job.out[c] = mesh_chunk(s, c)
 	job.ms = (Time.get_ticks_usec() - t0) / 1000.0
+
+func _put_back(s: Dictionary, at: Vector3, r: float, level: float, dirty: Dictionary) -> void:
+	var lo := chunk_of(at.x - r, at.z - r)
+	var hi := chunk_of(at.x + r, at.z + r)
+	for cx in range(lo.x, hi.x + 1):
+		for cz in range(lo.y, hi.y + 1):
+			var id := Vector2i(cx, cz)
+			if not s.has(id):
+				continue
+			var f: PackedFloat32Array = s[id].duplicate()
+			var old := _fresh_chunk(id)
+			for k in CHUNK:
+				for i in CHUNK:
+					if Vector2(cx * CHUNK - HALF + i - at.x, cz * CHUNK - HALF + k - at.z).length() > r:
+						continue
+					var col := i + CHUNK * k
+					for j in NY:
+						var n := col + CHUNK * CHUNK * j
+						f[n] = old[n] if level >= 0.0 else maxf(f[n], minf(old[n], level - float(j + Y0)))
+			s[id] = f
+			for a in range(-1, 2):
+				for b in range(-1, 2):
+					if s.has(id + Vector2i(a, b)) or _dug.has(id + Vector2i(a, b)):
+						dirty[id + Vector2i(a, b)] = true
 
 func _cut(s: Dictionary, at: Vector3, r: float, dirty: Dictionary) -> void:
 	var c := at - Vector3(0, City.height(at.x, at.z), 0)

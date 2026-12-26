@@ -202,8 +202,61 @@ static func plan() -> void:
 				b.door -= b.out * (b.bay - 0.1)
 				if b.works == Works.TIMBER:
 					b.door += b.out * 0.2
+	_stations()
 	in_town_count = buildings.size()
 	Outskirts.plan()
+
+## The name of the street that leads away from a crossing in direction `d`.
+static func street(at: Vector3, d: Vector3) -> Vector3i:
+	return Vector3i((at + d.round() * BLOCK * 0.5).round())
+
+## Where help comes from. Each has a garage door beside its front door: {kind, b, at (garage, at the wall), out}
+static var stations: Array[Dictionary] = []
+const HELP := [                  # what, near here, storeys, wall, stripe
+	["fire", Vector2(-120, 60), 3, Color(0.80, 0.24, 0.18), Color(0.95, 0.93, 0.88)],
+	["fire", Vector2(150, -60), 3, Color(0.80, 0.24, 0.18), Color(0.95, 0.93, 0.88)],
+	["police", Vector2(30, 120), 4, Color(0.90, 0.91, 0.93), Color(0.16, 0.30, 0.58)],
+	["police", Vector2(-60, -170), 4, Color(0.90, 0.91, 0.93), Color(0.16, 0.30, 0.58)],
+	["hospital", Vector2(170, 60), 6, Color(0.95, 0.96, 0.96), Color(0.30, 0.66, 0.58)],
+	["hospital", Vector2(-170, -60), 5, Color(0.95, 0.96, 0.96), Color(0.30, 0.66, 0.58)],
+	["works", Vector2(60, -110), 2, Color(0.92, 0.72, 0.24), Color(0.36, 0.38, 0.42)],
+	["press", Vector2(120, 20), 5, Color(0.34, 0.42, 0.56), Color(0.94, 0.94, 0.92)]]
+
+static func _stations() -> void:
+	stations = []
+	for h in HELP:
+		var best: Building
+		var score := INF
+		for i in range(MIDDLE.size() + LANDMARKS.size(), buildings.size()):
+			var b := buildings[i]
+			var d := Vector2(b.pos.x, b.pos.z).distance_to(h[1])
+			if d > score or b.out == Vector3.ZERO or b.works not in [Works.RC, Works.STEEL, Works.PRECAST] or stations.any(func(s): return s.b == b):
+				continue
+			var g := _garage(b)
+			var road := g + b.out * 10.0
+			var line := absf(absf(road.x) - Railway.X) < 8.0 or absf(road.x) < 8.0      # not where pillars or stairs stand
+			if line or maxf(absf(road.x), absf(road.z)) > EDGE - 20.0 or absf(roundf(road.x / BLOCK) * BLOCK - road.x) < 16.0 and absf(roundf(road.z / BLOCK) * BLOCK - road.z) < 16.0:
+				continue
+			best = b
+			score = d
+		best.works = Works.RC
+		best.floors = h[2]
+		best.wall = h[3]
+		best.stripe = h[4]
+		var at := _garage(best)
+		stations.append({"kind": h[0], "b": best, "at": at, "out": best.out})
+		var free := func(p: Vector3) -> bool:
+			var o := p - at
+			return absf(o.dot(Vector3(best.out.z, 0, best.out.x))) > 3.0 or o.dot(best.out) < -1.0 or o.dot(best.out) > 11.0
+		street_trees = street_trees.filter(free)
+		lamps = lamps.filter(func(l): return free.call(l[0]))
+
+## The middle of the garage door of a building, at the wall: on the other side of the front door.
+static func _garage(b: Building) -> Vector3:
+	var along := Vector3(absf(b.out.z), 0, absf(b.out.x))
+	var half := absf(along.dot(b.size())) * 0.5
+	var wall := b.pos + b.out * absf(b.out.dot(b.size())) * 0.5
+	return wall + along * (half - 2.3) * (-1.0 if (b.door - b.pos).dot(along) > 0.0 else 1.0)
 
 ## Puts the front door in the wall nearest to a street, where no tree and no railway stairs are in the way.
 static func _door(b: Building) -> void:

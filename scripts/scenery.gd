@@ -113,6 +113,20 @@ func ensure(c: Vector3, r: float) -> void:
 			out.append(i)
 			_draw(i, false)
 
+## New lamps, lights and trees where the old ones were torn down.
+func mend(c: Vector3, r: float) -> int:
+	var n := 0
+	for i in near(c, r):
+		if i.standing():
+			continue
+		if is_instance_valid(i.body):
+			i.body.queue_free()
+		i.body = null
+		out.erase(i)
+		_draw(i, true)
+		n += 1
+	return n
+
 ## The ones still standing far from the last blasts need no body any more.
 func _physics_process(_dt: float) -> void:
 	_tick += 1
