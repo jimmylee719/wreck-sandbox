@@ -561,6 +561,8 @@ func _drive(c: Car, dt: float) -> void:
 	var over := 1.5 if c.aside and straight else 0.0
 	if over > c.pull and units.any(func(u): return absf((u.pos - c.pos).dot(c.dir)) < u.half + 4.5 and (u.pos - c.pos).dot(right(c.dir)) > 0.3):
 		over = c.pull            # one of them stands at the kerb there
+	elif over < c.pull and units.any(func(u): return absf((u.pos - c.pos).dot(c.dir)) < u.half + 4.5 and absf((u.pos - c.pos).dot(right(c.dir))) < 3.4):
+		over = c.pull            # one without a siren is still beside it: not back into the lane yet
 	c.pull = move_toward(c.pull, over, dt * (0.9 if c.v < 0.5 else 1.6))
 	var want := minf(c.vmax, sqrt(2.0 * 4.0 * maxf(gap - 0.3, 0.0)))
 	if c.path[0].has("turn"):
@@ -700,8 +702,10 @@ func _look(c: Car, messy: bool) -> void:
 	for u in units:
 		var rel: Vector3 = u.pos - c.pos
 		var a := rel.dot(c.dir)
-		if a > 0.5 and a < sight + 8.0 and absf(rel.dot(r)) < 2.2:
-			var half: float = u.half if absf(u.dir.dot(c.dir)) > 0.7 else 1.3
+		var same := absf(u.dir.dot(c.dir))
+		var askew := sqrt(maxf(1.0 - same * same, 0.0))
+		if a > 0.5 and a < sight + 8.0 and absf(rel.dot(r)) < 1.1 + 1.1 * same + u.half * askew:
+			var half: float = u.half * same + 1.3 * askew
 			_near(c, a - 2.7 - half, "closed" if u.v < 0.2 else "car")
 	if people and c.pos.distance_squared_to(people.focus) < 150.0 * 150.0:
 		for p in people.list:

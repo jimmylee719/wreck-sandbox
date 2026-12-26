@@ -519,7 +519,7 @@ func _physics_process(dt: float) -> void:
 
 func _drive(u: Unit, dt: float) -> void:
 	# their lights turn red for everybody else a few seconds before; the others are waved through when they get there
-	if u.siren or u.v > 0.5:
+	if u.siren or u.v > 0.5 or City.crossing_at(u.pos).distance_to(u.pos) < 9.0:      # also while it waits in the middle of one
 		var at := City.crossing_at(u.pos + u.dir * (24.0 if u.siren else 14.0))
 		if (u.siren or at.distance_to(u.pos) < 24.0) and (at - u.pos).dot(u.dir) > -9.0 and at.distance_to(u.pos) < 52.0 and City.in_streets(u.pos.x, u.pos.z):
 			traffic.priority[at.round()] = true
@@ -608,6 +608,9 @@ func _ahead(u: Unit) -> float:
 	for p in people.list:
 		if p.duty or not p.on_ground() or p.pos.distance_squared_to(u.pos) > reach:
 			continue
+		var side := (p.pos - u.pos).dot(right(u.dir))
+		if u.v > 0.2 and absf(side) < WIDE + 0.45 and absf((p.pos - u.pos).dot(u.dir)) < u.half + 0.6:      # jumps aside
+			p.pos += right(u.dir) * (0.07 if side > 0.0 else -0.07)
 		if (p.pos - u.pos).dot(u.dir) > 0.0:
 			var g := _touch(u, line, Vector3(p.pos.x, u.pos.y, p.pos.z), u.dir, 0.3, 0.3) - 0.5
 			if g < out:

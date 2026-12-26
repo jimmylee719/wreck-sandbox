@@ -177,10 +177,11 @@ cd ~/AI_Project/wreck-sandbox
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_works.gd   # 城區原型：十種工法怎麼站、怎麼倒，室內
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_island.gd   # 城區原型：全島地形、城外的房子和橋、鄉間行車
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_park.gd     # 海上樂園：設施運轉、摩天輪滾進市區、出軌和垮塌
+/Applications/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 --script res://tests/test_airport.gd     # 機場：十分鐘的起降滑行、炸跑道、炸飛機、空中擊落
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_response.gd -- --part=1   # 救災（1）、修復（2）、武器（3）、軍隊（4）
 ```
 
-後九支可以分段同時跑，比較快：後面加 `-- --part=1`、`2`（`test_crossing.gd`、`test_railway.gd`、`test_underground.gd` 、`test_works.gd`、`test_island.gd` 和 `test_park.gd` 還有 `3`）。
+後十支可以分段同時跑，比較快：後面加 `-- --part=1`、`2`（`test_crossing.gd`、`test_railway.gd`、`test_underground.gd` 、`test_works.gd`、`test_island.gd` 、`test_park.gd` 和 `test_airport.gd` 還有 `3`）。
 
 `test_structure.gd` 和 `test_game.gd` 共 46 項全部通過：環島公路整圈接得起來、不壓到大樓和海；路燈和紅綠燈不站在路上、自己站得直；白天路燈全關、晚上一盞盞亮；兩條街不會同時綠燈；倒帶時吊索一直連著吊臂和球；吊車的球是單擺、不會自己變快；吊臂往大樓轉＋放低時停在 1.5 m 外；示範影片 2.5 秒內球就打斷牆、整段吊臂不靠近大樓；城鎮每一塊都標了 ROADMAP 項目編號；建造影片繞圈時不會把馬路藏起來；建造影片裡大樓 266 塊都會落回原位、首尾兩格什麼都還沒蓋；放著不動零斷裂、140 扇窗全完整；破壞球打到的窗會破、碎片往外噴、窗框變空、倒帶時窗能復原；破壞球打牆時牆會斷、柱子最多斷 2 條、大樓不倒；整個一樓炸掉後上半部掉下來（頂樓從 21 m 降到 4–10 m）；炸掉一樓同一側後大樓倒下；吊車掛球、繩長正確；空白鍵放球、再掛新球；TNT 會打斷連結並炸破窗戶；重置後大樓恢復成 266 塊、0 條斷裂。
 

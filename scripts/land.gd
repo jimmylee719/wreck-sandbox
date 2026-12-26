@@ -14,13 +14,15 @@ const ROAD := 4.2                # half width of a country road
 const LANE := 2.1
 const HARBOUR := Rect2(-500, 360, 290, 240)      # filled up and flat; its south side is the quay
 const QUAY_Z := 600.0
+const AIRPORT := Rect2(130, 438, 880, 300)       # filled up in the sea, with a wall of rocks round it (C15)
+const CAUSEWAY := Rect2(192, 326, 24, 120)       # the way there
 const SUBURB := Rect2(-735, -225, 310, 450)
 const FARMS := Rect2(-300, -745, 560, 400)
 ## How much further out than the old coast: [degrees from east over south, metres]
 const MORE := [[0, 0], [82, 0], [102, 60], [125, 330], [145, 530], [180, 690], [206, 770], [225, 740], [250, 600], [270, 530], [300, 330], [325, 70], [345, 0], [360, 0]]
 const PEAKS := [[Vector2(-640, -640), 450.0, 172.0], [Vector2(-880, -430), 300.0, 88.0], [Vector2(-420, -790), 260.0, 66.0]]
 const RIVER := [[-610, -545, 3.0], [-560, -500, 3.5], [-520, -440, 4.5], [-455, -410, 5.5], [-405, -350, 7.0], [-385, -270, 9.0], [-366, -170, 11.0], [-372, -60, 11.0], [-362, 50, 11.5], [-376, 160, 12.0], [-420, 240, 12.5], [-500, 296, 13.0], [-590, 330, 14.0], [-660, 400, 16.0], [-725, 500, 20.0], [-790, 610, 26.0]]
-enum { LAWN, WHEAT, RICE, PLOUGHED, CABBAGE, WOOD, YARD, GRAVEL, PLAZA, POOL }
+enum { LAWN, WHEAT, RICE, PLOUGHED, CABBAGE, WOOD, YARD, GRAVEL, PLAZA, POOL, RUNWAY }
 
 class Road:
 	var name := ""
@@ -89,9 +91,16 @@ static func shore(x: float, z: float) -> float:
 	var d := (sqrt(x * x + z * z) - lerpf(_coast[i], _coast[i + 1], u - i)) * _steep[i]
 	return minf(d, quay(x, z))
 
+## The same for the land people made.
 static func quay(x: float, z: float) -> float:
-	var m := HARBOUR.get_center()
-	var q := Vector2(absf(x - m.x) - HARBOUR.size.x * 0.5, absf(z - m.y) - HARBOUR.size.y * 0.5)
+	return minf(_rim(HARBOUR, x, z), airport(x, z))
+
+static func airport(x: float, z: float) -> float:
+	return minf(_rim(AIRPORT, x, z), _rim(CAUSEWAY, x, z))
+
+static func _rim(r: Rect2, x: float, z: float) -> float:
+	var m := r.get_center()
+	var q := Vector2(absf(x - m.x) - r.size.x * 0.5, absf(z - m.y) - r.size.y * 0.5)
 	return Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0)
 
 # ---------------------------------------------------------------- the shape of the land
@@ -102,10 +111,13 @@ static func _out_of(r: Rect2, x: float, z: float) -> float:
 ## Hills and mountains before river and roads were cut into them.
 static func _wild(x: float, z: float) -> float:
 	var sh := shore(x, z)
+	var air := airport(x, z)
+	if air < 0.0:
+		return 0.0
 	if sh >= 0.0:
 		var q := quay(x, z)
 		var deep := lerpf(-7.5, City.FLOOR_Y, smoothstep(30.0, 110.0, q))      # dredged for ships in front of the quay
-		return lerpf(0.0, deep, smoothstep(0.0, 13.0 if q < sh + 4.0 and z > QUAY_Z - 4.0 else City.SLOPE, sh))
+		return lerpf(0.0, deep, smoothstep(0.0, 13.0 if q < sh + 4.0 and (z > QUAY_Z - 4.0 or air < sh + 0.5) else City.SLOPE, sh))
 	var keep := smoothstep(0.0, 110.0, _out_of(Rect2(-City.FLAT, -City.FLAT, City.FLAT * 2.0, City.FLAT * 2.0), x, z))
 	keep = minf(keep, minf(smoothstep(0.0, 90.0, minf(_out_of(SUBURB, x, z), _out_of(FARMS, x, z))), smoothstep(0.0, 60.0, _out_of(HARBOUR, x, z))))
 	if keep <= 0.0:
@@ -167,6 +179,8 @@ static func _lay_roads() -> void:
 	_road("farm east", [[-60, -530], [60, -545], [150, -500], [160, -400], [136, -330], [136, E]])
 	_road("farm west", [[-60, -530], [-160, -560], [-240, -520], [-300, -440], [-340, -385], [-372, -372], [-400, -372], [-450, -372], [-478, -368], [-500, -330], [-478, -260], [-470, -190]])
 	_road("south", [[-136, 272], [-136, 330], [-160, 385], [-212, 415]])
+	_road("airport causeway", [[204, City.EDGE], [204, 460]], false)
+	_road("airport road", [[204, 460], [860, 460]], false)
 	_road("dock street", [[-212, 415], [-300, 415], [-400, 415], [-485, 415]])
 	_road("river road", [[-485, 415], [-530, 405], [-550, 378], [-550, 350], [-550, 280], [-550, 255], [-545, 225], [-545, 190]])
 	_road("coast road", [[-695, 0], [-770, -10], [-850, -60], [-900, -150], [-890, -240], [-820, -290], [-740, -280], [-695, -230], [-695, -190]])

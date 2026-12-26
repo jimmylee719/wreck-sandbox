@@ -111,7 +111,7 @@ func _many(mesh: Mesh, n: int) -> MultiMesh:
 	mm.visible_instance_count = 0
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.custom_aabb = AABB(Vector3(-1100, -40, -1000), Vector3(1900, 260, 1900))
+	mi.custom_aabb = AABB(Vector3(-1200, -70, -1200), Vector3(2400, 320, 2400))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(mi)
@@ -919,7 +919,7 @@ func _fly(dt: float) -> void:
 		for b in City.buildings_near(n.at, 50.0):
 			top = maxf(top, b.size().y)
 		goal = n.at + Vector3(cos(a) * 46.0, clampf(top + 14.0, 34.0, 95.0), sin(a) * 46.0)
-	elif heli.position.length() > 700.0:
+	elif heli.position.length() > 700.0 and heli.position.distance_to(scene.target) > 420.0:
 		heli.queue_free()
 		heli = null
 		_heli_gone = 0.0

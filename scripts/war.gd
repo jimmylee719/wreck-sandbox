@@ -48,7 +48,7 @@ var suits: Array[People.Person] = []
 var removed := 0                 # pieces flown away
 var enabled := true
 var _done := {}
-var _jets: Array = []            # [node, from, along, age, fired]
+var _jets: Array = []            # [node, from, along, age, fired, way up from the runway or null]
 var _next_jet := 0.0
 var _ship: Node3D
 var _ship_goal := Vector3.ZERO
@@ -120,7 +120,7 @@ func blast(at: Vector3, r: float) -> void:
 	for j in _jets.duplicate():
 		if j[0].position.distance_to(at) < r * 1.4:
 			_jets.erase(j)
-			_wreck(j[0], j[2] * 60.0, 1.6)
+			_wreck(j[0], j[2] * 60.0 if j[5] == null else Vector3(-40, 0, 0), 1.6)
 
 ## Something heavy treads on `at`.
 func trample(at: Vector3, r: float) -> void:
@@ -217,7 +217,8 @@ func _physics_process(dt: float) -> void:
 			_next_jet -= dt
 			if _next_jet < 0.0:
 				_next_jet = randf_range(12.0, 18.0)
-				_new_jets()
+				_new_jets(not _done.has("scrambled"))
+				_done["scrambled"] = true
 	if _siren and (not on or clock > 45.0):
 		_siren.queue_free()
 		_siren = null
@@ -535,7 +536,7 @@ func _hunt(c: Chopper, on: bool, dt: float) -> void:
 			_steer(c, Vector3(c.node.position.x, 70.0, c.node.position.z), c.v, 10.0, dt)
 			return
 		_steer(c, c.node.position + Vector3(300, 40, -200), Vector3(300, 0, -200), 34.0, dt)
-		if c.node.position.length() > 700.0:
+		if c.node.position.length() > 700.0 and c.node.position.distance_to(scene.target) > 420.0:
 			_gone(c)
 		return
 	c.turn += dt * 0.22
@@ -621,13 +622,20 @@ static func jet_mesh() -> ArrayMesh:
 			MeshUtil.add_box(st, Vector3(s * 0.55, 0.1, -6.0), Vector3(0.6, 0.6, 0.5), Color(1.0, 0.6, 0.25, 0.0))
 			MeshUtil.add_box(st, Vector3(s * 3.2, -0.2, -1.6), Vector3(0.24, 0.24, 2.6), Color(0.92, 0.92, 0.9)))
 
-func _new_jets() -> void:
+func _new_jets(scramble := false) -> void:
 	var t := _target(scene.cam.global_position)
 	if t.is_empty():
 		_next_jet = 2.0
 		return
 	var a := randf() * TAU
 	var along := Vector3(cos(a), 0, sin(a))
+	var start: Vector3 = scene.airport.scramble_from()
+	var aloft := start + Vector3(-730, 0, 0)
+	var way := Vector3(t[1].x - aloft.x, 0, t[1].z - aloft.z)
+	scramble = scramble and way.length() > 350.0 and scene.airport.lend_runway(10.0)      # else they come from the other island
+	if scramble:
+		along = way.normalized()
+		scene.sfx.play("jet_pass", start + Vector3(-200, 10, 0), 4.0, 0.8, 0.05, 1.0)
 	for i in 2:
 		var n := MeshInstance3D.new()
 		n.mesh = jet_mesh()
@@ -637,11 +645,37 @@ func _new_jets() -> void:
 		var from: Vector3 = Vector3(t[1].x, 0, t[1].z) - along * (640.0 + i * 26.0) + Vector3(-along.z, 0, along.x) * (i * 22.0 - 11.0) + Vector3(0, 112.0 + i * 5.0, 0)
 		n.basis = Basis.looking_at(-along)
 		n.position = from
-		_jets.append([n, from, along, 0.0, false])
+		var up: Curve3D = null
+		var late := 0.0
+		if scramble:             # down the runway side by side, up, and round to the pass
+			late = maxf(640.0 - way.length() * 0.75, 0.0)
+			var side := Vector3(-i * 26.0, 1.5, i * 18.0 - 9.0)
+			up = Curve3D.new()
+			up.add_point(start + side)
+			up.add_point(start + side + Vector3(-440, 0, 0), Vector3.ZERO, Vector3(-90, 0, 0))
+			up.add_point(aloft + side + Vector3(0, 62, 0), Vector3(-90, -26, 0), Vector3(-110, 26, 0))
+			up.add_point(from + along * late, -along * minf(way.length() * 0.3, 220.0))
+			n.position = start + side
+			n.basis = Basis.looking_at(Vector3.RIGHT)
+		_jets.append([n, from, along, late / 135.0, false, up, 0.0])
 	scene.sfx.play("jet_pass", t[1] + Vector3(0, 60, 0), 4.0, 1.1, 0.05, 1.0)
 
 func _fly_jets(dt: float) -> void:
 	for j in _jets.duplicate():
+		if j[5]:                 # still on its way up
+			j[6] += dt
+			var run: float = 11.0 * j[6] * j[6] if j[6] < 6.14 else 414.7 + (j[6] - 6.14) * 135.0
+			var up: Curve3D = j[5]
+			if run < up.get_baked_length():
+				var q := up.sample_baked(run, true)
+				var ahead := (up.sample_baked(run + 6.0, true) - up.sample_baked(maxf(run - 6.0, 0.0), true)).normalized()
+				var next := (up.sample_baked(run + 40.0, true) - q).normalized() if run + 41.0 < up.get_baked_length() else ahead
+				var lean := clampf(ahead.cross(next).y * 5.0, -1.1, 1.1)
+				j[0].position = q
+				j[0].basis = j[0].basis.orthonormalized().slerp(Basis.looking_at(-ahead) * Basis(Vector3.BACK, -lean), 1.0 - exp(-7.0 * dt))
+				continue
+			j[5] = null
+			j[3] += (run - up.get_baked_length()) / 135.0 - dt
 		j[3] += dt
 		var s: float = j[3] * 135.0
 		var climb := maxf(s - 760.0, 0.0)
@@ -861,7 +895,7 @@ func _bring(c: Chopper, dt: float) -> void:
 				c.step = 3
 		3:
 			_steer(c, c.node.position + Vector3(120, 80 if c.node.position.y < 70.0 else 20, 200), Vector3(120, 0, 200), 34.0, dt)
-			if c.node.position.length() > 700.0:
+			if c.node.position.length() > 700.0 and c.node.position.distance_to(scene.target) > 420.0:
 				_gone(c)
 
 func _lift(c: Chopper, dt: float) -> void:

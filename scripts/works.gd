@@ -6,9 +6,11 @@ class_name Works
 
 enum { RC, CORE, TOWER, STEEL, BRICK, PRECAST, HALL, TIMBER, SITE, DECK,
 	HOUSE, DEPOT, MILL, TANK, SILO, STACK, CRANE, SHIP, ARCH, STONE, BEAMS,      # these are in works_out.gd
+	TERMINAL, ATC, HANGAR,       # these in works_air.gd
 	PIER, WHEEL, COASTER, CAROUSEL, GALLEON, GATE, STALL }      # and these in works_park.gd
 const NAMES := ["rc", "core", "tower", "steel", "brick", "precast", "hall", "timber", "site", "deck",
 	"house", "depot", "mill", "tank", "silo", "stack", "crane", "ship", "arch", "stone", "beams",
+	"terminal", "atc", "hangar",
 	"pier", "wheel", "coaster", "carousel", "galleon", "gate", "stall"]
 const GEARS := [TANK, SILO, STACK, CRANE, SHIP, ARCH, STONE, BEAMS, PIER, WHEEL, COASTER, CAROUSEL, GALLEON, GATE, STALL]      # nobody lives or works in these
 enum { POST, BEAM, BRACE, SKIN, GEAR }      # what a part does: carries down, spans, stops swaying, keeps the rain out, stands about
@@ -158,6 +160,8 @@ static func plan(kind: int, bays: Vector2i, floors: int, bay: float, storey: flo
 		_:
 			if kind >= PIER:
 				WorksPark.fill(p)
+			elif kind >= TERMINAL:
+				WorksAir.fill(p)
 			else:
 				WorksOut.fill(p)
 	return p
@@ -742,7 +746,7 @@ static func _hall(p: Plan) -> void:
 	var d := p.d()
 	p.hollow.append(AABB(Vector3(-half + 0.1, 0, -d * 0.5 + 0.1), Vector3(w - 0.2, p.h + 0.9, d - 0.2)))
 	p.hollow.append(AABB(Vector3(-half * 0.5, 0, -d * 0.5 + 0.1), Vector3(half, p.h + 2.0, d - 0.2)))
-	if p.kind == DEPOT:          # crates and hay instead of a court
+	if p.kind != HALL:           # crates and hay instead of a court
 		p.fixed.append([Vector3(0, 0.03, 0), Vector3(w, 0.06, d), Color(0.60, 0.58, 0.54), null])
 		for q in 12:
 			p.fixed.append([Vector3((q % 4 - 1.5) * w * 0.2, 0.55 + 0.5 * (q % 3), (q / 4 - 1) * d * 0.27), Vector3(1.3, 1.1 + (q % 3), 1.3), [WOOD, Color(0.86, 0.72, 0.36), WOOD.darkened(0.2)][q % 3], null])

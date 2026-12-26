@@ -75,7 +75,7 @@ func _many(m: Mesh, code: String) -> MultiMesh:
 	mm.visible_instance_count = 0
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.custom_aabb = AABB(Vector3(-1100, -40, -1000), Vector3(1900, 260, 1900))
+	mi.custom_aabb = AABB(Vector3(-1100, -40, -1000), Vector3(2300, 260, 2200))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var sh := Shader.new()

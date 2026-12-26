@@ -91,6 +91,7 @@ var _rail_sounds: Array[AudioStreamPlayer3D] = []
 var _jet_sound: AudioStreamPlayer3D
 var _river_mat: ShaderMaterial
 var country: Country
+var airport: Airport
 var _lift := 0.0                  # how far above the ground the camera looks
 var _loose: Array[RigidBody3D] = []     # tunnel and pipe bits
 var _things: Array[RigidBody3D] = []    # furniture
@@ -252,6 +253,18 @@ func _ready() -> void:
 		if size > 0.8:
 			sfx.play("collapse_rumble", p, 0.0, 1.1, 0.4)
 			add_trauma(0.35 * clampf(120.0 / maxf(p.distance_to(cam.global_position), 1.0), 0.2, 1.0)))
+	airport = Airport.new()
+	airport.life = city
+	airport.terrain = terrain
+	airport.buildings = buildings
+	airport.fires = fires
+	airport.fx = fx
+	airport.sfx = sfx
+	airport.props = props
+	airport.crash = detonate
+	add_child(airport)
+	airport.setup()
+	airport.splash.connect(_sea_splash)
 	_wire_up()
 	grid.spark.connect(func(p: Vector3): sfx.play("spark_zap", p, -6.0, 1.0, 0.12, 0.2))
 	grid.went_dark.connect(func(p: Vector3, _w: String): sfx.play("power_down", p, -8.0, 0.8, 2.0, 0.05))
@@ -1025,6 +1038,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 	people.blast(c, r)
 	railway.blast(c, r, terrain.solid_at)
 	park.blast(c, r)
+	airport.blast(c, r)
 	_loose.append_array(metro.blast(c, r))
 	_loose.append_array(utilities.blast(c, r, terrain.solid_at))
 	for w in waters:
@@ -1446,12 +1460,13 @@ func _process(dt: float) -> void:
 		target.x = lerpf(target.x, m.x, w)
 		target.z = lerpf(target.z, m.z, w)
 	target += move * real_dt * dist * 0.6
-	target.x = clampf(target.x, -1000, 600)
-	target.z = clampf(target.z, -920, 700)
+	target.x = clampf(target.x, -1000, 1010)
+	target.z = clampf(target.z, -920, 740)
 	var ground := maxf(City.height(target.x, target.z), 0.0)
 	target.y = lerpf(target.y, ground + _lift, 1.0 if _quit_at < INF else 1.0 - exp(-4.0 * real_dt))
 	people.focus = target
 	metro.focus = target
+	airport.focus = target
 	if metro.peel > 0:
 		_clear_street()
 	railway.focus = target

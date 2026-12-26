@@ -94,7 +94,7 @@ func the_map() -> void:
 func driving() -> void:
 	var c := await fresh(7.4)
 	var k: Country = c.country
-	check("country roads lead into the city", k.gates.size() == 4, "%d" % k.gates.size())
+	check("country roads lead into the city", k.gates.size() == 5, "%d" % k.gates.size())
 	check("cars stand in front of the houses", k.cars.size() > 40, "%d" % k.cars.size())
 	c.target = Vector3(-560, 0, 30)
 	var went := {}

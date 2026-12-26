@@ -71,6 +71,19 @@ vec3 yard(vec2 p, float n, float w) {
 
 vec3 asphalt(float n) { return lin(vec3(0.27, 0.29, 0.33)) * (0.88 + 0.24 * n); }
 
+// Metres to the edge of the runway and the taxiway (minus: on them), as airport.gd lays them out. The map only has a
+// pixel every 2 m, which is too coarse for the bends.
+float paved(vec2 p) {
+	vec2 r = abs(p - vec2(565.0, 690.0)) - vec2(427.0, 20.0);
+	float taxi = abs(p.y - 620.0);
+	if (p.x < 280.0) {
+		taxi = abs(length(p - vec2(280.0, 655.0)) - 35.0);
+	} else if (p.x > 940.0) {
+		taxi = abs(length(p - vec2(940.0, 655.0)) - 35.0);
+	}
+	return min(max(r.x, r.y), taxi - 10.0);
+}
+
 // fields, woods, bare rock, country roads
 vec3 country(vec2 p, float high, float up, float n, float w) {
 	vec2 uv = (p + HALF) / (HALF * 2.0);
@@ -99,6 +112,9 @@ vec3 country(vec2 p, float high, float up, float n, float w) {
 		c = lin(vec3(0.60, 0.61, 0.61)) * (0.92 + 0.14 * n) * (1.0 - 0.15 * smoothstep(0.485, 0.492, max(g.x, g.y)) * near);
 	} else if (kind == 9) {   // a pool
 		c = lin(vec3(0.30, 0.74, 0.86)) * (0.94 + 0.12 * n);
+	} else if (kind == 10) {  // runway: broad strips of asphalt, one paved next to the other
+		vec3 g = lin(vec3(0.33, 0.35, 0.38)) * (0.90 + 0.18 * n) * (1.0 - 0.10 * smoothstep(0.485, 0.495, abs(fract(p.y / 5.0) - 0.5)) * near);
+		c = mix(c, g, 1.0 - smoothstep(-0.12, 0.12, paved(p)));
 	} else if (kind == 7) {
 		c = lin(vec3(0.72, 0.66, 0.55)) * (0.86 + 0.26 * n);
 	} else {                  // the higher and the steeper, the more rock looks out
