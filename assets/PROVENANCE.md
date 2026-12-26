@@ -11,6 +11,7 @@
 | `media/crossing/target_A、B`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1007） | Apache-2.0（模型）；輸出為本專案自有 |
 | `media/crossing/target_district.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1011） | Apache-2.0（模型）；輸出為本專案自有 |
 | `media/crossing/target_island.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1616） | Apache-2.0（模型）；輸出為本專案自有 |
+| `media/crossing/target_park.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 2323） | Apache-2.0（模型）；輸出為本專案自有 |
 | 地面格線 | shader（`scripts/ground.gdshader`） | 本專案自有 |
 | 煙塵、碎屑、爆炸光 | CPUParticles3D／程式 | 本專案自有 |
 

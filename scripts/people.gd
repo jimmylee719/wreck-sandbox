@@ -8,6 +8,7 @@ extends Node3D
 ## on the platform, in through the doors, and out again somewhere else.
 
 signal scream(pos: Vector3)
+signal splash(pos: Vector3)
 
 const PAVE := 7.3                # middle of the pavement, from the middle of the street
 const NEAR := 105.0              # they live this close to where the player looks
@@ -16,7 +17,7 @@ const TOTAL := 190               # at the busiest time of day
 const RIDERS := 56               # so many start out on the trains
 const UNDER := 85                # and so many more are kept for the metro station one can look into
 
-enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE }
+enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE, SWIM }
 
 class Person:
 	var node: MeshInstance3D
@@ -45,8 +46,10 @@ class Person:
 	var road: Land.Road          # out in the country: along this road,
 	var along := Vector3.ZERO    # x: metres, y: which way, z: which side of it
 	var field: Rect2             # or at work in this field
+	var fun := -1                # at the funfair: what they are at (Park.FUN)
+	var tries := 0
 	func on_ground() -> bool:
-		return state not in [4, 7, 10] and floor_y < 2.0 and floor_y > -1.5
+		return state not in [4, 7, 10, 12] and floor_y < 3.5 and floor_y > -1.5
 
 var life: CityLife
 var buildings: Buildings
@@ -58,6 +61,7 @@ var out := 0                     # and so many are
 var entered := 0                 # have gone in at a door / come out of one
 var left_home := 0
 var traffic: Traffic
+var park: Park
 var terrain: DigTerrain
 var focus := Vector3.ZERO        # where the player looks
 var list: Array[Person] = []
@@ -230,6 +234,8 @@ func _along_lane(p: Person, dt: float, think: bool) -> void:
 
 ## Comes into the picture on some pavement, at least `far` metres from where the player looks.
 func _arrive(p: Person, far: float) -> bool:
+	if Park.near(focus) and randf() < 0.85 and _visit(p, far):
+		return true
 	if _outside(focus):
 		return _stroll(p, far)
 	if (railway.service or metro.service) and randf() < 0.05 + 0.12 * life.busy(CityLife.RAIL) and _wait_somewhere(p, far):
@@ -267,7 +273,7 @@ func _stands(b: int) -> bool:
 	return c.out != Vector3.ZERO and (not buildings.real.has(c) or Buildings.unhurt(buildings.real[c]))
 
 func _count() -> void:
-	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()) * (0.24 if _outside(focus) else 1.0))
+	wanted = roundi(TOTAL * lerpf(0.02, 1.0, life.crowd()) * ((0.85 if Park.near(focus, 50.0) and life.fair() else 0.24) if _outside(focus) else 1.0))
 	out = list.reduce(func(n, p): return n + (0 if p.state in [AWAY, ABOARD] or p.floor_y < -3.0 else 1), 0)
 
 ## Nobody sees the people in a closed station, so there are none. Once one can look in, they have been there all along.
@@ -519,6 +525,8 @@ func _physics_process(dt: float) -> void:
 					_throw(p, Vector3.ZERO)
 			ROUTE:
 				_follow(p, dt, think)
+			SWIM:
+				_swim(p, dt)
 			LANE:
 				_along_lane(p, dt, think)
 			PLATFORM:
@@ -557,7 +565,7 @@ func _ground(p: Person, at: Vector3) -> int:
 	_ray.to = Vector3(at.x, p.floor_y - 1.4, at.z)
 	var h := get_world_3d().direct_space_state.intersect_ray(_ray)
 	if h.is_empty():
-		if not terrain.solid_at(p.pos + Vector3(0, p.floor_y - 1.0, 0)):      # nothing underfoot any more
+		if not _firm(p.pos + Vector3(0, p.floor_y - 1.0, 0)):      # nothing underfoot any more
 			_throw(p, Vector3.ZERO)
 			return 2
 		return 1
@@ -569,6 +577,10 @@ func _ground(p: Person, at: Vector3) -> int:
 		return 1
 	p.floor_y = h.position.y
 	return 0
+
+## Ground, or the deck of the pier.
+func _firm(at: Vector3) -> bool:
+	return terrain.solid_at(at) or park.holds(at)
 
 func _inside(at: Vector3) -> bool:
 	return City.building_at(at.x, at.z, 0.45) != null or Railway.blocked(at.x, at.z, 0.1) or Metro.blocked(at.x, at.z, 0.1)
@@ -603,6 +615,10 @@ func _nudge(p: Person) -> bool:
 	return true
 
 func _calm(p: Person) -> void:
+	if Park.within(p.pos.x, p.pos.z):
+		p.fun = -1
+		_amuse(p)
+		return
 	if _outside(p.pos):
 		_leave(p)
 		return
@@ -644,7 +660,7 @@ func blast(at: Vector3, r: float) -> void:
 			p.crossing = false
 			if randf() < 0.1:
 				scream.emit(p.pos)
-		elif d < 95.0 and p.state in [ROUTE, PLATFORM] and p.time >= 0.0 and p.aim != "board":
+		elif d < 95.0 and p.state in [ROUTE, PLATFORM] and (p.time >= 0.0 or p.aim == "fair") and p.aim != "board":
 			if p.st == null:     # on a doorstep
 				p.state = REACT
 				p.aim = ""
@@ -682,7 +698,15 @@ func _fly(p: Person) -> void:
 	var b := t.basis.orthonormalized()
 	p.node.global_transform = Transform3D(b.scaled(Vector3.ONE * p.node.scale.x), t.origin - b.y * 0.85)
 	p.node.set_instance_shader_parameter("pose", Vector4(p.phase, 0.9, 0.6, 0.0))      # arms and legs flail
-	if t.origin.y < -24.0:
+	if t.origin.y < City.SEA_Y - 0.2 and Land.shore(t.origin.x, t.origin.z) > 6.0:
+		p.body.queue_free()
+		p.body = null
+		p.state = SWIM
+		p.time = 0.0
+		p.floor_y = City.SEA_Y - 1.25
+		p.node.rotation = Vector3.ZERO
+		splash.emit(Vector3(p.pos.x, City.SEA_Y, p.pos.z))
+	elif t.origin.y < -24.0:
 		p.body.queue_free()
 		p.body = null
 		_leave(p)
@@ -703,6 +727,123 @@ func _fly(p: Person) -> void:
 		p.dir = away.normalized() if away.length() > 0.1 else Vector3.FORWARD
 		p.state = RISE
 		p.time = 0.0
+
+# ---------------------------------------------------------------- at the funfair
+
+## Turns up somewhere on the pier or on the way to it.
+func _visit(p: Person, far: float) -> bool:
+	if not life.fair():
+		return false
+	for i in 8:
+		var w: Array = Park.WAYS.pick_random()
+		var a: Vector2 = Park.PLACES[w[0]]
+		var q := a.lerp(Park.PLACES[w[1]], randf())
+		var at := Vector3(q.x, 0, q.y) + p.off * 1.6
+		var d := at.distance_to(focus)
+		if d > NEAR or d < far * 0.7 or not _firm(at + Vector3(0, -1, 0)):
+			continue
+		p.st = null
+		p.gate = null
+		p.dest = -1
+		p.crossing = false
+		p.hurry = false
+		p.field = Rect2()
+		p.road = null
+		p.fun = -1
+		_be_at(p, Vector3(at.x, Park.floor_at(at.x, at.z), at.z))
+		_amuse(p)
+		return true
+	return false
+
+## What next? Along the ways of the pier to the next ride, stall or view; in the evening back to town.
+func _amuse(p: Person) -> void:
+	var route: Array[Vector3] = []
+	if p.fun >= 0:               # first back the way they came
+		var s: Array = Park.FUN[p.fun][1]
+		for i in range(s.size() - 1, -1, -1):
+			route.append(Vector3(s[i].x, Park.DECK + s[i].y, s[i].z) + p.off * 0.5)
+	var from: int = Park.FUN[p.fun][0] if p.fun >= 0 else Park.nearest_place(p.pos)
+	p.aim = "home"
+	p.fun = -1
+	p.state = ROUTE
+	p.time = 0.0
+	p.tries = 0
+	if life.fair() and randf() > 0.06:
+		for i in 6:
+			var f := randi() % Park.FUN.size()
+			var way := Park.steps(from, f, p.off)
+			if way.all(func(q): return _firm(Vector3(q.x, -1, q.z))):
+				p.fun = f
+				p.aim = "fair"
+				route.append_array(way)
+				break
+	if p.aim == "home":
+		for i in Park.way(from, 0):
+			route.append(Park._stand(Park.PLACES[i]) + p.off * 1.6)
+	p.route = route
+
+## They have got there: on to the ride if it is waiting, or just look for a while.
+func _enjoy(p: Person) -> void:
+	if p.fun < 0:
+		_amuse(p)
+		return
+	var f: Array = Park.FUN[p.fun]
+	p.dir = (f[2] as Vector3).normalized()
+	p.route = [Vector3(p.pos.x, p.floor_y, p.pos.z)] as Array[Vector3]
+	p.tries += 1
+	if park.boarding(f[3]) and randf() < 0.6:
+		_leave(p)
+		p.time = -randf_range(15.0, 40.0)
+	elif p.tries > (10 if f[3] in ["wheel", "coaster", "ship", "carousel"] else 2):
+		_amuse(p)
+	else:
+		p.time = -randf_range(2.0, 7.0)
+
+## In the sea: they wave, and swim ashore.
+func _swim(p: Person, dt: float) -> void:
+	p.dir = -p.pos.normalized()
+	p.phase += dt * 5.0
+	p.pos += p.dir * dt * 0.9
+	p.floor_y = City.SEA_Y - 1.2 + sin(p.phase * 0.5) * 0.1
+	var bed := City.height(p.pos.x, p.pos.z)
+	if bed > p.floor_y:
+		p.floor_y = bed
+		p.fear = p.pos - p.dir * 6.0
+		p.state = RUN
+		p.time = 0.0
+	_show(p, 0.4, 1.0 if fposmod(p.phase, 9.0) < 5.0 else 0.2)
+
+## Somebody is thrown out of a ride.
+func toss(from: Vector3, vel: Vector3) -> void:
+	for p in list:
+		if p.state == AWAY:
+			p.pos = Vector3(from.x, 0, from.z)
+			p.floor_y = from.y - 0.95
+			p.fear = from
+			p.st = null
+			p.aim = ""
+			p.node.visible = true
+			_throw(p, vel)
+			if randf() < 0.4:
+				scream.emit(from)
+			return
+
+## Something big comes along: out of its way.
+func flee(at: Vector3, r: float) -> void:
+	last_blast = clock
+	for p in list:
+		if p.pos.distance_to(at) > r or p.st != null and p.state == ROUTE:
+			continue
+		if p.state == RUN:
+			p.fear = at
+		elif p.state in [WALK, WAIT, LANE, ROUTE]:
+			p.fear = at
+			p.state = REACT
+			p.aim = ""
+			p.time = 0.0
+			p.crossing = false
+			if randf() < 0.08:
+				scream.emit(p.pos)
 
 # ---------------------------------------------------------------- taking the train
 
@@ -786,7 +927,9 @@ func _wait_somewhere(p: Person, far: float) -> bool:
 
 ## Walks from place to place. Heights in between follow the line, so stairs work by themselves.
 func _follow(p: Person, dt: float, think: bool) -> void:
-	if p.time < 0.0:             # still in the train, waiting to get out
+	if p.time < 0.0:             # still in the train, waiting to get out (or looking at the sea)
+		if p.aim == "fair":
+			_show(p, 0.0, 0.0)
 		return
 	if not p.node.visible:
 		p.node.visible = true
@@ -794,8 +937,17 @@ func _follow(p: Person, dt: float, think: bool) -> void:
 		p.node.reset_physics_interpolation()
 	if think and _drops(p):
 		return
-	if think and p.st == null and not terrain.solid_at(p.pos + p.dir * 0.6 + Vector3(0, -1, 0)):
-		_calm(p)                 # a hole in front of the door
+	if think and p.st == null and not _firm(p.pos + p.dir * 0.6 + Vector3(0, -1, 0)):
+		if not _firm(p.pos + Vector3(0, -1, 0)):
+			_throw(p, Vector3.ZERO)
+		elif p.aim == "fair":
+			p.fear = p.pos + p.dir * 4.0
+			p.state = RUN
+			p.time = 0.0
+		else:
+			_calm(p)             # a hole in front of the door
+		return
+	if think and p.aim == "fair" and not park.loose.is_empty() and _ground(p, p.pos) == 2:
 		return
 	var to := p.route[0] - Vector3(p.pos.x, p.floor_y, p.pos.z)
 	var flat := Vector2(to.x, to.z).length()
@@ -849,6 +1001,16 @@ func _done(p: Person) -> void:
 			else:                # just missed it
 				p.aim = "wait"
 				p.route = [p.st.place()] as Array[Vector3]
+		"fair":
+			_enjoy(p)
+		"home":                  # back in town
+			p.aim = ""
+			p.floor_y = 0.0
+			p.time = 0.0
+			p.dest = life.place_near(p.pos)
+			p.corner = corner_of(p.pos)
+			p.goal = p.corner
+			p.state = WALK
 		"in":
 			entered += 1
 			_leave(p)

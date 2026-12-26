@@ -55,6 +55,7 @@ static func plan() -> void:
 	_farms(rng)
 	_harbour(rng)
 	_span()
+	Park.plan()
 
 # ---------------------------------------------------------------- the suburb
 

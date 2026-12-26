@@ -121,6 +121,8 @@ static func ground_kind(p: Vector3) -> int:
 static func building_at(x: float, z: float, margin: float) -> Building:
 	for b: Building in by_block.get(block_of(x, z), []):
 		if b.rect(margin).has_point(Vector2(x, z)):
+			if b.works >= Works.PIER and b.works != Works.STALL:      # one walks on it, under it or round its legs
+				continue
 			if b.works in [Works.BRICK, Works.TIMBER] and b.out != Vector3.ZERO:      # the arcade in front is open
 				var in_front := (Vector3(x, 0, z) - b.pos).dot(b.out) - (absf(b.out.dot(b.size())) * 0.5 - b.bay - 0.4)
 				if in_front > 0.0:

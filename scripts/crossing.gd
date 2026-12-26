@@ -32,6 +32,7 @@ var props: Array[RigidBody3D] = []     # cars, lamps, trees: fixed ones let go w
 var traffic: Traffic
 var people: People
 var railway: Railway
+var park: Park
 var fx: Fx
 var blast_fx: BlastFx
 var sfx: Sfx
@@ -163,7 +164,17 @@ func _ready() -> void:
 	railway.traffic = traffic
 	add_child(railway)
 	railway.setup()
+	park = Park.new()
+	park.life = city
+	park.buildings = buildings
+	park.terrain = terrain
+	park.traffic = traffic
+	park.railway = railway
+	park.scenery = scenery
+	add_child(park)
 	people = People.new()
+	people.park = park
+	park.people = people
 	people.life = city
 	people.buildings = buildings
 	people.railway = railway
@@ -171,11 +182,23 @@ func _ready() -> void:
 	people.terrain = terrain
 	people.traffic = traffic
 	add_child(people)
+	park.setup()
 	people.setup()
 	traffic.people = people
 	country.people = people
 	traffic.honk.connect(func(p: Vector3): sfx.play("car_horn", p, -8.0, 1.0, 0.5, 0.15))
 	traffic.screech.connect(func(p: Vector3): sfx.play("tyre_screech", p, -6.0, 1.0, 0.25, 0.12))
+	people.splash.connect(func(p: Vector3): _sea_splash(p, 0.7))
+	park.shriek.connect(func(p: Vector3): sfx.play("scream", p, -14.0, 1.15, 1.2, 0.2))
+	park.freed.connect(func(what: String, p: Vector3):
+		sfx.play("cable_creak", p, 4.0, 0.6 if what == "wheel" else 0.9, 0.1)
+		sfx.play("concrete_break", p, 0.0, 0.7, 0.1))
+	park.crash.connect(func(p: Vector3, power: float):
+		fx.puff(p, clampf(power * 0.25, 0.8, 3.0), 10, power > 6.0)
+		sfx.play("concrete_break", p, clampf(power - 6.0, -8.0, 3.0), 0.75, 0.1)
+		if power > 5.0:
+			sfx.play("collapse_rumble", p, 1.0, 0.9, 0.4)
+			add_trauma(clampf(power * 0.05, 0.2, 0.7) * clampf(140.0 / maxf(p.distance_to(cam.global_position), 1.0), 0.15, 1.0)))
 	people.scream.connect(func(p: Vector3): sfx.play("scream", p, -10.0, 1.05, 0.35, 0.22))
 	sfx.make_loop("city_street", self, -20.0)
 	for tr in railway.trains:
@@ -249,7 +272,7 @@ func _parse_args() -> void:
 		var v := a.get_slice("=", 1)
 		if a.begins_with("--drop="):
 			var p := v.get_slice("@", 0).split_floats(",")
-			_drops.append([float(v.get_slice("@", 1)), Vector3(p[0], 0, p[1]), int(p[2])])
+			_drops.append([float(v.get_slice("@", 1)), Vector3(p[0], Park.DECK if Park.on_deck(p[0], p[1]) else 0.0, p[1]), int(p[2])])
 		elif a.begins_with("--shot="):
 			_shots.append([float(v.get_slice("@", 1)), v.get_slice("@", 0)])
 		elif a.begins_with("--cam="):
@@ -473,7 +496,7 @@ func _street_things() -> Array:
 			MeshUtil.cached("box_far%d" % c, func(st: SurfaceTool): MeshUtil.add_box(st, Vector3.ZERO, Vector3(6.05, 2.5, 2.42), WorksOut.BOXES[c].darkened(0.05))))
 	for b in Outskirts.boxes:
 		scenery.add("box", "box%d" % b[2], b[0], b[1])
-	for k in 3:
+	for k in 4:
 		scenery.add_mesh("fence%d" % k, _fence_mesh(k))
 	for f in Outskirts.fences:
 		scenery.add("fence", "fence%d" % f[2], f[0], f[1])
@@ -656,6 +679,12 @@ func _fence_mesh(kind: int) -> ArrayMesh:
 					MeshUtil.add_box(st, Vector3((k - 3.5) * l / 8.0, 0.55, 0), Vector3(l / 8.0 - 0.1, 1.1 + 0.05 * (k % 2), 0.06), Color(0.93, 0.92, 0.88) if k % 2 == 0 else Color(0.87, 0.86, 0.82))
 				for y: float in [0.3, 0.85]:
 					MeshUtil.add_box(st, Vector3(0, y, 0.06), Vector3(l, 0.1, 0.06), Color(0.80, 0.78, 0.74))
+			3:                   # along the edge of the pier
+				for k in 3:
+					MeshUtil.add_box(st, Vector3((k - 1) * l * 0.5, 0.55, 0), Vector3(0.14, 1.1, 0.14), Color(0.95, 0.95, 0.92))
+				for y: float in [0.4, 0.75]:
+					MeshUtil.add_box(st, Vector3(0, y, 0), Vector3(l, 0.07, 0.07), Color(0.95, 0.95, 0.92))
+				MeshUtil.add_box(st, Vector3(0, 1.12, 0), Vector3(l + 0.06, 0.1, 0.2), WorksPark.TEAL)
 	)
 
 func _lamp_mesh() -> ArrayMesh:
@@ -823,6 +852,11 @@ func _wire_up() -> void:
 					traffic.dark[at] = true)
 	grid.connect_load("railway", Vector3(Railway.X, 8, 0), "cross", func(on: bool): railway.set_power(0, on))
 	grid.connect_load("railway", Vector3(-Railway.X, 8, 0), "feed", func(on: bool): railway.set_power(1, on))
+	grid.connect_load("park", Vector3(280, 1, 0), "east", func(on: bool):
+		park.set_power(on)
+		for b in City.buildings.slice(City.in_town_count):
+			if b.works >= Works.PIER:
+				buildings.set_lit(b, on))
 	grid.connect_load("metro", Vector3(0, -5, 6), "cross", func(on: bool): metro.set_power(on))
 	for side in ["north", "east", "south"]:      # only to ask whether the electricity still gets there
 		grid.connect_load(side, Vector3.ZERO, side, func(_on: bool): pass)
@@ -899,6 +933,14 @@ func detonate(p: Vector3, r: float) -> void:
 	add_trauma((0.45 + r * 0.05) * clampf(160.0 / maxf(p.distance_to(cam.global_position), 1.0), 0.15, 1.0))
 	hit_stop(0.06 + r * 0.006)
 
+## Is there ground (or the deck of the pier) at `p`?
+func _firm(p: Vector3) -> bool:
+	return park.solid(p)
+
+func _sea_splash(p: Vector3, power: float) -> void:
+	waters[0].splash(Vector3(p.x, City.SEA_Y, p.z), power)
+	sfx.play("water_splash", p, -5.0 + power * 3.0, clampf(1.3 - power * 0.3, 0.6, 1.2), 0.09, 0.12)
+
 ## The hole is there: now everything on it, in it and around it reacts. Spread over a few ticks,
 ## so that a big blast does not freeze the picture.
 func _on_carved(c: Vector3, r: float) -> void:
@@ -913,6 +955,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 			people.fill(h)
 	people.blast(c, r)
 	railway.blast(c, r, terrain.solid_at)
+	park.blast(c, r)
 	_loose.append_array(metro.blast(c, r))
 	_loose.append_array(utilities.blast(c, r, terrain.solid_at))
 	for w in waters:
@@ -934,7 +977,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 		if near < r * 1.7:
 			s.explode(c, 520.0 * r, r * 1.6)
 			await get_tree().physics_frame
-		s.undermine(terrain.solid_at, c, r)
+		s.undermine(_firm, c, r)
 		for p in s.pieces:       # the pressure wave takes the windows
 			if p.glass and is_instance_valid(p):
 				var d := p.global_position.distance_to(c) / r
@@ -948,7 +991,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 			continue
 		var off := b.global_position - c
 		var d := off.length()
-		var held := terrain.solid_at(b.global_position + Vector3(0, -1.0, 0))
+		var held := _firm(b.global_position + Vector3(0, -1.0, 0))
 		if b.freeze and b.has_meta("tree"):
 			var h := _root_hold(b.global_position)
 			if d < r * 1.15 or h[0] < 0.55:
@@ -973,7 +1016,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 	cost[2] = Time.get_ticks_usec() - t0
 	await get_tree().physics_frame
 	t0 = Time.get_ticks_usec()
-	if c.y < r * 0.5:      # a bomb on a roof throws no road about
+	if c.y < r * 0.5 and Land.shore(c.x, c.z) < 2.0:      # a bomb on a roof or on the pier throws no road about
 		blast_fx.rubble(c, r, City.ground_kind, terrain.solid_at)
 	cost[3] = Time.get_ticks_usec() - t0
 	reacting -= 1
@@ -1105,9 +1148,10 @@ func _key(k: Key) -> float:
 ## Things falling into the water splash.
 func _splashes(dt: float) -> void:
 	var wet: Array[WaterMain] = waters.filter(func(w): return not w.pools.is_empty())
-	if wet.is_empty():
+	var sea := park.hurt
+	if wet.is_empty() and not sea:
 		return
-	var lists: Array = [props, blast_fx.chunks, _loose, _things, railway.loose]
+	var lists: Array = [props, blast_fx.chunks, _loose, _things, railway.loose, park.loose]
 	for tr in metro.trains:
 		lists.append(tr.cars)
 	for tr in railway.trains:
@@ -1116,7 +1160,16 @@ func _splashes(dt: float) -> void:
 		lists.append(s.dynamic)
 	for l in lists:
 		for b in l:
-			if is_instance_valid(b) and not b.freeze and not b.sleeping and wet.any(func(w): return w.dip(b, dt)):
+			if not is_instance_valid(b) or b.freeze or b.sleeping:
+				continue
+			if sea:
+				var p: Vector3 = b.global_position
+				var v: Vector3 = b.linear_velocity
+				if v.y < -2.5 and p.y < City.SEA_Y and p.y - v.y * dt >= City.SEA_Y and Land.shore(p.x, p.z) > 4.0:
+					b.linear_velocity = v * 0.5
+					_sea_splash(p, clampf(-v.y / 9.0 * pow(b.mass, 0.25), 0.5, 3.0))
+					continue
+			if wet.any(func(w): return w.dip(b, dt)):
 				sfx.play("water_splash", b.global_position, -4.0, clampf(1.25 - b.mass * 0.012, 0.6, 1.2), 0.09, 0.12)
 
 func _physics_process(dt: float) -> void:
@@ -1157,7 +1210,7 @@ func _process(dt: float) -> void:
 	pitch = clampf(pitch + (_key(KEY_DOWN) - _key(KEY_UP)) * real_dt * 0.8, deg_to_rad(-85), deg_to_rad(-8))
 	var move := Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W)).rotated(Vector3.UP, yaw)
 	target += move * real_dt * dist * 0.6
-	target.x = clampf(target.x, -1000, 520)
+	target.x = clampf(target.x, -1000, 600)
 	target.z = clampf(target.z, -920, 700)
 	var ground := maxf(City.height(target.x, target.z), 0.0)
 	target.y = lerpf(target.y, ground + _lift, 1.0 if _quit_at < INF else 1.0 - exp(-4.0 * real_dt))

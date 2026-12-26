@@ -42,6 +42,7 @@ func swapping() -> void:
 	check("a district full of buildings", all.size() > 400, "buildings=%d" % all.size())
 	var clash := 0
 	for a in all:
+		if a.works >= Works.PIER: continue      # the rides stand on the pier, test_park looks at them
 		if City.ground_kind(a.pos) != 2: clash += 1
 		for b: City.Building in City.by_block[a.block]:
 			if a != b and a.rect(0.0).intersects(b.rect(0.0)): clash += 1
@@ -69,7 +70,7 @@ func swapping() -> void:
 	check("the middle did not notice", Buildings.unhurt(c.towers[0]) and Buildings.unhurt(c.towers[1]))
 	var air := 0
 	for i in c.scenery.items:
-		if i.standing() and not (i.kind == "box" and i.at.y > 1.0) and not c.terrain.solid_at(i.at + Vector3(0, -1.0, 0)): air += 1      # containers stand on one another
+		if i.standing() and not (i.kind == "box" and i.at.y > 1.0) and not c.park.solid(i.at + Vector3(0, -1.0, 0)): air += 1      # containers stand on one another
 	check("no lamp, tree or light is left hanging over the hole", air == 0, "in the air=%d" % air)
 	var twice: int = all.filter(func(x): return c.buildings.real.has(x) == c.buildings._bodies.has(x)).size()
 	check("every building is there exactly once", twice == 0, "wrong=%d" % twice)

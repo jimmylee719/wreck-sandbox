@@ -95,7 +95,7 @@ func _draw_plans() -> void:
 		var b: City.Building = by_key[keys[i]][0]
 		done[i] = Works.plan(b.works, b.local_bays(), b.floors, b.bay, b.storey)
 		drawn[i] = Works.bake(done[i])
-		plain[i] = Works.bake(done[i], 0.0 if b.works == Works.SITE else 0.35)
+		plain[i] = Works.bake(done[i], 0.0 if b.works == Works.SITE else 0.1 if b.works in [Works.COASTER, Works.GATE] else 0.35)
 	, keys.size())
 	WorkerThreadPool.wait_for_group_task_completion(task)
 	var m := ShaderMaterial.new()
@@ -121,8 +121,8 @@ func _draw_plans() -> void:
 func _paint(b: City.Building) -> void:
 	if b.works != Works.RC:
 		for q in 2:
-			_drawn[b][q].set_instance_shader_parameter("wall", Color(b.wall, share(b)))
-			_drawn[b][q].set_instance_shader_parameter("trim", b.stripe)
+			_drawn[b][q].set_instance_shader_parameter("wall", Vector4(b.wall.r, b.wall.g, b.wall.b, share(b)))
+			_drawn[b][q].set_instance_shader_parameter("trim", Vector4(b.stripe.r, b.stripe.g, b.stripe.b, 1.0))
 		return
 	var i := b.seed - 1
 	_mm.set_instance_color(i, Color(b.wall, share(b)))
@@ -144,12 +144,11 @@ func _show(b: City.Building, on: bool) -> void:
 		_roof.set_instance_transform(_roof_at[b] + k, Transform3D(Basis.from_scale(r[1]), b.pos + Vector3(0, s.y, 0) + r[0]) if on else gone)
 	if on:
 		var body := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = s
-		cs.shape = bs
-		cs.position.y = s.y * 0.5
-		body.add_child(cs)
+		if b.works > Works.PIER or (b.works == Works.PIER and b.local_bays().x == 3):      # one can get in between its parts
+			for q: Works.Part in plans[b.key()].parts:
+				_shape(body, q.size, Transform3D(b.basis()) * Transform3D(q.turn, q.pos))
+		else:
+			_shape(body, s, Transform3D(Basis.IDENTITY, Vector3(0, s.y * 0.5, 0)))
 		body.position = b.pos
 		body.set_meta("building", b)
 		add_child(body)
@@ -158,6 +157,14 @@ func _show(b: City.Building, on: bool) -> void:
 		_bodies[b].queue_free()
 		_bodies[b].process_mode = Node.PROCESS_MODE_DISABLED      # out of the way at once, not at the end of the frame
 		_bodies.erase(b)
+
+static func _shape(body: Node3D, size: Vector3, at: Transform3D) -> void:
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.transform = at
+	body.add_child(cs)
 
 # ---------------------------------------------------------------- swapping
 

@@ -123,7 +123,7 @@ func passengers() -> void:
 			was[[p]] = p.floor_y < -5.0 and p.node.visible and p.state == People.ROUTE or (was.get([p]) == true and p.state == People.ROUTE)
 		if i % 60 == 0:
 			for p in below.call():
-				if absf(p.pos.x) > 8.3 and absf(p.pos.z - 9.0) > 1.1: walls.append(p.pos)
+				if absf(p.pos.x) > 8.3 and absf(p.pos.z - p.st.hall.exit) > 1.1: walls.append(p.pos)
 				if absf(p.floor_y - Metro.PLATFORM) < 0.1 and absf(p.pos.x) > 3.65 and p.aim != "board" and p.time > 1.5 and p.state == People.PLATFORM: walls.append(p.pos)
 	check("people get on the metro", went.size() > 3, "%d" % went.size())
 	check("and get off", came.size() > 3, "%d" % came.size())

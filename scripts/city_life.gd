@@ -191,8 +191,14 @@ func busy(how: int) -> float:
 func lights(b: int) -> float:
 	if force >= 0.0:
 		return force
+	if City.buildings[b].works >= Works.PIER:      # the bulbs of the funfair
+		return 1.0 if fair() or hour < 0.5 else 0.0
 	var share := clampf(_between(_awake[off()][b], hour) / room[b] * (3.4 if use[b] == HOME else 1.6), 0.0, 0.92)
 	return maxf(share, 0.55 if use[b] == SHOP and hour > 9.0 and hour < 22.5 else 0.015)
+
+## Is the funfair open?
+func fair() -> bool:
+	return hour >= 10.0 and hour < 23.5
 
 ## How many people are about, compared with the busiest moment (0..1).
 func crowd() -> float:

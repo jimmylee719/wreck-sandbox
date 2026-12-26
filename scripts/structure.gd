@@ -277,7 +277,7 @@ func _room_mesh(p: Piece, empty: bool) -> ArrayMesh:
 
 ## Steel bars that stick out of broken concrete.
 func _bars(p: Piece) -> void:
-	if _bared > 90 or p.has_meta("bars") or works in [Works.STEEL, Works.BRICK, Works.HALL, Works.TIMBER, Works.DEPOT, Works.MILL, Works.TANK, Works.SILO, Works.CRANE, Works.SHIP, Works.ARCH, Works.STONE] or p.skin or p.kind == WALL and p.part == null:
+	if _bared > 90 or works >= Works.PIER or p.has_meta("bars") or works in [Works.STEEL, Works.BRICK, Works.HALL, Works.TIMBER, Works.DEPOT, Works.MILL, Works.TANK, Works.SILO, Works.CRANE, Works.SHIP, Works.ARCH, Works.STONE] or p.skin or p.kind == WALL and p.part == null:
 		return
 	_bared += 1
 	p.set_meta("bars", true)

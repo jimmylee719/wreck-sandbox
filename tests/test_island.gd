@@ -62,7 +62,7 @@ func the_map() -> void:
 			if not City.in_streets(r.pts[i].x, r.pts[i].y) and not r.bridges.any(func(b): return s > b[0] - 3 and s < b[1] + 3) and absf(City.height(r.pts[i].x, r.pts[i].y) - r.h[i]) > 0.7: off += 1
 	check("no road is too steep, all lie on the ground", steep < 0.18 and off == 0, "%.2f, %d" % [steep, off])
 	var bad := 0
-	var out := City.buildings.slice(City.in_town_count)
+	var out := City.buildings.slice(City.in_town_count).filter(func(b): return b.works < Works.PIER)      # the rides stand on the pier
 	for i in out.size():
 		for k in range(i + 1, out.size()):
 			if out[i].rect(0.3).intersects(out[k].rect(0.3)): bad += 1
@@ -103,10 +103,13 @@ func driving() -> void:
 	var jump := 0.0
 	var was := {}
 	var away := 0
+	var guests := {}      # cars from the city out in the country
 	for i in 60 * 70:
 		await physics_frame
 		if i % 6 == 0:
 			var on := k.cars.filter(func(a): return a.state != Country.PARKED)
+			for a in k.cars:
+				if not bodies.has(a.body): guests[a.body] = true
 			for a in on:
 				went[a.body] = true
 				if was.has(a.body): jump = maxf(jump, was[a.body].distance_to(a.pos))
@@ -117,7 +120,12 @@ func driving() -> void:
 			was = {}
 			for a in on: was[a.body] = a.pos
 	var into: int = c.traffic.cars.filter(func(a): return bodies.has(a.body)).size()
-	var from: int = k.cars.filter(func(a): return not bodies.has(a.body)).size()
+	for i in 60 * 120:      # few live in the city and work outside: wait for the first of them
+		if not guests.is_empty(): break
+		await physics_frame
+		for a in k.cars:
+			if not bodies.has(a.body): guests[a.body] = true
+	var from := guests.size()
 	check("people drive to work", went.size() > 6, "%d" % went.size())
 	check("some of them into the city", into > 0, "%d" % into)
 	check("and others out of it", from > 0, "%d" % from)

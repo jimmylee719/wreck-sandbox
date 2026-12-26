@@ -861,6 +861,39 @@ func hit(b: Node, force: float) -> void:
 			_break(o, Vector3.ZERO)
 			_settle()
 
+## The big wheel comes rolling through: a disc of radius `r` around `p`, `w` thick, takes along what it reaches.
+func mow(p: Vector3, axis: Vector3, r: float, w: float, v: Vector3) -> int:
+	var reach := []
+	var touched := false
+	for o in segs + pillars:
+		if o.body == null:
+			continue
+		var d: Vector3 = o.x.origin - p if o is Seg else o.pos + Vector3(0, 4, 0) - p
+		var side := d.dot(axis)
+		var far := (d - axis * side).length()
+		if absf(side) < w and far < r + 2.0 and d.dot(v) > 0.0:
+			reach.append(o)
+			touched = touched or far < r
+	if not touched:
+		return 0
+	for o in reach:
+		_break(o, v * 0.7 + Vector3(0, 1.5, 0))
+	_settle()
+	return reach.size()
+
+## The ends of a broken beam slip past each other: otherwise the pieces jam and stay up like an arch.
+func _slip(b: RigidBody3D) -> void:
+	var at := b.global_position
+	for g in segs:
+		if g.body != null and g.x.origin.distance_to(at) < 25.0:
+			b.add_collision_exception_with(g.body)
+	for e in _beams:
+		if e[0] != b and is_instance_valid(e[0]) and e[0].global_position.distance_to(at) < 25.0:
+			b.add_collision_exception_with(e[0])
+	for l in loose:
+		if is_instance_valid(l) and l != b and l.global_position.y > TOP - 2.0 and l.global_position.distance_to(at) < 25.0:
+			b.add_collision_exception_with(l)
+
 func _break(o, push: Vector3) -> void:
 	broken = true
 	if o is Pillar:
@@ -875,6 +908,7 @@ func _break(o, push: Vector3) -> void:
 		for q in o.parts:
 			var p := _assemble([[q, Transform3D.IDENTITY]], o.x, false)
 			_let_go(p)
+			_slip(p)
 			p.apply_central_impulse(push * p.mass)
 			p.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * p.mass * push.length() * 0.3)
 
@@ -927,6 +961,7 @@ func _fall(run: Array) -> void:
 	b.contact_monitor = true
 	b.max_contacts_reported = 6
 	_beams.append([b, run, Vector3.ZERO, 0.0])
+	_slip(b)
 	broken = true
 
 ## A falling beam breaks up where it lands.

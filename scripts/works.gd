@@ -5,10 +5,12 @@ class_name Works
 ## Everything is laid out with the street at -Z; the building is turned afterwards.
 
 enum { RC, CORE, TOWER, STEEL, BRICK, PRECAST, HALL, TIMBER, SITE, DECK,
-	HOUSE, DEPOT, MILL, TANK, SILO, STACK, CRANE, SHIP, ARCH, STONE, BEAMS }      # these are in works_out.gd
+	HOUSE, DEPOT, MILL, TANK, SILO, STACK, CRANE, SHIP, ARCH, STONE, BEAMS,      # these are in works_out.gd
+	PIER, WHEEL, COASTER, CAROUSEL, GALLEON, GATE, STALL }      # and these in works_park.gd
 const NAMES := ["rc", "core", "tower", "steel", "brick", "precast", "hall", "timber", "site", "deck",
-	"house", "depot", "mill", "tank", "silo", "stack", "crane", "ship", "arch", "stone", "beams"]
-const GEARS := [TANK, SILO, STACK, CRANE, SHIP, ARCH, STONE, BEAMS]      # nobody lives or works in these
+	"house", "depot", "mill", "tank", "silo", "stack", "crane", "ship", "arch", "stone", "beams",
+	"pier", "wheel", "coaster", "carousel", "galleon", "gate", "stall"]
+const GEARS := [TANK, SILO, STACK, CRANE, SHIP, ARCH, STONE, BEAMS, PIER, WHEEL, COASTER, CAROUSEL, GALLEON, GATE, STALL]      # nobody lives or works in these
 enum { POST, BEAM, BRACE, SKIN, GEAR }      # what a part does: carries down, spans, stops swaying, keeps the rain out, stands about
 const COLUMN := 0                # the same numbers as in structure.gd
 const SLAB := 1
@@ -153,7 +155,11 @@ static func plan(kind: int, bays: Vector2i, floors: int, bay: float, storey: flo
 		TIMBER: _timber(p)
 		SITE: _site(p)
 		DECK: _deck(p)
-		_: WorksOut.fill(p)
+		_:
+			if kind >= PIER:
+				WorksPark.fill(p)
+			else:
+				WorksOut.fill(p)
 	return p
 
 ## Number of blocks per storey, to keep a building breakable without stutter.
