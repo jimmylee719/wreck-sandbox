@@ -94,7 +94,8 @@ class Plan:
 		p.size = size
 		p.boxes = boxes
 		p.role = role
-		p.mass = [3.0, 6.0, 2.0][kind_]
+		var usual: float = [3.0, 6.0, 2.0][kind_]
+		p.mass = usual * clampf(size.x * size.y * size.z / [0.67, 2.7, 0.95][kind_], 0.4, 1.15)      # thin parts are lighter
 		parts.append(p)
 		return parts.size() - 1
 	func join(a: int, b: int, strength: float, rests := false) -> void:

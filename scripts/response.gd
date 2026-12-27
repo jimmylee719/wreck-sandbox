@@ -143,6 +143,12 @@ func trouble(c: Vector3, r: float, much: float) -> Incident:
 		heat += much
 	return n
 
+## Something heavy came down: nobody is hurt, but the works have a dent to fill.
+func dent(c: Vector3, r: float) -> void:
+	var n := report(c, r, false)
+	if n:
+		n.holes.append([c, r])
+
 func report(c: Vector3, r: float, hole := true) -> Incident:
 	if not enabled or Land.shore(c.x, c.z) > 25.0 and not Park.within(c.x, c.z):
 		return null

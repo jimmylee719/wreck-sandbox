@@ -160,7 +160,7 @@ func passable(at: Vector3, d: Vector3, from := 0.0, to := City.BLOCK) -> bool:
 		var b := h.collider as RigidBody3D
 		if b and not b.has_meta("driven") and not b.has_meta("person") and not b.has_meta("rail"):
 			heavy += b.mass
-	return heavy < 26.0
+	return heavy < 12.0
 
 func _edge(at: Vector3, d: Vector3) -> bool:
 	if not City.is_crossing(at + d * City.BLOCK):
@@ -428,6 +428,7 @@ func make(kind: String, base: Dictionary) -> Unit:
 	cs.shape = bs
 	cs.position.y = 0.3 + size.y * 0.5
 	u.body.add_child(cs)
+	Matter.make(u.body, "car" if kind == "police" else ("armour" if kind == "tank" else "lorry"))
 	var mi := MeshInstance3D.new()
 	u.body.add_child(mi)
 	if kind in Plant.KINDS:
@@ -623,6 +624,13 @@ func _ahead(u: Unit) -> float:
 				out = g
 				u.why = "car " + c.why
 				u.who = c
+		if u.v < 3.5 and c.v > 2.0 and c.dir.dot(u.dir) < 0.5:      # pulling out into the road: is somebody coming who will be there in a moment?
+			for soon: float in [0.6, 1.2]:
+				var then := at + c.dir * c.v * soon
+				if (then - u.pos).dot(u.dir) > 0.5 and _touch(u, line, then, c.dir, 2.2, 0.9) < u.half + 5.0:
+					out = minf(out, 0.0)
+					u.why = "car coming"
+					u.who = null
 	for b in traffic.cycles.rides if traffic.cycles else []:
 		if b.out and b.side < 1.2 and b.pos.distance_squared_to(u.pos) < reach and (b.pos - u.pos).dot(u.dir) > 0.5:
 			var g := _touch(u, line, b.pos, b.dir, 0.9, 0.3) - 0.5

@@ -53,6 +53,7 @@ class Person:
 	var tries := 0
 	var duty := false            # a firefighter, a policeman, a paramedic... (Response gives the orders)
 	var harm := false            # will not get up by himself
+	var high := 0.0              # the highest point of the flight
 	var act := ""                # what they do once they are where they were sent
 	var look := Vector3.INF      # facing this
 	var run := false
@@ -727,7 +728,7 @@ func _ground(p: Person, at: Vector3) -> int:
 			return 2
 		return 1
 	var b := h.collider as RigidBody3D
-	if b and not b.freeze and not b.has_meta("person") and b.linear_velocity.length() > 2.5 and b.mass > 0.6:
+	if b and not b.freeze and not b.has_meta("person") and b.linear_velocity.length() > 2.5 and b.mass * b.linear_velocity.length() > 0.6:
 		_throw(p, b.linear_velocity * 0.7 + Vector3.UP * 2.0)
 		return 2
 	if h.position.y > p.floor_y + 0.65 or h.position.y < p.floor_y - 1.0:
@@ -834,7 +835,6 @@ func blast(at: Vector3, r: float) -> void:
 func _throw(p: Person, vel: Vector3) -> void:
 	if p.body == null:
 		p.body = RigidBody3D.new()
-		p.body.mass = 0.8
 		p.body.angular_damp = 1.2
 		p.body.set_meta("person", true)
 		var cs := CollisionShape3D.new()
@@ -842,6 +842,8 @@ func _throw(p: Person, vel: Vector3) -> void:
 		bs.size = Vector3(0.5, 1.7, 0.36)
 		cs.shape = bs
 		p.body.add_child(cs)
+		Matter.make(p.body, "body")
+		p.high = p.floor_y
 		add_child(p.body)
 		p.body.global_transform = Transform3D(Basis(Vector3.UP, p.node.rotation.y), Vector3(p.pos.x, p.floor_y + 0.95, p.pos.z))
 		p.body.angular_velocity = Vector3(randf_range(-5, 5), randf_range(-3, 3), randf_range(-5, 5)) * minf(vel.length() / 6.0, 1.0)
@@ -858,6 +860,7 @@ func _fly(p: Person) -> void:
 	var t := p.body.global_transform
 	p.pos = Vector3(t.origin.x, 0, t.origin.z)
 	p.phase += 0.22
+	p.high = maxf(p.high, t.origin.y)
 	var b := t.basis.orthonormalized()
 	p.node.global_transform = Transform3D(b.scaled(Vector3.ONE * p.node.scale.x), t.origin - b.y * 0.85)
 	p.node.set_instance_shader_parameter("pose", Vector4(p.phase, 0.9, 0.6, 0.0))      # arms and legs flail
@@ -895,6 +898,8 @@ func _fly(p: Person) -> void:
 		p.dir = away.normalized() if away.length() > 0.1 else Vector3.FORWARD
 		p.state = RISE
 		p.time = 0.0
+		if p.high - t.origin.y > 8.0 and not p.duty:      # from that high up it hurts: the ambulance comes
+			p.harm = true
 
 # ---------------------------------------------------------------- at the funfair
 

@@ -109,6 +109,7 @@ func _new_body(r: Ride) -> void:
 	cs.shape = bs
 	cs.position.y = 0.6
 	r.body.add_child(cs)
+	Matter.make(r.body, "bike")
 	r.look = MeshInstance3D.new()
 	r.look.mesh = Fleet.civil(r.kind, r.col)
 	r.look.visibility_range_end = 260.0

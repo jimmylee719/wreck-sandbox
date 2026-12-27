@@ -11,6 +11,7 @@ var terrain: DigTerrain
 var metro: Metro
 var utilities: Utilities
 var water: WaterMain                   # under the middle street
+var forces: Forces                    # how loose things land, float and sink (C49)
 var waters: Array[WaterMain] = []      # one per east-west street
 var grid: PowerGrid
 var buildings: Buildings
@@ -161,6 +162,9 @@ func _ready() -> void:
 			c.queue_free()
 	blast_fx = BlastFx.new()
 	add_child(blast_fx)
+	forces = Forces.new()
+	add_child(forces)
+	forces.setup(self)
 	for w in waters:
 		w.mist = blast_fx.puff_mesh
 	for r in SIZES:
@@ -622,8 +626,8 @@ func _spill(at: Transform3D, room: int, push: Vector3) -> void:
 		_spills += 1
 		var t := Rooms.thing(room, i)
 		var b := RigidBody3D.new()
-		b.mass = clampf(t[1].x * t[1].y * t[1].z * 1.2, 0.3, 1.5)
 		_solid(b, (t[1] as Vector3).max(Vector3.ONE * 0.1) * 0.94, Vector3.ZERO)
+		Matter.make(b, "furniture")
 		var mi := MeshInstance3D.new()
 		mi.mesh = t[0]
 		b.add_child(mi)
@@ -729,7 +733,7 @@ const HIDDEN := Transform3D(Basis(Vector3(0.0001, 0, 0), Vector3(0, 0.0001, 0), 
 
 ## The body of a street lamp, tree... once a blast comes near.
 func _real(i: Scenery.Item) -> RigidBody3D:
-	var b := _body({"lamp": 3.0, "signal": 4.0, "tree": 6.0, "palm": 5.0, "box": 4.0, "fence": 2.0, "prop": 1.6}[i.kind], true)
+	var b := _body(1.0, true)
 	match i.kind:
 		"lamp":
 			_solid(b, Vector3(0.3, 6.4, 0.3), Vector3(0, 3.2, 0))
@@ -756,6 +760,7 @@ func _real(i: Scenery.Item) -> RigidBody3D:
 			var top := Beach.trunk_point(int(i.mesh.right(1)), 1.0) * i.size
 			_solid(b, Vector3(0.45, top.y * 0.5, 0.45), top * 0.25)
 			_solid(b, Vector3(0.45, top.y * 0.5, 0.45), Vector3(top.x * 0.6, top.y * 0.75, 0))
+	Matter.make(b, {"tree": "tree", "palm": "wood", "box": "sheet", "fence": "stone" if i.mesh in ["fence0", "fence5"] else "wood", "prop": "wood"}.get(i.kind, "steel"), clampf(Matter.of(b).volume * 0.35, 0.08, 2.5) if i.kind == "prop" else 0.0)
 	return b
 
 func _body(mass: float, fixed: bool) -> RigidBody3D:
@@ -781,6 +786,7 @@ func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
 	var b := _body(5.0, false)
 	for s in Fleet.SHAPE.get(kind, Fleet.SHAPE.sedan):
 		_solid(b, s[0], s[1])
+	Matter.make(b, "bike" if kind in ["moto", "scooter"] else ("lorry" if kind in ["semi", "bus", "garbage", "armored", "parcel"] else "car"))
 	var mi := MeshInstance3D.new()
 	mi.name = "Look"
 	mi.mesh = Fleet.civil(kind, col)
@@ -1093,7 +1099,7 @@ func trample(c: Vector3, r: float) -> void:
 				_uproot(b, out)
 			else:
 				b.freeze = false
-				b.apply_central_impulse((out + Vector3(0, 0.4, 0)) * b.mass * 5.0)
+				Matter.push(b, out + Vector3(0, 0.4, 0), 5.0)
 
 func detonate(p: Vector3, r: float) -> void:
 	bombs += 1
@@ -1193,12 +1199,10 @@ func _on_carved(c: Vector3, r: float) -> void:
 		var f := pow(maxf(0.0, 1.0 - d / (r * 2.2)), 1.3)
 		if f > 0.0:
 			var out := Vector3(off.x, 0, off.z).normalized()
-			b.apply_central_impulse((out * 0.7 + Vector3.UP) * b.mass * f * (7.0 + r * 1.2))
-			b.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-0.6, 0.6), randf_range(-1, 1)) * b.mass * f * 9.0)
+			Matter.push(b, out * 0.7 + Vector3.UP, f * (7.0 + r * 1.2), f * 4.0)
 	for b in blast_fx.chunks + _loose + _things:
 		if is_instance_valid(b) and b.global_position.distance_to(c) < r * 1.8:
-			b.sleeping = false
-			b.apply_central_impulse((b.global_position - c).normalized() * b.mass * 5.0)
+			Matter.push(b, (b.global_position - c).normalized(), 5.0)
 	_set_alight(c, r)
 	grid.refresh()      # a transformer box may have gone over
 	_show_lamps()
@@ -1492,10 +1496,10 @@ func _key(k: Key) -> float:
 ## Things falling into the water splash.
 func _splashes(dt: float) -> void:
 	var wet: Array[WaterMain] = waters.filter(func(w): return not w.pools.is_empty())
-	var sea := park.hurt
+	var sea := towers.any(func(s): return s._calm < 0.5 and not s.dynamic.is_empty() and Land.shore(s.position.x, s.position.z) > -40.0)
 	if wet.is_empty() and not sea:
 		return
-	var lists: Array = [props, blast_fx.chunks, _loose, _things, railway.loose, park.loose]
+	var lists: Array = [] if wet.is_empty() else [props, blast_fx.chunks, _loose, _things, railway.loose, park.loose]
 	for tr in metro.trains:
 		lists.append(tr.cars)
 	for tr in railway.trains:
@@ -1517,6 +1521,7 @@ func _splashes(dt: float) -> void:
 				if v.y < -2.5 and p.y < City.SEA_Y and p.y - v.y * dt * by >= City.SEA_Y and Land.shore(p.x, p.z) > 4.0:
 					b.linear_velocity = v * 0.5
 					_sea_splash(p, clampf(-v.y / 9.0 * pow(b.mass, 0.25), 0.5, 3.0))
+					forces.watch(b, true)
 					continue
 			if wet.any(func(w): return w.dip(b, dt * by)):
 				sfx.play("water_splash", b.global_position, -4.0, clampf(1.25 - b.mass * 0.012, 0.6, 1.2), 0.09, 0.12)

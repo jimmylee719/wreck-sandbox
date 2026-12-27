@@ -293,6 +293,7 @@ func _clods(n: Response.Incident, u: Squad.Unit) -> void:
 		var b: RigidBody3D = scene._body(1.2, false)
 		var s := randf_range(0.7, 1.1)
 		scene._solid(b, Vector3(s, s * 0.7, s), Vector3.ZERO)
+		Matter.make(b, "earth")
 		var m := MeshInstance3D.new()
 		m.mesh = MeshUtil.cached("clod_%d" % (i % 3), func(st: SurfaceTool): Beast.boulder(st, Transform3D(), Vector3(1.1, 0.8, 1.1), Color(0.47, 0.32, 0.21).lightened(0.05 * (i % 3)), 40 + i % 3, 7))
 		m.scale = Vector3.ONE * s

@@ -7,6 +7,7 @@ Godot 4.8（Jolt 物理）破壞沙盒遊戲，目標上 Steam。使用者不是
 - **已定的喜好**：主題是破壞；畫面走積木風（低多邊形、平面上色，2026-12-24 選定，目標圖 `media/crossing/target_A_blocky.jpg`），不做寫實材質；夏威夷風人造島、有高樓；吊車鐵球擺動不自然、物件穿模這類看起來假的東西一律當 bug 先修。
 - **給小朋友玩（使用者 2026-12-26 定）**：可以誇張、可以暴力，但不能有死亡、見血、屍體。人被炸飛就送醫、出院，掉進洞由直升機吊上來；怪獸、異形、老鼠逃走或鑽回地底，每種收場要有變化。新做的災難和角色都照這條；`tests/test_kind.gd` 會檢查。
 - **工程和破壞一樣重要（使用者 2026-12-26 定，小朋友喜歡工程）**：重機、修路、蓋房子都要精細、照真實順序，蓋到一半也能炸。新做的建築要能用 `assembly.gd` 一件件蓋起來。
+- **物理用同一套材質規則**：新做的會動的東西一律 `Matter.make(body, "材質")`（`scripts/matter.gd`），被炸用 `Matter.push`，不要自己寫重量和力道；落地和浮沉由 `forces.gd` 處理。
 - **公開 repo**：github.com/jimmylee719/wreck-sandbox（MIT）。信箱、頻道 ID、影片 ID、Cloud 專案 ID、`/Users/` 路徑永遠不進 repo；commit 前 `git grep` 檢查。commit 作者信箱用 GitHub noreply（已設在這個 repo 的 git config）。
 - **不複製 GPL／AGPL 程式碼**；建模、材質、場景用 GDScript 程式產生。需要 AI 生成的素材（音效、音樂、貼圖）一律交本機 AI 工作室（技能 `local-media-studio`），記進 `assets/PROVENANCE.md`；不用雲端生成、不下載別人的素材。
 - **每次出版本**照 README「每次更新的發佈流程」：CHANGELOG 一段 → `config/version` → commit → tag → `zsh tools/record_release.sh <版本>` → 驗收 `media/releases/<版本>/` → `git push && git push --tags`。錄完抽幾格看有沒有穿模、浮空、動作不合物理。

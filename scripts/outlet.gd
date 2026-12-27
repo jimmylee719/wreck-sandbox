@@ -420,8 +420,8 @@ func blast(c: Vector3, r: float) -> void:
 		n.transform = Transform3D.IDENTITY
 		var d := (b.position - c) * Vector3(1, 0, 1)
 		var f := clampf(1.5 - d.length() / (r * 1.8), 0.15, 1.2)
-		b.apply_central_impulse((d.normalized() + Vector3.UP * 1.2) * b.mass * f * (4.0 + r * 0.6))
-		b.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * b.mass * 2.0 * f)
+		Matter.make(b, "car")
+		Matter.push(b, d.normalized() + Vector3.UP * 1.2, f * (4.0 + r * 0.6), 2.0 * f)
 		wreck.append(b)
 	train = []
 	_back = 60.0

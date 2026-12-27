@@ -551,6 +551,7 @@ func _bale(at: Vector3) -> void:
 	cs.shape = c
 	cs.rotation.z = PI * 0.5
 	b.add_child(cs)
+	Matter.make(b, "hay")
 	var mi := MeshInstance3D.new()
 	mi.mesh = MeshUtil.cached("hay_bale", func(st: SurfaceTool):
 		Plant.tube(st, Vector3.ZERO, 0.68, 1.2, Color(0.90, 0.75, 0.36), Basis.IDENTITY, 12)
@@ -658,8 +659,8 @@ func blast(c: Vector3, r: float) -> void:
 			if m.field and m.state == 2:
 				m.field.row = m.row
 			var out := (m.pos - c) * Vector3(1, 0, 1)
-			b.apply_central_impulse((out.normalized() + Vector3.UP * 1.1) * b.mass * (4.0 + r * 0.7) * clampf(1.4 - d / (r * 1.8), 0.3, 1.2))
-			b.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * b.mass * 5.0)
+			Matter.make(b, "lorry")
+			Matter.push(b, out.normalized() + Vector3.UP * 1.1, (4.0 + r * 0.7) * clampf(1.4 - d / (r * 1.8), 0.3, 1.2), 2.0)
 			var lost := m
 			get_tree().create_timer(150.0, false, true).timeout.connect(func(): _replace(lost))
 

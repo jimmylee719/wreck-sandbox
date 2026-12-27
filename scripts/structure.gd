@@ -1165,6 +1165,7 @@ func _release_group(group: Array[Piece]) -> void:
 		p.freeze = false
 		p.sleeping = false
 		p.can_sleep = true
+		Matter.air(p, p.half * 2.0)      # cladding sails, slabs drop
 		p.contact_monitor = true
 		p.max_contacts_reported = 4
 		p.prev_vel = Vector3.ZERO

@@ -193,9 +193,17 @@ func siege() -> void:
 	var kinds := {}
 	r.squad.arrived.connect(func(u): kinds[u.kind] = kinds.get(u.kind, 0) + 1)
 	var flown := false
+	var guns := false
+	var hit := 0
 	for i in 60 * 80:
 		await physics_frame
 		flown = flown or r.heli != null
+		if not guns and r.squad.units.any(func(u): return u.kind == "flak" and u.state == Squad.STAND):      # as soon as it stands there: later it drives home
+			guns = true
+			for k in 8:
+				c.drop(r.list.back().at + Vector3(randf_range(-20, 20), 0, 12), Arsenal.SMALL)
+				for n in 200: await physics_frame
+				if story.any(func(s): return "shot" in s or "擊落" in s): hit += 1
 		if kinds.has("flak") and kinds.has("press") and i > 1500: break
 	check("the army came", kinds.has("flak") or kinds.has("truck"), str(kinds))
 	check("the helicopter flies", flown)
@@ -203,13 +211,7 @@ func siege() -> void:
 		c.do("tv")
 		await process_frame
 		check("live from the air", c.tv)
-	var hit := 0
-	if kinds.has("flak"):
-		for k in 8:
-			var n: int = c.bombs
-			c.drop(r.list.back().at + Vector3(randf_range(-20, 20), 0, 12), Arsenal.SMALL) if c.has_method("drop") else null
-			for i in 200: await physics_frame
-			if story.any(func(s): return "shot" in s or "擊落" in s): hit += 1
+	if guns:
 		check("some bombs are shot down", hit > 0, "%d" % hit)
 	print("units ", r.squad.units.map(func(u): return "%s:%d" % [u.kind, u.state]))
 	print("\n".join(story))

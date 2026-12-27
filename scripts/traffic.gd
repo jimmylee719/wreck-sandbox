@@ -927,7 +927,7 @@ func _drive(c: Car, dt: float) -> void:
 		c.brake += dt
 	elif c.v > 1.0:
 		c.brake = 0.0
-	c.v = move_toward(c.v, want, (3.5 if want > c.v else 11.0) * dt)
+	c.v = move_toward(c.v, want, (3.5 * Matter.nimble(c.body.mass) if want > c.v else 11.0) * dt)
 	if c.v < 0.05 and c.shocked <= 0.0:
 		c.still += dt
 		if why != "light" and randf() < dt * 0.12:
@@ -992,8 +992,9 @@ func _room_behind(c: Car) -> bool:
 	for u in units:
 		var rel: Vector3 = u.pos - c.pos
 		var a := -rel.dot(c.dir)
-		var same := absf(u.dir.dot(c.dir))
-		if a > 0.0 and a < 3.4 + lerpf(1.2, u.half, same) + u.v * 1.2 and absf(rel.dot(r)) < 1.1 + lerpf(u.half, 1.2, same):
+		var same := minf(absf(u.dir.dot(c.dir)), 1.0)
+		var slant := sqrt(1.0 - same * same)      # it may stand at an angle, halfway round a corner
+		if a > 0.0 and a < 2.9 + u.half * same + 1.2 * slant + u.v * 1.2 and absf(rel.dot(r)) < 1.2 + u.half * slant + 1.2 * same:
 			return false
 	for p in people.list:
 		var rel: Vector3 = p.pos - c.pos
@@ -1131,7 +1132,7 @@ func _blocker(c: Car, at: Vector3, d: Vector3, size: Vector3) -> Node3D:
 	var near := INF
 	for h in get_world_3d().direct_space_state.intersect_shape(q, 12):
 		var b := h.collider as RigidBody3D
-		if b == null or b.mass < 1.0 or b.has_meta("driven") or b.has_meta("person"):
+		if b == null or b.has_meta("driven") or b.has_meta("person") or Matter.small(b):
 			continue
 		var a := (b.global_position - c.pos).dot(d)
 		if a < near:
@@ -1148,7 +1149,7 @@ func _struck(c: Car) -> bool:
 	q.exclude = [c.body.get_rid()]
 	for h in get_world_3d().direct_space_state.intersect_shape(q, 6):
 		var b := h.collider as RigidBody3D
-		if b and not b.freeze and not b.has_meta("person") and b.mass * maxf(b.linear_velocity.length() - c.v - 1.0, 0.0) > 6.0:
+		if b and not b.freeze and not b.has_meta("person") and b.mass * maxf(b.linear_velocity.length() - c.v - 1.0, 0.0) > 3.0:
 			return true
 	return false
 

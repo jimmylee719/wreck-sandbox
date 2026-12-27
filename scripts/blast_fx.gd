@@ -228,16 +228,13 @@ func _chunk(s: Vector3, k: int, paved: bool, deep := 0.0) -> RigidBody3D:
 	# a few sizes only, so the meshes are shared
 	s = Vector3(snappedf(s.x, 0.3), snappedf(s.y, 0.12), snappedf(s.z, 0.3)).max(Vector3.ONE * 0.3)
 	var b := RigidBody3D.new()
-	b.mass = clampf(s.x * s.y * s.z * 3.0, 0.5, 8.0)
 	b.angular_damp = 0.6
-	var pm := PhysicsMaterial.new()
-	pm.friction = 0.95
-	b.physics_material_override = pm
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
 	bs.size = s
 	cs.shape = bs
 	b.add_child(cs)
+	Matter.make(b, "asphalt" if paved else ("stone" if k == 3 else "earth"))
 	var mi := MeshInstance3D.new()
 	var v := randi() % 3
 	mi.mesh = _slab(s, k, v) if paved else (_rock(s, v, clampi(int((deep - 11.0) / 10.0), 0, 3)) if k == 3 else _lump(s, v))
