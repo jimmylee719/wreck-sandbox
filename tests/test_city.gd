@@ -118,7 +118,9 @@ func turns_and_trees() -> void:
 			if not k.waiting and k.left and k.path[0].has("turn"): turned[k] = true
 		for a in c.traffic.cars:
 			for b in c.traffic.cars:
-				if a != b and not a.waiting and not b.waiting and a.pos.distance_to(b.pos) < 1.9: overlaps += 1
+				if a != b and not a.waiting and not b.waiting and c.traffic.seat(a).distance_to(c.traffic.seat(b)) < 1.9:      # where they really stand
+					overlaps += 1
+					if overlaps < 6: print("OVERLAP %s %s v%.1f parked %s / %s %s v%.1f parked %s" % [a.kind, a.pos, a.v, a.parked, b.kind, b.pos, b.v, b.parked])
 	check("cars turn left", turned.size() > 0, "cars=%d" % turned.size())
 	check("left-turning cars hit nobody", overlaps == 0, "overlaps=%d" % overlaps)
 

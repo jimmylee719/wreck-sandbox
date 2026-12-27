@@ -134,6 +134,7 @@ func the_wheel() -> void:
 		var p := park.wheel.position
 		c.target = Vector3(p.x, 1, p.z)
 		west = minf(west, p.x)
+		if p.distance_to(was) > 0.8: print("   JUMP %s -> %s hits %s" % [was, p, park.wheel.get_colliding_bodies()])
 		jump = maxf(jump, p.distance_to(was))
 		was = p
 		if i % 60 == 0: print("   %2d s  x %.0f  z %.1f  y %.1f  v %.1f  axis %.2f  knocks %d" % [i / 60, p.x, p.z, p.y, park.wheel.linear_velocity.length(), park.wheel.basis.z.y, park.knocks])
@@ -147,7 +148,9 @@ func the_wheel() -> void:
 	check("it does not stay standing on its rim", park.wheel_gone or absf(park.wheel.basis.z.y) > 0.6)
 	var mad := 0
 	for b in park.loose:
-		if is_instance_valid(b) and (b.linear_velocity.length() > 60.0 or b.global_position.length() > 1500.0): mad += 1
+		if is_instance_valid(b) and (b.linear_velocity.length() > 60.0 or b.global_position.length() > 1500.0):
+			mad += 1
+			print("   MAD %s v %s at %s" % [b.name, b.linear_velocity, b.global_position])
 	check("nothing flies off", mad == 0)
 
 func the_rest() -> void:

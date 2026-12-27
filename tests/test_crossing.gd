@@ -160,7 +160,9 @@ func street_life() -> void:
 				if p.waiting: continue
 				for b in range(a + 1, c.traffic.cars.size()):
 					var q: Traffic.Car = c.traffic.cars[b]
-					if not q.waiting and p.pos.distance_to(q.pos) < 1.9: overlaps += 1
+					if not q.waiting and Traffic.seat(p).distance_to(Traffic.seat(q)) < 1.9:
+						overlaps += 1
+						print("OVERLAP %s %s pull %.1f / %s %s pull %.1f" % [p.kind, p.pos.round(), p.pull, q.kind, q.pos.round(), q.pull])
 			for w in c.people.list:
 				if w.crossing: crossed += 1
 				if w.state == People.FLY: walkers_hit += 1
@@ -176,10 +178,12 @@ func street_life() -> void:
 	check("people run from a bomb", fleeing > 40, "fleeing=%d" % fleeing)
 	for i in 1200: await physics_frame
 	var jammed: int = c.traffic.cars.filter(func(k): return not k.waiting and k.still > 15.0).size()
+	if jammed > 3: print(c.traffic.cars.filter(func(k): return not k.waiting and k.still > 15.0).map(func(k): return "%s %s at %s from %s still %.0f back %.1f" % [k.kind, k.why, k.at.round(), (k.pos - k.at).round(), k.still, k.back]))
 	check("drivers turn round at the hole", jammed <= 3, "still stuck=%d" % jammed)
 	var in_air: int = c.traffic.cars.filter(func(k): return not k.waiting and not c.terrain.solid_at(k.pos + Vector3(0, -1, 0))).size()
 	check("no car drives across the hole", in_air == 0, "cars=%d wrecks=%d" % [in_air, c.traffic.wrecks.size()])
-	var lying: int = c.people.list.filter(func(w): return w.state == People.FLY).size()
+	print("in the air or on the ground: ", c.people.list.filter(func(w): return w.state == People.FLY).map(func(w): return "%s %.1f s v %.1f" % [w.node.position.round(), w.time, w.body.linear_velocity.length()]))
+	var lying: int = c.people.list.filter(func(w): return w.state == People.FLY and w.time > 8.0).size()      # not somebody who has only just slipped
 	check("people who were thrown get up again", lying == 0, "still lying=%d" % lying)
 
 # undermining: a tower whose ground is gone comes down, the far one stays

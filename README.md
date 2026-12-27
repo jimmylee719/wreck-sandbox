@@ -108,6 +108,8 @@
 - **沒有人會死**（`airlift.gd`、`parachutes.gd`）：這是給小朋友玩的遊戲，可以很誇張，但沒有死亡、見血和屍體。受傷的人送醫，治好了包著繃帶、拿著氣球走出醫院；掉進深坑的由救援直升機吊上來；掉進岩漿會被噴回地面；被打下來的飛機，機上的人會跳傘。
 - **事件**（`events.gd`、`swarm.gd`）：不破壞也能玩。放一千隻老鼠，市府會派貓，再派吹笛車把牠們引到海裡；放一千隻異形，牠們會爬牆進樓，警察和軍隊來守。老鼠最後躲回地洞或套著泳圈游走，異形坐泡泡飄回太空。還有撒鈔票、煙火、流星雨。
 - **日常生活**（`daily.gd`）：照時間開始和結束的活動，例如早上打太極、下午踢球和盪鞦韆、餵鴿子、野餐、逛市場、坐咖啡座、遛狗；公車會靠站載客，路上有垃圾車、郵務車、計程車。
+- **街道照大城市的樣子運作**：每輛車有目的地，照距離、塞車和封路選路（`traffic.gd`）；腳踏車走綠色車道、兩段式左轉，外送員到店家取餐送到門口，快遞車靠邊送包裹（`cycles.gd`）；公車跑固定路線，站牌倒數（`buses.gd`）；銀行有警衛、提款機和運鈔車，炸開會噴鈔票，店家照時間開關門（`bank.gd`）；消防栓撞倒會噴水（`curbside.gd`）；磚樓有逃生梯，屋頂有水塔（`facades.gd`）。
+- **高速公路**（`highway.gd`）：東岸的高架路，兩頭是隧道，四條匝道接市區。車子會超車、合流、下匝道；炸斷一段就塞車，之後用吊架一節節接回來。
 - **選單圖示**（`icons.gd`）：不是畫的，是遊戲開始時替真的模型拍的照片。
 - **高架鐵路**（`railway.gd`）：約 1.4 公里的環線、6 站、4 班車照時刻表跑，每站停車開門，旅客過驗票閘門、搭電扶梯上月台，月台邊有玻璃門，跟車門一起開。橋面是一段段架在橋墩上的梁，橋墩被炸掉，梁和上面的列車就掉下來；後面的車看到斷橋會停。停電時列車滑行到停住。
 - **行人**（`people.gd`）：最忙時 190 人，從大樓門口走出來，走到要去的那棟樓再進門；出現在你看的地方附近，鏡頭移走就跟著換地方；走人行道，等綠燈走斑馬線；爆炸時先愣一下再逃，靠近的會被吹飛，然後爬起來繼續跑。安靜約 20 秒後街上會恢復。
@@ -182,6 +184,9 @@ cd ~/AI_Project/wreck-sandbox
 /Applications/Godot.app/Contents/MacOS/Godot --headless --path . --fixed-fps 60 --script res://tests/test_airport.gd     # 機場：十分鐘的起降滑行、炸跑道、炸飛機、空中擊落
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_response.gd -- --part=1   # 救災（1）、修復（2）、武器（3）、軍隊（4）
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_roads.gd   # 修路的重機和順序
+/Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_cycles.gd -- --part=1   # 腳踏車、外送、快遞（1）、消防栓和炸彈（2）
+/Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_town.gd -- --part=1   # 公車、計程車、選路（1）、銀行、店家、外觀（2）
+/Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_highway.gd -- --part=1   # 高速公路車流（1）、斷橋和修復（2）
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_build.gd -- --part=1   # 蓋房子（1、4）、蓋到一半被炸再重蓋：鋼構（2）、鋼筋混凝土（3）
 ```
 

@@ -46,6 +46,8 @@ func setup() -> void:
 			u = HOME
 		elif b.works == Works.PRECAST or (b.works == Works.BRICK and u == OFFICE):
 			u = HOME
+		if b in City.banks:
+			u = SHOP
 		use.append(u)
 		var size := b.floors * b.bays.x * b.bays.y
 		room.append(size * (1.6 if u == HOME else 2.2))

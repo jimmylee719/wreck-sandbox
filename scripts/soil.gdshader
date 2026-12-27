@@ -134,18 +134,61 @@ vec3 street(vec2 p, float n, float w) {
 	if (max(abs(p.x), abs(p.y)) > EDGE + ROAD - 0.5 && texture(road_tex, (p + HALF) / (HALF * 2.0)).r * 16.0 < LANE) { return asphalt(n); }      // a country road begins
 	if (near < ROAD) {
 		vec3 c = lin(vec3(0.27, 0.29, 0.33)) * (0.88 + 0.24 * n);
-		float along = q.x < q.y ? p.y : p.x;     // metres along the street
+		bool ns = q.x < q.y;                     // the street runs north and south
+		vec2 rel = p - clamp(round(p / block), -4.0, 4.0) * block;
 		float across = near;
 		float far = max(q.x, q.y);
+		float s = ns ? sign(rel.x) * sign(rel.y) : -sign(rel.x) * sign(rel.y);      // 1: cars here drive towards the crossing
 		vec2 out_there = abs(p) - EDGE;      // no road leads away from the ring road
-		if ((out_there.x > 0.0 && q.x < q.y) || (out_there.y > 0.0 && q.y < q.x)) { far = max(far, 0.0); }
+		if ((out_there.x > 0.0 && ns) || (out_there.y > 0.0 && !ns)) { far = max(far, 0.0); }
+		vec3 white = lin(vec3(0.88));
+		vec3 green = lin(vec3(0.20, 0.52, 0.36)) * (0.90 + 0.2 * n);
+		// where a trench was dug and filled again the asphalt is darker
+		vec2 cell = floor(vec2(ns ? p.x : p.y, ns ? p.y : p.x) / vec2(2.7, 9.0));
+		if (hash(vec3(cell, ns ? 4.0 : 9.0)) > 0.86) { c *= 0.84; }
 		if (far > WALK + 3.8) {
-			c = mix(c, lin(vec3(0.95, 0.76, 0.2)), band(across, 0.12, 0.26, w));
-			c = mix(c, lin(vec3(0.86)), band(across, ROAD - 0.5, ROAD - 0.36, w));
+			c = mix(c, green, band(across, 3.80, 4.92, w));
+			c = mix(c, lin(vec3(0.95, 0.76, 0.2)), band(across, 0.12, 0.24, w));
+			c = mix(c, white, max(band(across, 3.70, 3.82, w), band(across, 4.92, 5.02, w)));
+			if (w < 0.6) {
+				float x = across - 2.2;
+				if (s > 0.0) {                   // arrow towards the stop line
+					float shaft = band(x, -0.09, 0.09, w) * band(far, 17.6, 20.4, w);
+					float tip = band(abs(x), -1.0, (far - 16.0) * 0.30, w) * band(far, 16.0, 17.7, w);
+					c = mix(c, white, max(shaft, tip) * 0.92);
+				}
+				float y = (s > 0.0 ? far - 24.0 : 30.0 - far);      // a bicycle on the green lane; its wheels one behind the other
+				vec2 b = vec2(across - 4.36, y);
+				if (abs(b.y) < 1.3) {
+					float r1 = length(b - vec2(0.0, 0.52)); float r2 = length(b + vec2(0.0, 0.52));
+					float mark = max(band(r1, 0.24, 0.34, w), band(r2, 0.24, 0.34, w));
+					mark = max(mark, band(b.x - 0.10, -0.05, 0.05, w) * band(b.y, -0.55, 0.45, w));
+					mark = max(mark, band(b.x, -0.05, 0.30, w) * band(b.y + 0.42, -0.05, 0.05, w));
+					c = mix(c, white, mark * 0.92);
+				}
+			}
 		} else if (far > ROAD + 0.6 && far < WALK - 0.2) {      // zebra crossing
 			c = mix(c, lin(vec3(0.9)), band(abs(fract(across / 1.2 + 0.25) - 0.5), -1.0, 0.25, w) );
-		} else if (far > WALK + 1.0 && far < WALK + 1.6) {
-			c = mix(c, lin(vec3(0.9)), 0.95);
+		} else if (far > WALK) {
+			float bike = band(across, 3.80, 4.92, w);
+			c = mix(c, green, bike * step(WALK + 1.6, far));
+			if (s > 0.0) { c = mix(c, lin(vec3(0.9)), 0.95 * band(far, WALK + 1.0, WALK + 1.6, w)); }
+		} else if (far < ROAD + 0.4) {           // the cycle lanes go on across the middle
+			float dash = 0.8 * step(0.5, fract((ns ? p.x : p.y) / 1.6));
+			float dash2 = 0.8 * step(0.5, fract((ns ? p.y : p.x) / 1.6));
+			c = mix(c, green, max(band(near, 3.80, 4.92, w) * dash2, band(far, 3.80, 4.92, w) * dash));
+		}
+		// a manhole on every north-south street (Curbside.MANHOLE)
+		if (w < 0.8) {
+			float m = length(rel - vec2(1.25, 24.0));
+			if (m < 0.5) {
+				vec2 g = abs(fract(rel * 5.0) - 0.5);
+				c = mix(c, lin(vec3(0.20, 0.20, 0.21)) * (0.8 + 0.5 * step(0.3, max(g.x, g.y))), 1.0 - smoothstep(0.42 - w, 0.42 + w, m));
+				c = mix(c, lin(vec3(0.45, 0.45, 0.46)), band(m, 0.40, 0.48, w));
+			}
+			// gutter grates beside the kerb
+			vec2 e = vec2(near - 5.20, far - 13.0);
+			if (abs(e.x) < 0.18 && abs(e.y) < 0.55) { c = mix(lin(vec3(0.08)), lin(vec3(0.42)), step(0.5, fract(e.y * 7.0))); }
 		}
 		return c;
 	}
@@ -154,6 +197,11 @@ vec3 street(vec2 p, float n, float w) {
 		vec2 g = abs(fract(p / 1.6) - 0.5);
 		c *= 1.0 - 0.22 * smoothstep(0.48 - w * 0.5, 0.49, max(g.x, g.y)) * (1.0 - smoothstep(0.03, 0.12, w));
 		c = mix(c, lin(vec3(0.50)), band(near, ROAD - 0.1, ROAD + 0.22, w));     // kerb
+		float o = max(q.x, q.y);                 // the kerb is lowered at the zebra crossing, with a yellow studded strip
+		if (o > ROAD + 0.5 && o < WALK - 0.1 && near < ROAD + 1.0) {
+			vec2 k = fract(p * 5.0) - 0.5;
+			c = lin(vec3(0.93, 0.72, 0.18)) * (1.0 - 0.25 * (1.0 - smoothstep(0.16, 0.30, length(k))) * (1.0 - smoothstep(0.03, 0.10, w)));
+		}
 		return c;
 	}
 	return yard(p, n, w);

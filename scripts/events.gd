@@ -267,8 +267,26 @@ func _meteors(at: Vector3) -> void:
 
 # ---------------------------------------------------------------- money
 
+## Notes shoot up out of a bank that was hit.
+func burst(at: Vector3, out: Vector3, n: int) -> void:
+	_print()
+	_cash_at = at
+	while _notes.size() > NOTES - n:
+		_notes.pop_back()
+	for i in n:
+		_notes.append([at + Vector3(randf_range(-2, 2), randf_range(-1, 2), randf_range(-2, 2)), false, randf() * TAU, out * randf_range(1, 9) + Vector3(randf_range(-6, 6), randf_range(9, 24), randf_range(-6, 6))])
+
 func _money(at: Vector3) -> void:
 	scene.response.say(Lang.f("It is raining money at %s", [Lang.place(at)]), "", 0.0)
+	_print()
+	_cash_at = at
+	_notes.clear()
+	for i in NOTES:
+		var a := randf() * TAU
+		_notes.append([at + Vector3(cos(a) * 30.0 * sqrt(randf()), 48.0 + i * 0.09, sin(a) * 30.0 * sqrt(randf())), false, randf() * TAU, Vector3.ZERO])
+	scene.sfx.play("jet_pass", at + Vector3(0, 50, 0), -6.0, 0.6, 0.1)
+
+func _print() -> void:
 	if _cash == null:
 		_cash = MultiMesh.new()
 		_cash.transform_format = MultiMesh.TRANSFORM_3D
@@ -282,12 +300,6 @@ func _money(at: Vector3) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(mi)
-	_cash_at = at
-	_notes.clear()
-	for i in NOTES:
-		var a := randf() * TAU
-		_notes.append([at + Vector3(cos(a) * 30.0 * sqrt(randf()), 48.0 + i * 0.09, sin(a) * 30.0 * sqrt(randf())), false, randf() * TAU])
-	scene.sfx.play("jet_pass", at + Vector3(0, 50, 0), -6.0, 0.6, 0.1)
 
 func _fall_notes(dt: float) -> void:
 	for i in range(_notes.size() - 1, -1, -1):
@@ -295,6 +307,8 @@ func _fall_notes(dt: float) -> void:
 		if n[1]:
 			continue
 		n[2] += dt * 3.0
+		n[3] = n[3].move_toward(Vector3.ZERO, 15.0 * dt)
+		n[0] += n[3] * dt
 		n[0] += Vector3(sin(n[2]) * 1.6, -3.4 + sin(n[2] * 2.0), cos(n[2] * 0.8) * 1.4) * dt
 		if n[0].y < 30.0 and City.building_at(n[0].x, n[0].z, 0.2) != null:      # off the roofs
 			n[0] += Vector3(sin(i), 0, cos(i)) * 5.0 * dt

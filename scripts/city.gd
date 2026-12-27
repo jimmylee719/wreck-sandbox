@@ -203,6 +203,7 @@ static func plan() -> void:
 				if b.works == Works.TIMBER:
 					b.door += b.out * 0.2
 	_stations()
+	Bank.choose()
 	in_town_count = buildings.size()
 	Outskirts.plan()
 
@@ -212,6 +213,7 @@ static func street(at: Vector3, d: Vector3) -> Vector3i:
 
 ## Where help comes from. Each has a garage door beside its front door: {kind, b, at (garage, at the wall), out}
 static var stations: Array[Dictionary] = []
+static var banks: Array[Building] = []
 const HELP := [                  # what, near here, storeys, wall, stripe
 	["fire", Vector2(-120, 60), 3, Color(0.80, 0.24, 0.18), Color(0.95, 0.93, 0.88)],
 	["fire", Vector2(150, -60), 3, Color(0.80, 0.24, 0.18), Color(0.95, 0.93, 0.88)],

@@ -456,6 +456,9 @@ func _clear_the_way(p: Vector3, v: Vector3) -> void:
 	if v.length() < 2.0:
 		return
 	var ground := floor_at(p.x, p.z)
+	if traffic.highway and _tick % 5 == 0 and traffic.highway.mow(wheel, RIM + 3.0, 3.5):      # straight through the motorway
+		crash.emit(p + Vector3(head * RIM * 0.8, -6, 0), 9.0)
+		wheel.apply_central_impulse(-v * wheel.mass * 0.15)
 	if _tick % 5 == 0:
 		scenery.ensure(Vector3(p.x + head * 16.0, ground, p.z), 20.0)
 		for i in scenery.near(Vector3(p.x + head * 9.0, ground, p.z), 15.0):

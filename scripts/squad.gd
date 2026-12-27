@@ -45,6 +45,7 @@ class Unit:
 	var ghost := 0.0                     # squeezes past another unit
 	var load := 0
 	var age := 0.0
+	var who = null               # the car or the cyclist that stands in its way
 	var why := ""                       # what it waits for
 	var id := 0
 	var plant: Plant                     # a machine of the building site
@@ -542,7 +543,12 @@ func _drive(u: Unit, dt: float) -> void:
 		if u.stuck > 6.0:
 			u.stuck = 3.0
 			if not _shove(u):
-				u.ghost = 4.0
+				u.asked += 1
+				if u.state == GO and u.way[-1] - u.s < 12.0 and not u.why.begins_with("car"):
+					halt(u)      # another one stands there: near enough
+					return
+				elif not _queueing(u) or u.asked > 25:
+					u.ghost = 4.0
 	elif u.v > 1.0:
 		u.stuck = 0.0
 		u.asked = 0
@@ -589,6 +595,7 @@ func _ahead(u: Unit) -> float:
 	var sight := u.half + 5.0 + u.v * 1.5
 	var out := INF
 	u.why = ""
+	u.who = null
 	var line := []
 	var k := u.half * 0.6
 	while k < sight:
@@ -605,6 +612,7 @@ func _ahead(u: Unit) -> float:
 			if g < out:
 				out = g
 				u.why = "%s %d" % [o.kind, o.state]
+				u.who = null
 	for c in traffic.cars:
 		if c.waiting or c.pos.distance_squared_to(u.pos) > reach:
 			continue
@@ -614,6 +622,14 @@ func _ahead(u: Unit) -> float:
 			if g < out:
 				out = g
 				u.why = "car " + c.why
+				u.who = c
+	for b in traffic.cycles.rides if traffic.cycles else []:
+		if b.out and b.side < 1.2 and b.pos.distance_squared_to(u.pos) < reach and (b.pos - u.pos).dot(u.dir) > 0.5:
+			var g := _touch(u, line, b.pos, b.dir, 0.9, 0.3) - 0.5
+			if g < out:
+				out = g
+				u.why = "bicycle"
+				u.who = b
 	if traffic.country and not City.in_streets(u.pos.x, u.pos.z):
 		for c in traffic.country.cars:
 			if c.state != Country.PARKED and c.pos.distance_squared_to(u.pos) < reach and (c.pos - u.pos).dot(u.dir) > 0.5:
@@ -633,6 +649,7 @@ func _ahead(u: Unit) -> float:
 			if g < out:
 				out = g
 				u.why = "somebody"
+				u.who = null
 	if _tick % 3 == u.id % 3 and u.i < u.path.size() - 2:      # is there still a road?
 		for e: float in [u.half + 1.0, u.half + 3.5]:
 			var q := _point(u, u.s + e)
@@ -642,9 +659,27 @@ func _ahead(u: Unit) -> float:
 				return 0.0
 	return out
 
+## Behind another one that waits itself: no reason to squeeze past.
+func _queueing(u: Unit) -> bool:
+	for o in units:
+		if o != u and o.v < 0.7 and o.state != STAND and o.dir.dot(u.dir) > 0.7:
+			var rel := o.pos - u.pos
+			var a := rel.dot(u.dir)
+			if a > 0.5 and a < u.half + o.half + 3.0 and absf(rel.dot(right(u.dir))) < 1.5:
+				return true
+	return false
+
 ## Gets a car out of the way that has stood there for too long. False: it was not a car.
 func _shove(u: Unit) -> bool:
 	var r := right(u.dir)
+	if u.who is Traffic.Car and u.who in traffic.cars:      # round the bend perhaps, not straight ahead
+		u.asked += 1
+		traffic.shoo(u.who, not u.siren and u.asked < 12)
+		return true
+	if u.who is Cycles.Ride:
+		u.asked += 1
+		u.who.give = 5.0
+		return u.asked < 8      # he cannot get away either: past him, slowly
 	for c in traffic.cars:
 		if c.waiting:
 			continue
@@ -654,6 +689,12 @@ func _shove(u: Unit) -> bool:
 			u.asked += 1
 			traffic.shoo(c, not u.siren and u.asked < 12)
 			return true
+	for b in traffic.cycles.rides if traffic.cycles else []:
+		if b.out and b.side < 1.2:
+			var rel: Vector3 = b.pos + right(b.dir) * b.side - u.pos
+			if rel.dot(u.dir) > 0.0 and rel.dot(u.dir) < u.half + 4.0 and absf(rel.dot(r)) < 2.6:
+				b.give = 5.0
+				return true
 	return false
 
 ## Stops where it is: that is as near as it gets.

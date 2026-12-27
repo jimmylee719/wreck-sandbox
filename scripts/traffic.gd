@@ -44,6 +44,21 @@ class Car:
 	var bus := 0.0              # a bus: how long it still stands at its stop
 	var served := Vector3.INF   # the stop it has just been at
 	var lost := false            # there is no road where it is going: somebody else drives instead
+	var kind := ""
+	var look: MeshInstance3D
+	var lamps := Vector2.ZERO    # what its lamps show (car.gdshader)
+	var drop := {}               # a parcel van: where it will stop (Cycles.kerb)
+	var parked := false          # it stands at the kerb, or is on its way there or back
+	var goal := {}               # {at, d}: the end of the street it has to come to, and from where
+	var line := -1               # buses: their line (Buses), and the corner they drive to
+	var corner := 0
+	var fare: People.Person      # taxis: who has waved at it
+	var part := 0                # 0 pulls over, 1 the driver is at the door, 2 leaves
+	var wait := 0.0
+	var by: Array = []           # cyclists close by, while it is in a crossing
+	var brake := 0.0             # seconds it has stood because of one of them
+	var hold := false            # somebody crosses where it wants to turn
+	var yields := 0.0            # seconds it has let cyclists pass before it turns
 	var slot: Country.Slot       # it leaves the city there, for this parking place
 	func along() -> float:       # metres past the middle of the crossing (negative: still before it)
 		return (pos - at).dot(dir)
@@ -53,6 +68,15 @@ var people: People
 var life: CityLife
 var country: Country
 var daily: Daily
+var cycles: Cycles
+var buses: Buses
+var highway: Highway
+var _fields := {}                # [crossing, direction] -> how far it is from everywhere
+var _shut := 0
+var _lines := 0
+var fares := 0                   # people who got into a taxi
+var dropped := 0                 # and out of one
+var arrived := 0                 # cars that got where they were going
 var wanted := 0                  # so many cars are on the road at this time of day
 var driving := 0
 var make_car: Callable           # (pos, yaw, colour) -> RigidBody3D
@@ -111,7 +135,9 @@ func setup(n: int, poles: Array) -> void:
 		signals.append({"at": p[1], "d": p[2], "item": p[0], "shown": -9})
 	_rush(n)
 	for i in n:
+		Fleet.force = "bus" if i < Buses.NUM else ("armored" if i == Buses.NUM else "")
 		_new_car(i < wanted)
+	Fleet.force = ""
 
 static func corners() -> Array:      # [crossing, direction of the cars] for every traffic light
 	var out := []
@@ -180,6 +206,7 @@ func _rush(all: int) -> void:
 func _new_car(start: bool) -> void:
 	var c := Car.new()
 	c.body = make_car.call(Vector3(0, -60, 0), 0.0, COLS.pick_random())
+	_own(c)
 	c.body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	c.body.freeze = true
 	c.vmax = randf_range(9.0, 12.5)
@@ -190,7 +217,31 @@ func _new_car(start: bool) -> void:
 			if _enter(c, 0.0):
 				return
 
+func _own(c: Car) -> void:
+	c.kind = c.body.get_meta("kind", "")
+	c.look = c.body.get_node_or_null("Look")
+	if c.kind == "bus" and c.line < 0:
+		c.line = _lines % 4
+		_lines += 1
+		for s: float in [-1.0, 1.0]:
+			var l := Label3D.new()
+			l.text = str(c.line / 2 + 1)
+			l.font_size = 72
+			l.pixel_size = 0.006
+			l.outline_size = 0
+			l.modulate = Color(1.0, 0.75, 0.25)
+			l.double_sided = false
+			l.visibility_range_end = 90.0
+			l.position = Vector3(0, 2.36, s * 2.66)
+			l.rotation.y = 0.0 if s > 0.0 else PI
+			c.body.add_child(l)
+
 func _park(c: Car) -> void:
+	_let_go(c)
+	c.drop = {}
+	c.goal = {}
+	c.parked = false
+	c.pull = 0.0
 	c.waiting = true
 	c.v = 0.0
 	c.pos = Vector3(0, -60, 0)
@@ -203,10 +254,20 @@ func _enter(c: Car, far: float) -> bool:
 	var d: Vector3 = [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT].pick_random()
 	c.at = Vector3(randi_range(-City.R, City.R), 0, randi_range(-City.R, City.R)) * City.BLOCK
 	var t = _errand() if life else null
+	if c.kind == "bus":          # somewhere on its line
+		var w := Buses.way(c.line)
+		c.corner = randi() % 4
+		c.goal = {"at": w[c.corner][0], "d": w[c.corner][1]}
+		d = c.goal.d
+		c.at = c.goal.at - d * City.BLOCK * randi_range(0, 7 if absf(d.x) > 0.5 else 1)
+		t = null
+	elif c.kind in ["parcel", "armored"] and _round(c):
+		t = null
 	if t:                        # leaves from the block it lives in
 		_aim(c, t.y)
 		if randf() < 0.7:
 			c.at = City.crossing_at(City.buildings[t.x].pos)
+		_by_motorway(c)
 	if not City.is_crossing(c.at - d * City.BLOCK):
 		return false
 	if closed.has(City.street(c.at, d * -1.0)):
@@ -228,6 +289,20 @@ func _enter(c: Car, far: float) -> bool:
 	c.body.reset_physics_interpolation()
 	return true
 
+## What it costs to go on in direction `w`, in streets: how far it still is, who queues there already, holes in the way.
+func _cost(c: Car, w: Vector3, left: bool) -> float:
+	var next := (c.at + w * City.BLOCK).round()
+	var far := 0.0
+	if not c.goal.is_empty():
+		far = _far(c.goal, next, w)
+	elif c.dest != Vector3.INF:
+		far = (absf(c.dest.x - next.x) + absf(c.dest.z - next.z)) / City.BLOCK
+	var queue := 0
+	for o: Car in _at.get(next, []):
+		if o.dir.dot(w) > 0.7:
+			queue += 1
+	return far + (0.0 if c.line >= 0 else queue * 0.28) + (0.35 if left else 0.0) + (3.0 if mess.has(_square(c.at + w * City.BLOCK * 0.5)) else 0.0) + randf() * 0.4
+
 ## Picks a way across the crossing ahead and adds the legs that lead there from `p`.
 func _plan(c: Car, p: Vector3) -> void:
 	c.left = false
@@ -240,16 +315,33 @@ func _plan(c: Car, p: Vector3) -> void:
 	var far := -(p - c.at).dot(d)
 	if c.slot and c.slot.car:    # somebody else was faster
 		c.slot = null
-	if life and (c.dest == Vector3.INF or c.dest == c.at and c.slot == null):      # there: off to the next errand
+	if not c.goal.is_empty() and c.at == c.goal.at and d.dot(c.goal.d) > 0.9:
+		if c.line >= 0:
+			c.corner = (c.corner + 1) % 4
+			var w := Buses.way(c.line)
+			c.goal = {"at": w[c.corner][0], "d": w[c.corner][1]}
+		else:
+			if c.path.is_empty() and _room_at(c, c.goal):
+				c.drop = c.goal
+			c.goal = {}
+			c.dest = Vector3.INF
+	if c.kind in ["parcel", "armored"] and c.goal.is_empty():
+		_round(c)
+	if life and c.goal.is_empty() and (c.dest == Vector3.INF or c.dest == c.at and c.slot == null):      # there: off to the next errand
 		var t = _errand()
+		arrived += 1 if c.dest == c.at else 0
 		c.dest = Vector3.INF
 		if t:
 			_aim(c, t.y)
+		if c.kind == "taxi" and people and randf() < 0.6:       # cruises where people are about
+			c.slot = null
+			c.dest = City.crossing_at(people.focus + Vector3(randf_range(-90, 90), 0, randf_range(-90, 90)))
+		else:
+			_by_motorway(c)
 	var ways := []
 	for w in [[d, 0.6], [r, 0.22], [-r, 0.18]]:
 		if City.is_crossing(c.at + w[0] * City.BLOCK):
-			if c.dest != Vector3.INF:
-				w[1] *= (30.0 if c.slot else 3.0) if (c.dest - c.at).dot(w[0]) > 1.0 else 0.5
+			w[1] = _cost(c, w[0], w[0] == -r)
 			ways.append(w)
 	if not closed.is_empty():
 		var free := ways.filter(func(w): return not closed.has(City.street(c.at, w[0])))
@@ -261,13 +353,12 @@ func _plan(c: Car, p: Vector3) -> void:
 		c.lost = true
 		c.path.append({"p": p, "d": d, "len": 500.0})
 		return
-	var pick: float = randf() * ways.reduce(func(a, w): return a + w[1], 0.0)
-	var way: Vector3 = ways[-1][0]
+	var way: Vector3 = ways[0][0]
+	var least: float = ways[0][1]
 	for w in ways:
-		pick -= w[1]
-		if pick <= 0.0:
+		if w[1] < least:
+			least = w[1]
 			way = w[0]
-			break
 	if way == d:
 		c.path.append({"p": p, "d": d, "len": far + OUT})
 	elif way == r:
@@ -301,6 +392,14 @@ func _aim(c: Car, b: int) -> void:
 		c.slot = null
 	c.dest = c.slot.gate.at if c.slot else City.crossing_at(City.buildings[b].pos)
 
+## Some go far away.
+func _by_motorway(c: Car) -> void:
+	if highway and c.kind not in ["bus", "parcel", "armored", "garbage", "scooter", "taxi"] and randf() < 0.2:
+		var way := highway.way_out()
+		if way:
+			c.slot = way
+			c.dest = way.gate.at
+
 ## How far the last car waiting on a road into the city stands from the middle of the crossing.
 func tail(g: Dictionary) -> float:
 	var far := 0.0
@@ -320,6 +419,7 @@ func adopt(body: RigidBody3D, g: Dictionary, left: float, v: float, town: int) -
 			break
 	var c := Car.new()
 	c.body = body
+	_own(c)
 	c.vmax = randf_range(9.0, 12.5)
 	c.v = v
 	c.at = g.at
@@ -406,10 +506,10 @@ func _physics_process(dt: float) -> void:
 			continue
 		var c := cars[i]
 		if c.waiting:
-			if (_tick + i) % 20 == 0 and driving < wanted and _enter(c, 130.0):
+			if (_tick + i) % 20 == 0 and (driving < wanted or c.kind == "bus" and life and life.hour > 5.0) and _enter(c, 130.0):
 				driving += 1
 			continue
-		if driving > wanted and (_tick + i) % 60 == 0 and people and c.pos.distance_to(people.focus) > 150.0:
+		if driving > wanted and (c.kind != "bus" or life.hour < 5.0) and (_tick + i) % 60 == 0 and people and c.pos.distance_to(people.focus) > 150.0:
 			_park(c)             # home, out of sight
 			driving -= 1
 			continue
@@ -426,6 +526,8 @@ func _physics_process(dt: float) -> void:
 				_wreck(i, c.dir * c.v)
 				continue
 		_drive(c, dt)
+		if (_tick + i) % 4 == 1 and i < cars.size() and cars[i] == c:
+			_signal(c)
 		if c.lost:
 			c.lost = false
 			_park(c)
@@ -504,9 +606,234 @@ func _still_inside(c: Car) -> bool:
 	for o: Car in _at.get(c.at, []):
 		if o.left and not o.path.is_empty() and absf(o.path[0].d.dot(c.dir)) < 0.5 and (o.path[0].has("turn") or o.path.size() > 1 and o.along() > 1.5 - STOP_AT):
 			return true
+		# or coming round the corner into the lane we are going to take
+		if o != c and not o.path.is_empty() and o.path[0].has("turn") and o.path[0].turn > 0.0 and right(o.path[0].d).dot(c.dir) > 0.9:
+			return true
 	return false
 
+## Where it will be `far` metres further on: its place and the way it points.
+func _soon(c: Car, far: float) -> Array:
+	var s := c.s + far
+	for g: Dictionary in c.path:
+		if s > g.len:
+			s -= g.len
+			continue
+		if g.has("turn"):
+			var a: float = -g.turn * s / g.r
+			var out: Vector3 = -right(g.d) * g.turn * g.r
+			return [g.p - out + out.rotated(Vector3.UP, a), g.d.rotated(Vector3.UP, a)]
+		return [g.p + g.d * s, g.d]
+	return [c.pos + c.dir * far, c.dir]
+
+## Would it touch a bicycle in a moment that it does not touch now?
+func _clips(c: Car) -> bool:
+	var size := Vector2(0.4, 1.0) if c.kind in ["scooter", "moto"] else Vector2(1.0, 2.25)
+	for far: float in [0.4, 0.8 + c.v * 0.25, 1.2 + c.v * 0.5]:
+		var q := _soon(c, far)
+		for b in c.by:
+			if b.out:
+				var at: Vector3 = b.pos + right(b.dir) * b.side + b.dir * b.v * far / maxf(c.v, 1.5)
+				if _boxes(q[0], q[1], size, at, b.dir, Vector2(0.3, 0.9)) and not _boxes(c.pos, c.dir, size - Vector2(0.1, 0.15), b.pos + right(b.dir) * b.side, b.dir, Vector2(0.25, 0.8)):
+					return true
+	return false
+
+## Do two boxes on the ground overlap? `size`: half the width, half the length.
+static func _boxes(p: Vector3, d: Vector3, size: Vector2, q: Vector3, e: Vector3, other: Vector2) -> bool:
+	var rel := q - p
+	for n: Vector3 in [d, right(d), e, right(e)]:
+		if absf(rel.dot(n)) > absf(d.dot(n)) * size.y + absf(right(d).dot(n)) * size.x + absf(e.dot(n)) * other.y + absf(right(e).dot(n)) * other.x:
+			return false
+	return true
+
+## A cyclist from the side has not quite got across yet.
+func _rider_inside(c: Car) -> bool:
+	for b in cycles.rides if cycles else []:
+		if b.out and b.at == c.at and absf(b.dir.dot(c.dir)) < 0.5 and b.still < 4.0 and not b.path.is_empty() and not b.path[0].has("hook"):
+			var a: float = b.along()
+			if a > -8.0 and a < 6.5:
+				return true
+	return false
+
+## Before it turns: are cyclists beside it or coming, or people on the zebra crossing it will drive over?
+func _held(c: Car) -> bool:
+	if _tick % 4 != 0 and c.yields > 0.0:
+		return c.hold
+	c.hold = cycles.crosses(c, c.path[1].turn)
+	if not c.hold and people and c.path[1].turn > 0.0:
+		var r := right(c.dir)
+		for p in people.list:
+			if p.crossing and p.on_ground():
+				var rel: Vector3 = p.pos - c.at
+				var a := rel.dot(c.dir)
+				if a > -6.0 and a < 0.6 and rel.dot(r) > 5.6 and rel.dot(r) < 9.6:
+					c.hold = true
+					break
+	return c.hold
+
+## Brake lamps, indicators and hazard lights.
+func _signal(c: Car) -> void:
+	var now := Vector2(1.0 if c.v < 0.4 or c.gap < c.v * c.v / 11.0 + 1.0 else 0.0, 0.0)
+	if c.kind == "taxi":
+		_look_for_fare(c)
+	if c.parked or c.bus > 0.0:
+		now.y = 2.0
+	elif c.path.size() > 0 and c.path[0].has("turn"):
+		now.y = signf(c.path[0].turn)
+	elif c.path.size() > 1 and c.path[1].has("turn") and c.path[0].len - c.s < 26.0:
+		now.y = signf(c.path[1].turn)
+	if now != c.lamps and c.look:
+		c.lamps = now
+		c.look.set_instance_shader_parameter("lamps", now)
+
+## A taxi: somebody on the pavement waves, or the one in the back wants to get out here.
+func _look_for_fare(c: Car) -> void:
+	if c.fare and c.drop.is_empty() and not c.parked:
+		_let_go(c)
+	if people == null or not c.drop.is_empty() or c.parked or c.path.is_empty() or c.path[0].has("turn") or randf() > 0.15 or c.pos.distance_to(people.focus) > 120.0 or not mess.is_empty() and _messy(c):
+		return
+	var r := right(c.dir)
+	var p := Vector3.INF
+	var who: People.Person
+	if randf() < 0.4:
+		p = c.pos + c.dir * 20.0
+	else:
+		for q in people.list:
+			if q.state == People.WALK and not q.duty and not q.crossing and not q.dog and not q.jog and q.on_ground():
+				var rel: Vector3 = q.pos - c.pos
+				if rel.dot(c.dir) > 15.0 and rel.dot(c.dir) < 30.0 and rel.dot(r) > 3.6 and rel.dot(r) < 6.4:
+					p = q.pos
+					who = q
+					break
+	if p == Vector3.INF or (p - c.at).dot(c.dir) > -21.0 or (p - c.at).dot(c.dir) < -50.0:
+		return
+	if Daily.stops.any(func(s): return s[0].distance_to(p) < 13.0) or units.any(func(u): return u.pos.distance_to(p) < 15.0) or cars.any(func(o): return o != c and o.parked and o.pos.distance_to(p) < 14.0) or Railway.blocked(p.x - r.x * 2.4, p.z - r.z * 2.4, 1.4):
+		return
+	c.drop = {"b": -1, "p": p, "at": c.at, "d": c.dir.round()}
+	c.fare = who
+	if who:
+		who.state = People.DUTY
+		who.goal = who.pos
+		who.look = c.pos
+		who.act = "wave"
+		who.run = false
+		who.time = 0.0
+
+func _let_go(c: Car) -> void:
+	if c.fare and c.fare.state == People.DUTY and not c.fare.duty:
+		people._calm(c.fare)
+	c.fare = null
+
+## At the kerb with a taxi. True: done.
+func _fare(c: Car) -> bool:
+	if c.fare == null:
+		if c.wait < 1.5:
+			return false
+		for p in people.list:
+			if p.state == People.AWAY and not p.duty:
+				p.pos = seat(c) + right(c.dir) * 1.5
+				p.floor_y = 0.0
+				p.st = null
+				p.aim = ""
+				p.node.visible = true
+				p.node.position = p.pos
+				p.node.reset_physics_interpolation()
+				people._calm(p)
+				p.dest = life.place_near(p.pos)
+				people._set_off(p)
+				dropped += 1
+				break
+		return true
+	if c.fare.state != People.DUTY or c.wait > 14.0:
+		_let_go(c)
+		return true
+	c.fare.act = ""
+	c.fare.goal = seat(c) + right(c.dir) * 1.25
+	if c.fare.pos.distance_to(c.fare.goal) < 0.7:
+		people._leave(c.fare)
+		c.fare = null
+		fares += 1
+		return true
+	return false
+
+## The van is in the street of the door it was sent to: is there room to stop?
+func _room_at(c: Car, k: Dictionary) -> bool:
+	return cycles != null and not (not mess.is_empty() and _messy(c)) and people._stands(k.b) and (k.p - c.pos).dot(c.dir) > 14.0 and not units.any(func(u): return u.pos.distance_to(k.p) < 12.0)
+
+## Where a van goes next: to somebody's door, or to a bank for the takings.
+func _round(c: Car) -> bool:
+	for i in 30:
+		var n := randi() % City.in_town_count
+		if c.kind == "armored":
+			if City.banks.is_empty():
+				return false
+			n = City.banks.pick_random().seed - 1
+		elif people and i < 20 and City.buildings[n].pos.distance_to(people.focus) > 170.0:
+			continue
+		var k := Cycles.kerb(n, 5.0)
+		if k.is_empty() or (k.p - k.at).dot(k.d) > -20.0 or closed.has(City.street(k.at, -k.d)) or Daily.stops.any(func(s): return s[0].distance_to(k.p) < 10.0):
+			if c.kind == "armored" and i > 8:
+				return false
+			continue
+		c.goal = k
+		c.dest = k.at
+		c.slot = null
+		return true
+	return false
+
+## Streets still to drive from the crossing `at`, coming along `d`, to the end of `goal`.
+func _far(goal: Dictionary, at: Vector3, d: Vector3) -> int:
+	if closed.size() != _shut:
+		_shut = closed.size()
+		_fields.clear()
+	var key := [goal.at, goal.d.round()]
+	if not _fields.has(key):
+		if _fields.size() > 160:
+			_fields.clear()
+		_fields[key] = Cycles.ways_to(goal.at, goal.d.round(), closed)
+	return _fields[key][Cycles._state(at, d)]
+
+## At the kerb: two wheels on the pavement, hazard lights on, the driver carries the parcel to the door.
+func _stand(c: Car, dt: float) -> void:
+	c.v = 0.0
+	c.still = 0.0
+	c.wait += dt
+	match c.part:
+		0:
+			if c.pull == 0.0 and cycles.beside(c):
+				if c.wait > 12.0:
+					c.parked = false
+					c.drop = {}
+				_move(c)
+				return
+			c.pull = move_toward(c.pull, 2.3, dt * 0.9)
+			if c.pull == 2.3:
+				c.part = 1
+				c.wait = 0.0
+				if c.kind != "taxi" and not cycles.parcel(seat(c) + right(c.dir) * 1.5 - c.dir * 0.6, c.drop.b, func(): c.part = 2, c.kind == "armored"):
+					c.part = 2
+		1:
+			if c.wait > 75.0 or c.kind == "taxi" and _fare(c):
+				c.part = 2
+		2:
+			var free := c.pull < 2.1
+			if not free and _tick % 6 == 0:
+				free = true
+				for o: Car in _others(c) + _at.get((c.at - c.dir.round() * City.BLOCK).round(), []):
+					var a := (o.pos - c.pos).dot(c.dir)
+					if o != c and o.dir.dot(c.dir) > 0.5 and absf((o.pos - c.pos).dot(right(c.dir))) < 2.0 and a > -8.0 - o.v * 1.6 and a < 6.0:
+						free = false
+				free = free and not cycles.rides.any(func(r): return r.out and r.pos.distance_to(c.pos) < 7.0) and not units.any(func(u): return u.pos.distance_to(c.pos) < u.half + 9.0)
+			if free:
+				c.pull = move_toward(c.pull, 0.0, dt * 0.9)
+			if c.pull == 0.0:
+				c.parked = false
+				c.drop = {}
+	_move(c)
+
 func _drive(c: Car, dt: float) -> void:
+	if c.parked:
+		_stand(c, dt)
+		return
 	if c.back > 0.0:
 		_back_off(c, dt)
 		return
@@ -526,7 +853,7 @@ func _drive(c: Car, dt: float) -> void:
 					c.path = []
 					_plan(c, c.pos)
 					c.s = 0.0
-		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and not _my_turn(c)) or (l == 0 and c.v * c.v / 22.0 <= to_line and (_turning_across(c) or _still_inside(c)))
+		var held := l == 2 or (l == 1 and not _makes_it(c, to_line)) or (l == 0 and c.left and not c.go) or (l == -1 and not _my_turn(c)) or (l == 0 and c.v * c.v / 22.0 <= to_line and (_turning_across(c) or _still_inside(c) or to_line < 14.0 and _rider_inside(c)))
 		if held and to_line < gap:
 			gap = maxf(to_line, 0.0)
 			why = "light"
@@ -535,7 +862,26 @@ func _drive(c: Car, dt: float) -> void:
 		if c.v * c.v / 22.0 <= bend and bend + 0.3 < gap and _oncoming(c):
 			gap = bend + 0.3
 			why = "light"
-	if daily and c.body.get_meta("kind", "") == "bus" and not c.path[0].has("turn"):
+	if cycles and c.path.size() > 1 and not c.path[0].has("turn") and c.path[1].has("turn") and not c.path[1].has("u") and c.yields < 16.0:
+		var bend: float = c.path[0].len - c.s
+		if bend < 12.0 and c.v * c.v / 22.0 <= bend and bend + 0.3 < gap and _held(c):
+			gap = bend + 0.3
+			why = "light"
+			c.yields += dt
+	elif c.path.size() < 2:
+		c.yields = 0.0
+	if not c.drop.is_empty() and not c.path[0].has("turn"):
+		var a: float = (c.drop.p - c.pos).dot(c.dir)
+		if c.at != c.drop.at or a < -1.0 or c.aside:
+			c.drop = {}
+		elif a < gap:
+			gap = maxf(a, 0.0)
+			why = "light"
+			if a < 0.7 and c.v < 0.3:
+				c.parked = true
+				c.part = 0
+				c.wait = 0.0
+	if daily and c.kind == "bus" and not c.path[0].has("turn"):
 		for s in Daily.stops:
 			var rel: Vector3 = s[0] - c.pos
 			var a := rel.dot(c.dir)
@@ -548,7 +894,7 @@ func _drive(c: Car, dt: float) -> void:
 				if c.bus == 0.0:
 					daily.board(s[0])
 				c.bus += dt
-				if c.bus > 5.0:
+				if c.bus > (buses.stay(c) if buses else 5.0):
 					c.bus = 0.0
 					c.served = s[0]
 	if not closed.is_empty() and _tick % 24 == 0 and to_line > 1.0 and not c.path[0].has("turn") and c.path.size() > 0:
@@ -576,6 +922,11 @@ func _drive(c: Car, dt: float) -> void:
 	if c.shocked > 0.0:
 		c.shocked -= dt
 		want = 0.0
+	if not c.by.is_empty() and c.brake < 7.0 and _clips(c):
+		want = 0.0
+		c.brake += dt
+	elif c.v > 1.0:
+		c.brake = 0.0
 	c.v = move_toward(c.v, want, (3.5 if want > c.v else 11.0) * dt)
 	if c.v < 0.05 and c.shocked <= 0.0:
 		c.still += dt
@@ -598,7 +949,10 @@ func _drive(c: Car, dt: float) -> void:
 		c.s = rest
 		if c.path.is_empty() and c.slot and c.at == c.slot.gate.at and c.dir.dot(c.slot.gate.d) > 0.9:
 			cars.erase(c)
-			country.take(c.body, c.v, c.slot, c.slot.gate)
+			if c.slot.gate.has("hw"):
+				highway.take(c.body, c.v, c.slot.gate)
+			else:
+				country.take(c.body, c.v, c.slot, c.slot.gate)
 			_new_car(false)
 			return
 		if c.path.is_empty():      # across: on to the next crossing
@@ -670,10 +1024,15 @@ func _siren_near(c: Car) -> bool:
 ## In the way of a fire engine for too long: it drives off, or is pushed aside.
 ## `gently`: by somebody without a siren, who has to wait his turn like everybody else.
 func shoo(c: Car, gently := false) -> void:
+	if c.parked and (gently or c.part < 2):
+		c.part = 2
+		return
 	if people and c.pos.distance_to(people.focus) > 90.0:
 		_park(c)
 	elif not c.path[0].has("turn") and absf(c.along()) > 10.0 and _can_turn(c):
 		_turn_round(c)
+	elif gently and absf(c.along()) <= 10.0 and c.back <= 0.0 and c.v < 0.1 and _room_behind(c):
+		c.back = 6.0             # nose to nose in a crossing: the car reverses a little
 	elif not gently:
 		_wreck(cars.find(c), right(c.dir) * 5.0 + Vector3.UP * 2.0)
 
@@ -709,12 +1068,23 @@ func _look(c: Car, messy: bool) -> void:
 	for o: Car in _others(c):
 		if o == c:
 			continue
-		var rel := o.pos - c.pos
+		var rel := (seat(o) if o.parked else o.pos) - c.pos
 		var a := rel.dot(c.dir)
 		if a > 0.5 and a < sight + 5.0 and absf(rel.dot(r)) < 1.9:
 			if a - 5.2 < c.gap:
 				c.jam = o.jam or (o.why in ["hole", "rubble", "closed"] and o.still > 1.5)
 			_near(c, a - 5.2, "car")
+	c.by.clear()
+	var inside := absf(c.along()) < 17.0
+	for b in cycles.rides if cycles else []:
+		if b.out:
+			var rel: Vector3 = b.pos - c.pos
+			if inside and absf(rel.x) + absf(rel.z) < 11.0:
+				c.by.append(b)
+			var a := rel.dot(c.dir)
+			var on_foot: bool = not b.path.is_empty() and b.path[0].get("go", 0.0) > 0.0      # pushes it across the street
+			if a > 0.5 and a < sight + 2.0 and absf(rel.dot(r)) < (4.0 if on_foot else 1.35) and b.side < 0.6:
+				_near(c, a - 3.6, "car")
 	for u in units:
 		var rel: Vector3 = u.pos - c.pos
 		var a := rel.dot(c.dir)
@@ -788,6 +1158,7 @@ func _wreck(i: int, vel: Vector3) -> void:
 	var was := c.body.freeze
 	c.body.remove_meta("driven")
 	c.body.get_node("Beam").visible = false
+	Fleet.rider_off(c.body)
 	c.body.freeze = false
 	c.body.sleeping = false
 	if was:

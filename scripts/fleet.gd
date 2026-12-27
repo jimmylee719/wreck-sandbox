@@ -224,16 +224,20 @@ static func cone() -> ArrayMesh:
 
 # ---------------------------------------------------------------- what everybody else drives
 
-const SHARE := {"sedan": 24, "hatch": 16, "suv": 14, "scooter": 16, "taxi": 10, "van": 7, "pickup": 6, "bus": 6, "sport": 4, "garbage": 2, "post": 2}
+const SHARE := {"sedan": 24, "hatch": 16, "suv": 14, "scooter": 12, "moto": 7, "taxi": 13, "van": 5, "parcel": 10, "pickup": 6, "bus": 0, "armored": 3, "sport": 4, "garbage": 4, "post": 2}
+static var force := ""          # the next one is one of these
 const SHAPE := {                 # [size, middle] of the boxes that collide
 	"sedan": [[Vector3(1.85, 0.8, 4.3), Vector3(0, 0.62, 0)], [Vector3(1.5, 0.6, 2.2), Vector3(0, 1.25, 0.1)]],
 	"suv": [[Vector3(1.9, 0.95, 4.4), Vector3(0, 0.75, 0)], [Vector3(1.6, 0.7, 2.7), Vector3(0, 1.5, 0.4)]],
 	"van": [[Vector3(1.9, 1.8, 4.5), Vector3(0, 1.2, 0)]], "post": [[Vector3(1.9, 1.8, 4.5), Vector3(0, 1.2, 0)]],
+	"semi": [[Vector3(2.3, 2.7, 9.0), Vector3(0, 1.95, 1.7)], [Vector3(2.1, 2.2, 2.6), Vector3(0, 1.5, -4.9)]], "armored": [[Vector3(2.0, 2.0, 4.9), Vector3(0, 1.35, 0)]], "parcel": [[Vector3(1.9, 2.1, 4.6), Vector3(0, 1.35, 0)]], "moto": [[Vector3(0.6, 1.1, 2.0), Vector3(0, 0.65, 0)]],
 	"bus": [[Vector3(2.1, 2.3, 5.2), Vector3(0, 1.45, 0)]], "garbage": [[Vector3(2.1, 2.1, 5.0), Vector3(0, 1.4, 0)]],
 	"scooter": [[Vector3(0.6, 1.1, 1.8), Vector3(0, 0.65, 0)]]}
 
 static func any_kind() -> String:
-	var n := randi() % 107
+	if force != "":
+		return force
+	var n: int = randi() % SHARE.values().reduce(func(a, b): return a + b)
 	for k in SHARE:
 		n -= SHARE[k]
 		if n < 0:
@@ -254,7 +258,8 @@ static func _trim(st: SurfaceTool, f: float, b: float, y: float, w: float, col: 
 	for s: float in [-1.0, 1.0]:
 		_box(st, Vector3(s * w * 0.72, y, f), Vector3(0.38, 0.17, 0.06), Color(1.0, 0.97, 0.85, 0.0))
 		_box(st, Vector3(s * w * 0.74, y + 0.04, b), Vector3(0.34, 0.16, 0.06), Color(0.78, 0.08, 0.06))
-		_box(st, Vector3(s * w * 0.95, y - 0.02, b), Vector3(0.10, 0.12, 0.05), Color(0.98, 0.60, 0.12))
+		_box(st, Vector3(s * w * 0.95, y - 0.02, b), Vector3(0.10, 0.12, 0.07), Color(0.98, 0.60, 0.12))
+		_box(st, Vector3(s * w * 0.96, y - 0.02, f), Vector3(0.10, 0.12, 0.07), Color(0.98, 0.60, 0.12))
 		_box(st, Vector3(s * (w + 0.10), mirror.x, mirror.y), Vector3(0.20, 0.13, 0.10), col.darkened(0.1))
 		for z: float in doors:
 			_box(st, Vector3(s * (w - 0.005), 0.72, z), Vector3(0.02, 0.44, 0.03), col.darkened(0.45))
@@ -264,12 +269,164 @@ static func _trim(st: SurfaceTool, f: float, b: float, y: float, w: float, col: 
 		_box(st, Vector3(0, 0.40, e), Vector3(w * 1.96, 0.18, 0.14), Color(0.30, 0.31, 0.33))
 		_box(st, Vector3(0, 0.44, e + signf(e) * 0.08), Vector3(0.46, 0.13, 0.02), Color(0.95, 0.95, 0.92))
 
-static func civil(kind: String, col: Color) -> ArrayMesh:
+static var _lit: ShaderMaterial
+
+## The rider is no longer on it.
+static func rider_off(b: Node3D) -> void:
+	var mi := b.get_node_or_null("Look") as MeshInstance3D
+	if mi and b.get_meta("kind", "") in ["scooter", "moto"]:
+		mi.mesh = civil(b.get_meta("kind"), b.get_meta("col", Color.WHITE), false)
+
+static func civil(kind: String, col: Color, rider := true) -> ArrayMesh:
+	var key := "car_%s_%s%s" % [kind, col.to_html(), "" if rider else "_alone"]
+	var got := MeshUtil._cache.has(key)
+	var m := _civil(kind, col, key, rider)
+	if not got:
+		if _lit == null:
+			_lit = ShaderMaterial.new()
+			_lit.shader = load("res://scripts/car.gdshader")
+		m.surface_set_material(0, _lit)
+	return m
+
+static func _ring(st: SurfaceTool, at: Vector3, r: float, thick: float, col: Color, x := Transform3D.IDENTITY) -> void:
+	for k in 10:
+		var a := k / 10.0 * TAU
+		_put(st, at + Vector3(0, cos(a), sin(a)) * r, Vector3(0.045, thick, r * 0.66), col, Basis(Vector3.RIGHT, a), x)
+
+static func _put(st: SurfaceTool, at: Vector3, size: Vector3, col: Color, b := Basis.IDENTITY, x := Transform3D.IDENTITY) -> void:
+	var s := x.basis.get_scale()
+	MeshUtil.add_box(st, x * at, size * s, col, x.basis.orthonormalized() * b)
+
+## A bar from one point to another.
+static func _bar(st: SurfaceTool, a: Vector3, b: Vector3, w: float, col: Color, x := Transform3D.IDENTITY) -> void:
+	var d := b - a
+	var up := Vector3.RIGHT if absf(d.normalized().x) < 0.9 else Vector3.UP
+	_put(st, (a + b) * 0.5, Vector3(w, w, d.length()), col, Basis.looking_at(d.normalized(), up), x)
+
+static func bicycle_into(st: SurfaceTool, col: Color, x := Transform3D.IDENTITY) -> void:
+	var steel := Color(0.70, 0.72, 0.74)
+	for z: float in [-0.56, 0.56]:
+		_ring(st, Vector3(0, 0.36, z), 0.33, 0.05, TYRE, x)
+		for k in 3:
+			_put(st, Vector3(0, 0.36, z), Vector3(0.012, 0.64, 0.012), steel, Basis(Vector3.RIGHT, k * PI / 3.0), x)
+		_put(st, Vector3(0, 0.36, z), Vector3(0.12, 0.07, 0.07), steel, Basis.IDENTITY, x)
+	var crank := Vector3(0, 0.34, 0.06)
+	var seat := Vector3(0, 0.86, 0.26)
+	var head := Vector3(0, 0.88, -0.40)
+	_bar(st, crank, seat, 0.05, col, x)
+	_bar(st, crank, head, 0.06, col, x)
+	_bar(st, seat + Vector3(0, -0.08, -0.02), head, 0.05, col, x)
+	_bar(st, Vector3(0, 0.36, 0.56), crank, 0.035, col, x)
+	_bar(st, Vector3(0, 0.36, 0.56), seat, 0.035, col, x)
+	_bar(st, Vector3(0, 0.36, -0.56), Vector3(0, 1.02, -0.38), 0.045, steel, x)
+	_put(st, Vector3(0, 1.04, -0.40), Vector3(0.52, 0.035, 0.04), Color(0.15, 0.15, 0.17), Basis.IDENTITY, x)
+	_put(st, Vector3(0, 0.93, 0.28), Vector3(0.14, 0.06, 0.26), Color(0.13, 0.13, 0.15), Basis.IDENTITY, x)
+	_put(st, Vector3(0, 0.34, 0.06), Vector3(0.05, 0.17, 0.17), Color(0.3, 0.31, 0.33), Basis(Vector3.RIGHT, 0.4), x)
+	_put(st, Vector3(0, 0.94, -0.50), Vector3(0.08, 0.08, 0.06), Color(1.0, 0.97, 0.85, 0.0), Basis.IDENTITY, x)
+	_put(st, Vector3(0, 0.74, 0.42), Vector3(0.07, 0.06, 0.04), Color(0.78, 0.08, 0.06), Basis.IDENTITY, x)
+
+## Somebody in the saddle. `hands`: how far forward and how high they reach.
+static func _rider(st: SurfaceTool, col: Color, seat: Vector3, hands: Vector2, feet: float, helmet: Color) -> void:
+	var skin := Color(0.90, 0.70, 0.55)
+	var legs := Color(0.22, 0.28, 0.42)
+	var chest := seat + Vector3(0, 0.36, -0.10)
+	_box(st, chest, Vector3(0.42, 0.58, 0.25), col, Basis(Vector3.RIGHT, -0.28))
+	var face := seat + Vector3(0, 0.82, -0.22)
+	_box(st, face, Vector3(0.24, 0.25, 0.24), skin)
+	_box(st, face + Vector3(0, 0.12, 0.02), Vector3(0.31, 0.14, 0.34), helmet)
+	for s: float in [-1.0, 1.0]:
+		var hip := seat + Vector3(s * 0.12, 0.05, -0.02)
+		var knee := Vector3(s * 0.14, (seat.y + feet) * 0.5 + (0.12 if s > 0.0 else 0.02), seat.z - 0.36)
+		var foot := Vector3(s * 0.14, feet + (0.14 if s > 0.0 else 0.0), seat.z - (0.12 if s > 0.0 else 0.26))
+		_bar(st, hip, knee, 0.15, legs)
+		_bar(st, knee, foot, 0.12, legs)
+		_box(st, foot + Vector3(0, -0.02, -0.05), Vector3(0.11, 0.08, 0.26), Color(0.93, 0.93, 0.92))
+		_bar(st, chest + Vector3(s * 0.26, 0.18, -0.06), Vector3(s * 0.24, hands.y, hands.x), 0.10, col)
+
+static func _civil(kind: String, col: Color, key: String, rider: bool) -> ArrayMesh:
 	if kind in ["taxi", "bus", "garbage", "post"]:
 		col = {"taxi": Color(0.98, 0.76, 0.12), "bus": Color(0.20, 0.52, 0.66), "garbage": Color(0.98, 0.80, 0.22), "post": Color(0.16, 0.50, 0.30)}[kind]
-	return MeshUtil.cached("car_%s_%s" % [kind, col.to_html()], func(st: SurfaceTool):
+	return MeshUtil.cached(key, func(st: SurfaceTool):
 		var g := Color(0.13, 0.17, 0.22)
 		match kind:
+			"bicycle":
+				bicycle_into(st, col)
+				if rider:
+					_rider(st, Color.from_hsv(fposmod(col.h + 0.4, 1.0), 0.55, 0.88), Vector3(0, 0.96, 0.26), Vector2(-0.38, 1.08), 0.24, Color(0.95, 0.95, 0.93))
+			"ebike":             # brings something to eat
+				bicycle_into(st, Color(0.16, 0.17, 0.19))
+				_bar(st, Vector3(0, 0.40, 0.04), Vector3(0, 0.80, -0.34), 0.12, Color(0.12, 0.13, 0.14))
+				_box(st, Vector3(0, 0.80, 0.60), Vector3(0.40, 0.04, 0.44), Color(0.3, 0.31, 0.33))
+				_box(st, Vector3(0, 1.05, 0.62), Vector3(0.46, 0.46, 0.46), [Color(0.95, 0.42, 0.12), Color(0.12, 0.66, 0.58), Color(0.90, 0.18, 0.30)][int(col.h * 2.99)])
+				_box(st, Vector3(0, 1.12, 0.62), Vector3(0.47, 0.08, 0.47), Color(0.97, 0.97, 0.95))
+				if rider:
+					_rider(st, [Color(0.95, 0.42, 0.12), Color(0.12, 0.66, 0.58), Color(0.90, 0.18, 0.30)][int(col.h * 2.99)], Vector3(0, 0.96, 0.26), Vector2(-0.38, 1.08), 0.24, Color(0.16, 0.17, 0.19))
+			"moto":
+				for z: float in [-0.74, 0.70]:
+					_ring(st, Vector3(0, 0.34, z), 0.27, 0.14, TYRE)
+					_ring(st, Vector3(0.03, 0.34, z), 0.25, 0.12, TYRE)
+					_ring(st, Vector3(-0.03, 0.34, z), 0.25, 0.12, TYRE)
+					_box(st, Vector3(0, 0.34, z), Vector3(0.14, 0.24, 0.24), Color(0.7, 0.72, 0.74))
+				MeshUtil.extrude(st, [Vector2(-0.52, 0.72), Vector2(-0.1, 0.62), Vector2(0.15, 0.70), Vector2(0.10, 0.92), Vector2(-0.38, 1.0)], 0.17, 0.12, col)
+				_box(st, Vector3(0, 0.44, -0.04), Vector3(0.30, 0.34, 0.46), Color(0.32, 0.33, 0.35))
+				_box(st, Vector3(0, 0.82, 0.42), Vector3(0.26, 0.09, 0.66), Color(0.13, 0.13, 0.15))
+				_box(st, Vector3(0, 0.86, 0.78), Vector3(0.20, 0.10, 0.22), col)
+				_bar(st, Vector3(0.17, 0.30, 0.05), Vector3(0.19, 0.42, 0.85), 0.10, Color(0.72, 0.74, 0.76))
+				for s: float in [-0.10, 0.10]:
+					_bar(st, Vector3(s, 0.34, -0.74), Vector3(s, 1.0, -0.46), 0.05, Color(0.7, 0.72, 0.74))
+				_box(st, Vector3(0, 1.06, -0.44), Vector3(0.68, 0.045, 0.05), Color(0.15, 0.15, 0.17))
+				_box(st, Vector3(0, 0.92, -0.62), Vector3(0.20, 0.18, 0.10), Color(1.0, 0.97, 0.85, 0.0))
+				_box(st, Vector3(0, 0.88, 0.91), Vector3(0.18, 0.08, 0.04), Color(0.78, 0.08, 0.06))
+				for s: float in [-1.0, 1.0]:
+					_box(st, Vector3(s * 0.19, 0.84, 0.86), Vector3(0.08, 0.06, 0.05), Color(0.98, 0.60, 0.12))
+					_box(st, Vector3(s * 0.20, 0.94, -0.58), Vector3(0.08, 0.06, 0.05), Color(0.98, 0.60, 0.12))
+				if rider:
+					_rider(st, Color(0.18, 0.19, 0.22), Vector3(0, 0.88, 0.30), Vector2(-0.42, 1.08), 0.36, col)
+					_box(st, Vector3(0, 1.68, -0.05), Vector3(0.26, 0.13, 0.04), g)
+			"semi":              # a tractor with a long trailer: only on the motorway
+				MeshUtil.extrude(st, [Vector2(-6.2, 0.6), Vector2(-3.7, 0.6), Vector2(-3.7, 3.05), Vector2(-4.9, 3.05), Vector2(-5.6, 2.5), Vector2(-6.2, 1.9)], 1.12, 1.05, col)
+				MeshUtil.extrude(st, [Vector2(-6.12, 1.95), Vector2(-5.95, 1.92), Vector2(-5.55, 2.42), Vector2(-5.66, 2.50)], 0.98, 0.98, g)
+				for s: float in [-1.0, 1.0]:
+					_box(st, Vector3(s * 1.12, 2.02, -5.15), Vector3(0.03, 0.62, 0.85), g)
+					_box(st, Vector3(s * 0.7, 1.0, -1.0), Vector3(0.22, 0.24, 7.0), Color(0.25, 0.26, 0.28))
+				_box(st, Vector3(0, 2.35, 1.65), Vector3(2.36, 2.55, 9.4), Color(0.93, 0.94, 0.94))
+				for s: float in [-1.19, 1.19]:
+					_box(st, Vector3(s, 2.35, 1.65), Vector3(0.03, 0.75, 8.8), col)
+				_box(st, Vector3(0, 2.35, 6.36), Vector3(2.1, 2.3, 0.04), Color(0.80, 0.82, 0.84))
+				_car_wheels(st, [-5.3, -3.1, 3.9, 5.1], 0.50, 1.02)
+				_trim(st, -6.22, 6.38, 0.95, 1.08, col, [], Vector2(1.9, -5.4))
+			"armored":           # fetches the takings
+				var c := Color(0.36, 0.42, 0.50)
+				MeshUtil.extrude(st, [Vector2(-2.45, 0.45), Vector2(2.4, 0.45), Vector2(2.4, 2.40), Vector2(-1.15, 2.40), Vector2(-1.60, 1.45), Vector2(-2.40, 1.25)], 1.0, 0.96, c)
+				MeshUtil.extrude(st, [Vector2(-1.62, 1.50), Vector2(-1.55, 1.48), Vector2(-1.18, 2.22), Vector2(-1.26, 2.23)], 0.78, 0.78, g)
+				for s: float in [-1.0, 1.0]:
+					_box(st, Vector3(s * 1.005, 1.80, -0.85), Vector3(0.03, 0.42, 0.50), g)
+					_box(st, Vector3(s * 1.005, 1.30, 0.75), Vector3(0.03, 0.26, 2.9), Color(0.95, 0.74, 0.20))
+					_box(st, Vector3(s * 1.005, 1.88, 0.75), Vector3(0.03, 0.12, 0.42), g)
+					for k in 5:
+						_box(st, Vector3(s * 1.01, 0.72, -0.5 + k * 0.62), Vector3(0.03, 0.07, 0.07), c.darkened(0.35))
+				for k in 2:
+					_box(st, Vector3((k - 0.5) * 0.86, 1.42, 2.42), Vector3(0.78, 1.60, 0.04), c.darkened(0.14))
+				_box(st, Vector3(0, 0.62, -2.52), Vector3(1.9, 0.30, 0.22), Color(0.2, 0.21, 0.23))
+				_box(st, Vector3(0, 2.46, -0.7), Vector3(0.9, 0.12, 0.24), Color(1.0, 0.62, 0.12, 0.0))
+				_car_wheels(st, [-1.55, 1.45], 0.43, 0.90)
+				_trim(st, -2.46, 2.41, 0.92, 1.0, c, [], Vector2(1.5, -1.45))
+			"parcel":            # brown, square, a sliding door
+				var brown := Color(0.36, 0.24, 0.15)
+				MeshUtil.extrude(st, [Vector2(-2.3, 0.42), Vector2(2.3, 0.42), Vector2(2.3, 2.45), Vector2(-1.35, 2.45), Vector2(-1.75, 1.35), Vector2(-2.25, 1.15), Vector2(-2.3, 0.85)], 0.95, 0.95, brown)
+				MeshUtil.extrude(st, [Vector2(-1.79, 1.40), Vector2(-1.72, 1.38), Vector2(-1.36, 2.32), Vector2(-1.44, 2.33)], 0.84, 0.84, g)
+				for s: float in [-1.0, 1.0]:
+					_box(st, Vector3(s * 0.955, 1.40, -1.0), Vector3(0.03, 1.70, 0.72), Color(0.20, 0.14, 0.10))
+					_box(st, Vector3(s * 0.965, 1.72, -1.0), Vector3(0.03, 0.72, 0.60), g)
+					_box(st, Vector3(s * 0.965, 1.62, 0.85), Vector3(0.03, 0.52, 1.5), Color(0.95, 0.72, 0.18))
+					_box(st, Vector3(s * 0.975, 1.62, 0.85), Vector3(0.03, 0.28, 0.40), brown)
+					_box(st, Vector3(s * 0.96, 0.60, 0.4), Vector3(0.03, 0.08, 3.4), Color(0.95, 0.72, 0.18))
+				_box(st, Vector3(0, 1.45, 2.32), Vector3(1.4, 1.7, 0.03), brown.darkened(0.2))
+				for k in 5:
+					_box(st, Vector3(0, 0.75 + k * 0.33, 2.34), Vector3(1.36, 0.03, 0.02), brown.lightened(0.15))
+				_box(st, Vector3(0, 2.48, 0.5), Vector3(1.7, 0.06, 3.3), Color(0.92, 0.92, 0.88))
+				_car_wheels(st, [-1.5, 1.4], 0.40, 0.86)
+				_trim(st, -2.31, 2.31, 0.80, 0.95, brown, [], Vector2(1.5, -1.6))
 			"sedan", "taxi":
 				MeshUtil.extrude(st, [Vector2(-2.15, 0.35), Vector2(2.15, 0.35), Vector2(2.15, 0.82), Vector2(1.95, 0.95), Vector2(-0.95, 1.02), Vector2(-2.0, 0.90), Vector2(-2.15, 0.72)], 0.92, 0.90, col)
 				MeshUtil.extrude(st, [Vector2(-1.0, 1.0), Vector2(1.75, 0.94), Vector2(1.1, 1.50), Vector2(-0.35, 1.52)], 0.86, 0.70, g)
@@ -374,13 +531,14 @@ static func civil(kind: String, col: Color) -> ArrayMesh:
 				_box(st, Vector3(0, 1.03, -0.46), Vector3(0.66, 0.05, 0.05), Color(0.2, 0.2, 0.22))
 				_box(st, Vector3(0, 0.92, -0.62), Vector3(0.18, 0.16, 0.08), Color(1.0, 0.97, 0.85, 0.0))
 				_box(st, Vector3(0, 0.66, 0.93), Vector3(0.18, 0.10, 0.05), Color(0.8, 0.08, 0.06))
-				var shirt := Color.from_hsv(fposmod(col.h + 0.45, 1.0), 0.45, 0.85)
-				_box(st, Vector3(0, 1.16, 0.26), Vector3(0.46, 0.60, 0.27), shirt, Basis(Vector3.RIGHT, -0.10))
-				_box(st, Vector3(0, 1.62, 0.20), Vector3(0.24, 0.24, 0.24), skin)
-				_box(st, Vector3(0, 1.73, 0.23), Vector3(0.36, 0.24, 0.38), col.lightened(0.2))
-				_box(st, Vector3(0, 1.64, 0.055), Vector3(0.28, 0.14, 0.03), g)
-				for s: float in [-1.0, 1.0]:
-					_box(st, Vector3(s * 0.13, 0.86, 0.06), Vector3(0.17, 0.17, 0.52), Color(0.22, 0.28, 0.42))
-					_box(st, Vector3(s * 0.13, 0.60, -0.18), Vector3(0.15, 0.50, 0.16), Color(0.22, 0.28, 0.42))
-					_box(st, Vector3(s * 0.28, 1.18, -0.10), Vector3(0.11, 0.12, 0.72), shirt, Basis(Vector3.RIGHT, 0.36))
+				if rider:
+					var shirt := Color.from_hsv(fposmod(col.h + 0.45, 1.0), 0.45, 0.85)
+					_box(st, Vector3(0, 1.16, 0.26), Vector3(0.46, 0.60, 0.27), shirt, Basis(Vector3.RIGHT, -0.10))
+					_box(st, Vector3(0, 1.62, 0.20), Vector3(0.24, 0.24, 0.24), skin)
+					_box(st, Vector3(0, 1.73, 0.23), Vector3(0.36, 0.24, 0.38), col.lightened(0.2))
+					_box(st, Vector3(0, 1.64, 0.055), Vector3(0.28, 0.14, 0.03), g)
+					for s: float in [-1.0, 1.0]:
+						_box(st, Vector3(s * 0.13, 0.86, 0.06), Vector3(0.17, 0.17, 0.52), Color(0.22, 0.28, 0.42))
+						_box(st, Vector3(s * 0.13, 0.60, -0.18), Vector3(0.15, 0.50, 0.16), Color(0.22, 0.28, 0.42))
+						_box(st, Vector3(s * 0.28, 1.18, -0.10), Vector3(0.11, 0.12, 0.72), shirt, Basis(Vector3.RIGHT, 0.36))
 	)

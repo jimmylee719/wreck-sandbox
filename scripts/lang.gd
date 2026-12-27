@@ -20,6 +20,8 @@ const ZH := {
 	"A big show. People stop and look up.": "一場大型煙火，路人會停下來看。",
 	"Burning rocks all over the district.": "燃燒的石頭砸滿整個街區。",
 	"Bakery": "麵包店", "Cafe": "咖啡館", "Books": "書店", "Noodles": "麵館", "Flowers": "花店", "Pharmacy": "藥局", "Toys": "玩具店", "Supermarket": "超市",
+	"Airport tunnel": "海底隧道", "Market and sea park": "市場 海上樂園", "North tunnel": "北隧道",
+	"Pizza": "披薩", "Deli": "熟食店", "Burgers": "漢堡店",
 	"Bubble tea": "珍珠奶茶", "Pet shop": "寵物店", "Barber": "理髮店", "Arcade": "電玩城", "City hall": "市政府", "Post office": "郵局", "Library": "圖書館", "Primary school": "國小", "Bank": "銀行",
 	# buttons
 	"Day / night": "白天／晚上", "Clock": "時鐘", "Slow motion": "慢動作", "Under the street": "看地底下", "Look inside": "看大樓裡面",

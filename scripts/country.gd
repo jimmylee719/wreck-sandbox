@@ -463,6 +463,7 @@ func _wreck(c: Auto) -> void:
 	c.body.freeze = false
 	c.body.sleeping = false
 	c.body.linear_velocity += c.dir * c.v
+	Fleet.rider_off(c.body)
 	traffic.wrecks.append(c.body)
 
 func blast(at: Vector3, r: float) -> void:

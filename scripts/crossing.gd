@@ -75,6 +75,12 @@ var _stats := false
 var _clean := false
 var events: Events
 var daily: Daily
+var cycles: Cycles
+var curbside: Curbside
+var bank: Bank
+var facades: Facades
+var highway: Highway
+var buses: Buses
 var _seed := 0                    # where the beasts sleep: 0 somewhere else every time
 var _wakes: Array = []
 var _alone := false              # nobody comes to help (for tests of the destruction itself)
@@ -106,6 +112,7 @@ func _ready() -> void:
 	_light()
 	Engine.max_physics_steps_per_frame = 2      # when it gets too much, time slows down instead of the picture stuttering
 	City.plan()
+	Highway.plan()
 	add_child(city)
 	city.setup()
 	_night_to = city.night()
@@ -218,6 +225,40 @@ func _ready() -> void:
 	people.setup()
 	traffic.people = people
 	country.people = people
+	cycles = Cycles.new()
+	cycles.traffic = traffic
+	cycles.people = people
+	cycles.life = city
+	cycles.terrain = terrain
+	cycles.daily = daily
+	add_child(cycles)
+	cycles.setup()
+	traffic.cycles = cycles
+	curbside = Curbside.new()
+	curbside.scene = self
+	add_child(curbside)
+	curbside.setup()
+	highway = Highway.new()
+	highway.scene = self
+	highway.traffic = traffic
+	add_child(highway)
+	highway.setup()
+	traffic.highway = highway
+	facades = Facades.new()
+	facades.scene = self
+	add_child(facades)
+	facades.setup()
+	bank = Bank.new()
+	bank.scene = self
+	add_child(bank)
+	bank.setup()
+	buses = Buses.new()
+	buses.traffic = traffic
+	buses.people = people
+	buses.life = city
+	add_child(buses)
+	buses.setup()
+	traffic.buses = buses
 	traffic.honk.connect(func(p: Vector3): sfx.play("car_horn", p, -8.0, 1.0, 0.5, 0.15))
 	traffic.screech.connect(func(p: Vector3): sfx.play("tyre_screech", p, -6.0, 1.0, 0.25, 0.12))
 	people.splash.connect(func(p: Vector3): _sea_splash(p, 0.7))
@@ -708,8 +749,10 @@ func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
 	for s in Fleet.SHAPE.get(kind, Fleet.SHAPE.sedan):
 		_solid(b, s[0], s[1])
 	var mi := MeshInstance3D.new()
+	mi.name = "Look"
 	mi.mesh = Fleet.civil(kind, col)
 	b.set_meta("kind", kind)
+	b.set_meta("col", col)
 	mi.visibility_range_end = 620.0
 	b.add_child(mi)
 	b.position = p
@@ -778,6 +821,8 @@ func _signal_mesh() -> ArrayMesh:
 		MeshUtil.add_box(st, Vector3(0, 2.9, 0), Vector3(0.18, 5.8, 0.18), c)
 		MeshUtil.add_box(st, Vector3(-1.9, 5.7, 0), Vector3(3.9, 0.14, 0.14), c)
 		MeshUtil.add_box(st, Vector3(-3.5, 5.3, 0), Vector3(0.62, 1.7, 0.36), Color(0.11, 0.12, 0.13))
+		MeshUtil.add_box(st, Vector3(0, 2.62, 0.18), Vector3(0.44, 0.44, 0.22), Color(0.11, 0.12, 0.13))      # walk / don't walk
+		MeshUtil.add_box(st, Vector3(0, 1.15, 0.12), Vector3(0.14, 0.22, 0.08), Color(0.92, 0.72, 0.12))
 		for k in 3:              # unlit; Traffic draws the lit one over it
 			MeshUtil.add_box(st, Vector3(-3.5, 4.78 + k * 0.52, 0.16), Vector3(0.34, 0.34, 0.1), [Color(0.04, 0.24, 0.10), Color(0.26, 0.18, 0.03), Color(0.26, 0.05, 0.04)][k])
 		MeshUtil.add_box(st, Vector3(0, -0.6, 0), Vector3(0.5, 1.2, 0.5), Color(0.62, 0.61, 0.59)))
@@ -1039,6 +1084,9 @@ func _on_carved(c: Vector3, r: float) -> void:
 	scenery.ensure(c, r * 2.6 + 14.0)
 	buildings.ensure(c, r)
 	traffic.blast(c, r)
+	cycles.blast(c, r)
+	bank.blast(c, r)
+	highway.blast(c, r)
 	country.blast(c, r)
 	for h in metro.halls:        # a bomb that opens a station finds it full of people
 		if r * DigTerrain.DEPTH - c.y > -Metro.ROOF - 0.5 and absf(c.x) < r + 6.0 and c.z > h.z - 30.0 - r and c.z < h.z + 60.0 + r:

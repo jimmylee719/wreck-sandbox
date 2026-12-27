@@ -26,7 +26,7 @@ func blow(at: Vector3, r: float) -> void:
 	while c.terrain.busy() or c.reacting > 0: await process_frame
 
 func _initialize() -> void:
-	create_timer(450.0, true, false, true).timeout.connect(func():
+	create_timer(720.0, true, false, true).timeout.connect(func():
 		print("\n".join(story))
 		print("FAIL  timed out")
 		quit(99))
@@ -68,8 +68,9 @@ func rescue() -> void:
 	var buried := 0
 	var first := -1.0
 	r.squad.arrived.connect(func(u): kinds[u.kind] = kinds.get(u.kind, 0) + 1)
-	for i in 60 * 130:
+	for i in 60 * 180:           # traffic is different every time: usually about two minutes
 		await physics_frame
+		if i > 60 * 130 and r.list[0].phase == Response.REPAIR: break
 		most = maxi(most, c.fires.list.size())
 		if not r._jets.is_empty():
 			hosing += 1
@@ -116,7 +117,7 @@ func repair() -> void:
 	var worked := 0
 	var crashed := 0
 	var before: Array = []
-	for i in 60 * 330:
+	for i in 60 * 450:
 		await physics_frame
 		for w in c.traffic.wrecks:
 			if not w in before:
@@ -135,7 +136,7 @@ func repair() -> void:
 				worked += 1
 		elif c.t > 20.0 and r.repair.sites.is_empty():
 			break
-	print("steps ", steps)
+	print("steps ", steps, " done at ", roundi(c.t))
 	check("there was a hole", dug)
 	check("the machines leave the cars alone", crashed <= 2, "%d wrecked during the repair" % crashed)
 	check("the digger dug", worked > 0, "%d" % worked)

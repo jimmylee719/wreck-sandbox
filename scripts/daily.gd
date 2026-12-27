@@ -10,8 +10,8 @@ const PIGEONS := 16              # to a park
 const STRIPES := [Color(0.86, 0.26, 0.22), Color(0.20, 0.52, 0.72), Color(0.95, 0.68, 0.20), Color(0.26, 0.60, 0.40)]
 const SHOPS := [["Bakery", Color(0.72, 0.40, 0.20)], ["Cafe", Color(0.36, 0.23, 0.17)], ["Books", Color(0.18, 0.36, 0.56)], ["Noodles", Color(0.78, 0.18, 0.14)],
 	["Flowers", Color(0.32, 0.56, 0.34)], ["Pharmacy", Color(0.12, 0.52, 0.42)], ["Toys", Color(0.92, 0.58, 0.14)], ["Supermarket", Color(0.16, 0.50, 0.28)],
-	["Bubble tea", Color(0.62, 0.38, 0.56)], ["Pet shop", Color(0.22, 0.54, 0.64)], ["Barber", Color(0.24, 0.28, 0.44)], ["Arcade", Color(0.52, 0.22, 0.62)]]
-const OFFICES := ["City hall", "Post office", "Library", "Primary school", "Bank"]
+	["Pizza", Color(0.76, 0.16, 0.12)], ["Deli", Color(0.14, 0.40, 0.26)], ["Burgers", Color(0.90, 0.48, 0.10)], ["Bubble tea", Color(0.62, 0.38, 0.56)], ["Pet shop", Color(0.22, 0.54, 0.64)], ["Barber", Color(0.24, 0.28, 0.44)], ["Arcade", Color(0.52, 0.22, 0.62)]]
+const OFFICES := ["City hall", "Post office", "Library", "Primary school"]
 
 class Spot:
 	var at := Vector3.ZERO
@@ -52,6 +52,7 @@ var _birds: MultiMesh
 var _flying: MultiMesh
 var _bird: Array = []            # [home, place, velocity, up?, time]
 var _signs: Array = []           # [node, building]
+var kinds := {}                  # number of the building -> what the sign over its door says
 
 # ---------------------------------------------------------------- where everything stands (before the city is built)
 
@@ -79,7 +80,7 @@ static func plan(use: PackedInt32Array) -> void:
 	for n in City.PARKS.size():
 		_plan_park((Vector3(City.PARKS[n].x, 0, City.PARKS[n].y) + Vector3(0.5, 0, 0.5)) * City.BLOCK, n)
 	for b in City.buildings.slice(0, City.in_town_count):
-		if use[b.seed - 1] == CityLife.SHOP and b.out != Vector3.ZERO and b.works < Works.PIER:
+		if use[b.seed - 1] == CityLife.SHOP and b.out != Vector3.ZERO and b.works < Works.PIER and b not in City.banks:
 			_terrace(b)
 	for i in [-3, -1, 2]:        # bus lines run along these streets
 		for k in range(-City.R, City.R):
@@ -96,6 +97,8 @@ static func plan(use: PackedInt32Array) -> void:
 	for s in stops:              # no tree where the shelter stands
 		var q: Vector3 = s[0] + Traffic.right(s[1]) * (8.75 - Traffic.LANE)
 		City.street_trees = City.street_trees.filter(func(t): return t.distance_to(q) > 2.6)
+	Bank.plan()
+	Curbside.plan()
 
 static func _plan_park(c: Vector3, n: int) -> void:
 	const DAY := [Vector2(7.5, 21.5)]
@@ -188,7 +191,8 @@ static func _terrace(b: City.Building) -> void:
 static func props() -> Dictionary:
 	var wood := Color(0.62, 0.42, 0.25)
 	var iron := Color(0.22, 0.25, 0.28)
-	var got := {}
+	var got := Curbside.props()
+	Bank.props(got)
 	got["bench"] = func(st: SurfaceTool):      # the seat faces -Z
 		for k in 4:
 			MeshUtil.add_box(st, Vector3(0, 0.44, -0.24 + k * 0.13), Vector3(1.9, 0.05, 0.11), wood.lightened(0.04 * (k % 2)))
@@ -408,6 +412,9 @@ func _shop_signs() -> void:
 			continue
 		var what := ""
 		var col := Color.WHITE
+		if b in City.banks:
+			kinds[b.seed - 1] = "Bank"
+			continue
 		if use == CityLife.SHOP:
 			what = SHOPS[n % SHOPS.size()][0]
 			col = SHOPS[n % SHOPS.size()][1]
@@ -418,6 +425,7 @@ func _shop_signs() -> void:
 			offices += 1
 		else:
 			continue
+		kinds[b.seed - 1] = what
 		var text := Lang.t(what)
 		var wide := clampf(text.length() * (0.62 if Lang.zh else 0.36) + 0.7, 2.2, 4.4)
 		var node := Node3D.new()
@@ -558,7 +566,7 @@ func play(p: People.Person, dt: float, think: bool) -> bool:
 		"sit": _pose(p, 0.0, 0.0, 1.0, s.high)
 		"eat": _pose(p, 0.0, 0.16 + 0.2 * maxf(sin(p.phase * 0.35), 0.0), 1.0, s.high)
 		"dig": _pose(p, 0.0, 0.25 + 0.12 * sin(p.phase * 1.4), 1.0, 0.08)
-		"sell", "buy": people._show(p, 0.0, 0.22 + 0.16 * sin(p.phase * 0.7))
+		"sell", "buy", "atm0", "atm1": people._show(p, 0.0, 0.22 + 0.16 * sin(p.phase * 0.7))
 		"feed": people._show(p, 0.0, 0.2 + 0.25 * maxf(sin(p.phase * 0.6), 0.0))
 		"taichi":                # all in time with each other
 			p.dir = s.dir.rotated(Vector3.UP, 0.7 * sin(_t * 0.5))
