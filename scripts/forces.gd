@@ -7,6 +7,7 @@ signal landed(body: RigidBody3D, speed: float, momentum: float)
 
 const MANY := 220
 const HARD := 3.0                # metres per second lost in one tick: a landing
+const FAST := 55.0               # metres per second, faster than anything here falls
 const DENT := 34.0               # tonnes times metres per second: from here on the ground gives way
 
 class Track:
@@ -55,6 +56,10 @@ func watch(b: RigidBody3D, block := false) -> void:
 func water_at(p: Vector3) -> float:
 	if p.y < City.SEA_Y + 3.0 and Land.shore(p.x, p.z) > 2.0:
 		return City.SEA_Y
+	if Land.near_river(p.x, p.z) < -0.3:
+		var y := Land.river_at(p.x, p.z).z
+		if p.y < y + 1.0:        # not on a bridge
+			return y
 	for w: WaterMain in scene.waters:
 		for q in w.pools:
 			var at: Vector3 = q.mesh.global_position
@@ -62,6 +67,33 @@ func water_at(p: Vector3) -> float:
 			if absf(p.x - at.x) < half.x and absf(p.z - at.z) < half.y and p.y > at.y - 9.0:
 				return at.y
 	return -INF
+
+## Wedged in something much heavier: the two let go of each other for a moment, or it is shot out again and again.
+func _free(b: RigidBody3D) -> void:
+	var big: Array = b.get_colliding_bodies() if b.contact_monitor else []
+	if scene.park.wheel_loose and is_instance_valid(scene.park.wheel) and b != scene.park.wheel and b.global_position.distance_to(scene.park.wheel.global_position) < 34.0:
+		big.append(scene.park.wheel)
+	for o in big:
+		if not o is RigidBody3D or o.mass < b.mass * 4.0:
+			continue
+		b.add_collision_exception_with(o)
+		var mine := b.get_instance_id()
+		var its: int = o.get_instance_id()
+		get_tree().create_timer(2.5, false, true).timeout.connect(func():
+			if is_instance_id_valid(mine) and is_instance_id_valid(its):
+				(instance_from_id(mine) as RigidBody3D).remove_collision_exception_with(instance_from_id(its)))
+
+var _next := 0
+var woken := 0
+## Whatever fell asleep on a floor or a roof that is not there any more wakes up and falls.
+func _rouse() -> void:
+	var l: Array = [scene.props, scene.blast_fx.chunks, scene._loose, scene._things, scene.railway.loose, scene.park.loose][_next % 6]
+	for k in range(_next / 6 % 8, l.size(), 8):      # each of them about every five seconds
+		var b: Variant = l[k]
+		if is_instance_valid(b) and b is RigidBody3D and b.sleeping and not b.freeze and b.is_inside_tree() and not b.test_move(b.global_transform, Vector3(0, -0.08, 0)):
+			b.sleeping = false
+			woken += 1
+	_next += 1
 
 func _look_round() -> void:
 	var fx: BlastFx = scene.blast_fx
@@ -73,8 +105,10 @@ func _look_round() -> void:
 func _physics_process(dt: float) -> void:
 	_tick += 1
 	_dents_now = maxf(_dents_now - dt, 0.0)
-	if _tick % 6 == 0:
+	if _tick % 3 == 0:
 		_look_round()
+	if _tick % 6 == 0:
+		_rouse()
 	afloat = 0
 	for i in range(on.size() - 1, -1, -1):
 		var t := on[i]
@@ -89,6 +123,10 @@ func _physics_process(dt: float) -> void:
 			continue
 		t.still = 0
 		var v := t.b.linear_velocity
+		if v.length_squared() > FAST * FAST:      # squeezed out between two others like a pip: nothing here really flies that fast
+			v = v.limit_length(14.0)
+			t.b.linear_velocity = v
+			_free(t.b)
 		if t.b.global_position.y < City.SEA_Y + 3.0 or (_tick + i) % 4 == 0 or t.s.wet > 0.0:
 			_water(t, v, dt)
 		if t.grace > 0:

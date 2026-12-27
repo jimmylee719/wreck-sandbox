@@ -91,14 +91,11 @@ func _draw_plans() -> void:
 	drawn.resize(keys.size())
 	var plain := []
 	plain.resize(keys.size())
-	WorksPark.track()            # worked out once and kept: not by several cores at the same time (that crashed)
-	var task := WorkerThreadPool.add_group_task(func(i: int):
+	for i in keys.size():        # one after the other: several cores reading the same tables crashed now and then, and it takes less than a second
 		var b: City.Building = by_key[keys[i]][0]
 		done[i] = Works.plan(b.works, b.local_bays(), b.floors, b.bay, b.storey)
 		drawn[i] = Works.bake(done[i])
 		plain[i] = Works.bake(done[i], 0.0 if b.works == Works.SITE else 0.1 if b.works in [Works.COASTER, Works.GATE] else 0.35)
-	, keys.size())
-	WorkerThreadPool.wait_for_group_task_completion(task)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scripts/plan.gdshader")
 	for i in keys.size():

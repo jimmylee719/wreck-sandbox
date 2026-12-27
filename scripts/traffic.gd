@@ -1153,6 +1153,19 @@ func _struck(c: Car) -> bool:
 			return true
 	return false
 
+## The player borrows it. Somebody else drives into town instead.
+func lend(c: Car) -> RigidBody3D:
+	_let_go(c)
+	cars.erase(c)
+	var b := c.body
+	b.remove_meta("driven")
+	Fleet.rider_off(b)
+	b.freeze = false
+	b.sleeping = false
+	b.linear_velocity = c.dir * c.v
+	_new_car(false)
+	return b
+
 func _wreck(i: int, vel: Vector3) -> void:
 	var c := cars[i]
 	cars.remove_at(i)

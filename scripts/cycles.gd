@@ -771,6 +771,19 @@ func _carry(w: Walker, dt: float) -> void:
 
 # ---------------------------------------------------------------- when it goes wrong
 
+## The player borrows the bicycle.
+func lend(r: Ride) -> RigidBody3D:
+	var b := r.body
+	b.remove_meta("driven")
+	b.freeze = false
+	b.sleeping = false
+	r.look.name = "Look"
+	r.look.mesh = Fleet.civil(r.kind, r.col, false)
+	r.walker = null
+	_new_body(r)
+	r.out = false
+	return b
+
 func _wreck(r: Ride, vel: Vector3) -> void:
 	var b := r.body
 	b.remove_meta("driven")

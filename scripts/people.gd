@@ -20,7 +20,7 @@ const IDLERS := 46               # and so many more where there are parks, terra
 const RIDERS := 56               # so many start out on the trains
 const UNDER := 85                # and so many more are kept for the metro station one can look into
 
-enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE, SWIM, DUTY, HURT, CARRIED, CLIMB, IDLE, WATCH, GRAB, PLAY }
+enum { WALK, WAIT, REACT, RUN, FLY, RISE, STUCK, AWAY, ROUTE, PLATFORM, ABOARD, LANE, SWIM, DUTY, HURT, CARRIED, CLIMB, IDLE, WATCH, GRAB, PLAY, HERO }      # HERO: the player's child (hero.gd moves it)
 
 class Person:
 	var node: MeshInstance3D
@@ -882,12 +882,15 @@ func _fly(p: Person) -> void:
 			p.up = Basis.IDENTITY
 			saved.emit(p)
 	elif p.time > 1.0 and (p.body.sleeping or p.body.linear_velocity.length() < 0.35 or p.time > 9.0):
-		p.floor_y = t.origin.y - 0.3
 		_ray.from = t.origin + Vector3(0, 0.3, 0)
 		_ray.to = t.origin - Vector3(0, 1.6, 0)
 		_ray.exclude = [p.body.get_rid()]
 		var h := get_world_3d().direct_space_state.intersect_ray(_ray)
 		_ray.exclude = []
+		if h.is_empty() and p.time < 25.0 and not p.body.test_move(t, Vector3(0, -0.12, 0)):      # slow, but only because this is the top of the flight
+			p.body.sleeping = false
+			return
+		p.floor_y = t.origin.y - 0.3
 		if h:
 			p.floor_y = h.position.y
 		p.body.queue_free()

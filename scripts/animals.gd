@@ -591,6 +591,11 @@ func _arrived(b: Critter) -> void:
 			b.v = 0.0
 			b.time = 10.0
 			return
+		if not _asleep(b.pen) and b.pen.gate != Vector3.INF and b.pos.distance_to(b.pen.gate) < 8.0:      # on into the meadow: the others are behind it in the gate
+			b.state = WALK
+			b.goal = _inside(b.pen, b.kind)
+			b.time = 60.0
+			return
 	b.state = STAND
 	b.time = randf_range(1.0, 6.0)
 

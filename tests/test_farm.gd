@@ -88,7 +88,12 @@ func day() -> void:
 	check("in the evening they go to the barn", herd.here.filter(func(b): return b.state == Animals.INSIDE).size() == herd.here.size(), "%d of %d; the rest %s" % [herd.here.filter(func(b): return b.state == Animals.INSIDE).size(), herd.here.size(), herd.here.filter(func(b): return b.state != Animals.INSIDE).map(func(b): return [b.state, b.pos.round(), b.goal.round()])])
 	check("the machines are parked", f.yards.all(func(y): return y.at.distance_to(c.people.focus) > 290.0 or y.tractor.state in [0, 3] and y.combine.state in [0, 3]))
 	c.city.hour = 7.0
-	for i in 60 * 80: await physics_frame
+	var grazing := func() -> int: return herd.here.filter(func(b): return herd.rect.has_point(Vector2(b.pos.x, b.pos.z)) and b.state != Animals.INSIDE).size()
+	var sec := 0
+	while sec < 160 and (sec < 20 or grazing.call() < herd.here.size()):      # one behind the other through the gate: as long as in the evening
+		sec += 1
+		for i in 60: await physics_frame
+	print("  after ", sec, " s; ", herd.here.map(func(b): return [b.state, b.pos.round(), b.goal.round()]))
 	check("in the morning they come out again", herd.here.filter(func(b): return herd.rect.has_point(Vector2(b.pos.x, b.pos.z)) and b.state != Animals.INSIDE).size() >= herd.here.size() - 1, "%d of %d" % [herd.here.filter(func(b): return herd.rect.has_point(Vector2(b.pos.x, b.pos.z)) and b.state != Animals.INSIDE).size(), herd.here.size()])
 
 func crop() -> void:

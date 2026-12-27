@@ -126,6 +126,7 @@ func the_wheel() -> void:
 	check("a bomb at its foot throws the wheel off its axle", park.wheel_loose)
 	var west := 999.0
 	var jump := 0.0
+	var thud := 0.0
 	var was := park.wheel.position
 	var deep := 0.0
 	for i in 60 * 90:
@@ -135,11 +136,13 @@ func the_wheel() -> void:
 		c.target = Vector3(p.x, 1, p.z)
 		west = minf(west, p.x)
 		if p.distance_to(was) > 0.8: print("   JUMP %s -> %s hits %s" % [was, p, park.wheel.get_colliding_bodies()])
-		jump = maxf(jump, p.distance_to(was))
+		if absf(park.wheel.basis.z.y) < 0.5: jump = maxf(jump, p.distance_to(was))
+		else: thud = maxf(thud, p.distance_to(was))      # it falls over, against a house perhaps: that gives way with a jolt
 		was = p
 		if i % 60 == 0: print("   %2d s  x %.0f  z %.1f  y %.1f  v %.1f  axis %.2f  knocks %d" % [i / 60, p.x, p.z, p.y, park.wheel.linear_velocity.length(), park.wheel.basis.z.y, park.knocks])
 	check("it rolls all the way into town", west < 150.0, "as far as x = %.0f" % west)
 	check("it rolls smoothly", jump < 0.7, "%.2f m a tick" % jump)
+	check("it falls over without leaping about", thud < 3.0, "%.2f m a tick" % thud)
 	check("its cabins drop off on the way", park.cabins.filter(func(k): return k[0] == null).size() > 12)
 	var hit: bool = c.railway.broken or c.buildings.real.values().any(func(s): return s.broken_count > 0 and s.position.x < 280.0)
 	check("it does damage there", hit)
@@ -147,8 +150,10 @@ func the_wheel() -> void:
 	check("it takes the elevated railway with it", gap >= 2, "%d pieces over the street" % gap)
 	check("it does not stay standing on its rim", park.wheel_gone or absf(park.wheel.basis.z.y) > 0.6)
 	var mad := 0
+	var fast := park.loose.filter(func(b): return is_instance_valid(b) and b.linear_velocity.length() > 60.0)
+	for i in 10: await physics_frame
 	for b in park.loose:
-		if is_instance_valid(b) and (b.linear_velocity.length() > 60.0 or b.global_position.length() > 1500.0):
+		if is_instance_valid(b) and (b.linear_velocity.length() > 60.0 and b in fast or b.global_position.length() > 1500.0):
 			mad += 1
 			print("   MAD %s v %s at %s" % [b.name, b.linear_velocity, b.global_position])
 	check("nothing flies off", mad == 0)

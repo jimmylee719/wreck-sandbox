@@ -607,7 +607,8 @@ func _ahead(u: Unit) -> float:
 		if o == u or u.ghost > 0.0 or o.state == HOME and u.state == GO and u.id < o.id or o.pos.distance_squared_to(u.pos) > reach:
 			continue
 		if absf(u.dir.dot(o.dir)) < 0.7 and u.id < o.id and o.v > 0.5:      # two at a crossing: the older one goes first
-			continue
+			if (o.pos - u.pos).dot(u.dir) < 0.5 or _touch(u, line, o.pos, o.dir, o.half, WIDE) > 3.5:      # but not into it when it is there already
+				continue
 		if (o.pos - u.pos).dot(u.dir) > 0.5:
 			var g := _touch(u, line, o.pos, o.dir, o.half, WIDE) - 0.5
 			if g < out:
@@ -624,12 +625,25 @@ func _ahead(u: Unit) -> float:
 				out = g
 				u.why = "car " + c.why
 				u.who = c
-		if u.v < 3.5 and c.v > 2.0 and c.dir.dot(u.dir) < 0.5:      # pulling out into the road: is somebody coming who will be there in a moment?
+		var stops := INF             # how far it will come: up to its red light
+		if c.along() < -13.0 and traffic.light(c.dir, c.at) == 2:
+			stops = -13.0 - c.along()
+		if u.v < 3.5 and u.stuck < 3.0 and c.v > 2.0 and c.dir.dot(u.dir) < 0.5:      # pulling out into the road: is somebody coming who will be there in a moment?
 			for soon: float in [0.6, 1.2]:
-				var then := at + c.dir * c.v * soon
+				var then := at + c.dir * minf(c.v * soon, stops)
 				if (then - u.pos).dot(u.dir) > 0.5 and _touch(u, line, then, c.dir, 2.2, 0.9) < u.half + 5.0:
 					out = minf(out, 0.0)
 					u.why = "car coming"
+					u.who = null
+		elif u.v >= 3.5 and c.v > 3.0 and absf(c.dir.dot(u.dir)) < 0.5 and c.along() > -13.0:      # it is crossing already: where will both of them be?
+			for soon: float in [0.4, 0.8, 1.2, 1.6]:
+				var then := at + c.dir * c.v * soon
+				if (then - u.pos).dot(u.dir) < 0.5:
+					continue
+				var g := _touch(u, line, then, c.dir, 2.2, 0.9) - 0.6
+				if g < out and g < u.v * soon + 3.0 and g > u.v * soon - u.half * 2.0 - 4.0:
+					out = g
+					u.why = "car crossing"
 					u.who = null
 	for b in traffic.cycles.rides if traffic.cycles else []:
 		if b.out and b.side < 1.2 and b.pos.distance_squared_to(u.pos) < reach and (b.pos - u.pos).dot(u.dir) > 0.5:

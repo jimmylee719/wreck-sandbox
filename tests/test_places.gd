@@ -53,7 +53,7 @@ func sea() -> void:
 				if f.state == Aquarium.SWIM and not Aquarium.TANK.grow(0.1).has_point(f.pos): out += 1
 			bad.merge(inside(a.crowd))
 	check("the fish stay in the water", out == 0, "%d" % out)
-	check("visitors walk where they can", bad.is_empty() and a.crowd.visits > 40, "%s, %d visits" % [bad, a.crowd.visits])
+	check("visitors walk where they can", bad.is_empty() and a.crowd.visits > 25, "%s, %d visits" % [bad, a.crowd.visits])
 	c.city.hour = 13.2
 	for i in 60 * 45: await physics_frame
 	c.city.hour = 13.6

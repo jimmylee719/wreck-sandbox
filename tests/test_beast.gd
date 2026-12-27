@@ -61,14 +61,17 @@ func titan() -> void:
 	var from := b.at
 	var worst := 0.0
 	var slip := 0.0
+	var path := 0.0              # it turns round for another house: what counts is how far it went
 	for i in 60 * 22:
+		var here := b.at
 		var feet := b._legs.map(func(q): return [q[2], q[5]])
 		await physics_frame
+		path += here.distance_to(b.at)
 		for k in 4:
 			if feet[k][1] < 0.0 and b._legs[k][5] < 0.0:
 				slip = maxf(slip, (feet[k][0] as Vector3).distance_to(b._legs[k][2]))
 			worst = maxf(worst, b._legs[k][2].distance_to(b._frame() * (Brute.HIPS[k] as Vector3)))
-	check("it walks", b.at.distance_to(from) > 15.0, "%.0f m" % b.at.distance_to(from))
+	check("it walks", path > 15.0, "%.0f m, %.0f m from where it was" % [path, b.at.distance_to(from)])
 	check("feet on the ground do not slide", slip < 0.01, "%.3f" % slip)
 	check("legs are never torn off", worst < 23.0, "%.1f m" % worst)
 	check("it tears down buildings", broken() > was + 60, "%d joints" % (broken() - was))

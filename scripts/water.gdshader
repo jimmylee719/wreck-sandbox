@@ -61,6 +61,7 @@ void fragment() {
 	if (d_out < 34.0) {
 		// foam: the wash line on the sand, and two breakers rolling in (4 per loop)
 		float wash = 1.0 - smoothstep(0.0, 1.5, d_out - 11.2 + (n - 0.5) * 2.2 + 1.2 * sin(TAU * 4.0 * phase));
+		wash *= smoothstep(3.0, 8.0, d_out);      // the water at the bottom of a hole dug near the sea lies still
 		float roll = fract(d_out / 11.0 + 4.0 * phase + n * 0.35);
 		float breaker = smoothstep(0.86, 0.97, roll) * smoothstep(1.0, 0.985, roll) * smoothstep(33.0, 15.0, d_out) * smoothstep(0.35, 0.6, noise(wpos.xz * 0.17 + 7.0));
 		foam = clamp(max(wash, breaker * 0.8), 0.0, 1.0);

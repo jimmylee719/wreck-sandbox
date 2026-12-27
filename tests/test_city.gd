@@ -133,7 +133,9 @@ func turns_and_trees() -> void:
 	await blow(c, Vector3(-5.5, 0, 24), 4.0)
 	var near := tree.body
 	var clods: int = c.blast_fx.chunks.size()
-	for i in 240: await physics_frame
+	for i in 600:                # it may lean on the edge of the hole for a while
+		await physics_frame
+		if i > 60 and near.global_basis.y.y < 0.7: break
 	check("a tree by the hole comes out with its roots", not near.freeze and near.global_basis.y.y < 0.8 and near.global_position.y > -20.0, "upright=%.2f clods=%d" % [near.global_basis.y.y, clods])
 	check("a tree far away keeps standing", other.standing())
 	check("electric and wood sounds load", c.sfx.has("spark_zap") and c.sfx.has("power_down") and c.sfx.has("wood_crack"))

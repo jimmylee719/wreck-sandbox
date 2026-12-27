@@ -13,7 +13,7 @@ const PALE := Color(0.95, 0.96, 0.98)
 const DIM := Color(0.70, 0.76, 0.85)
 const RED := Color(0.93, 0.25, 0.20)
 const LEVELS := ["All quiet", "Accident", "Emergency", "Major disaster", "Army called in", "State of emergency"]
-const BUTTONS := [["day", "N", "Day / night"], ["clock", "T", "Clock"], ["slow", "␣", "Slow motion"], ["below", "V", "Under the street"], ["inside", "B", "Look inside"],
+const BUTTONS := [["hero", "P", "Play as the kid"], ["day", "N", "Day / night"], ["clock", "T", "Clock"], ["slow", "␣", "Slow motion"], ["below", "V", "Under the street"], ["inside", "B", "Look inside"],
 	["tv", "C", "News camera"], ["scene", "G", "Go to the scene"], ["shake", "K", "Shake"], ["mute", "M", "Sound"], ["reset", "R", "Start over"]]
 
 class Sign extends Control:      # the small sign on a button on the left
@@ -70,6 +70,11 @@ class Sign extends Control:      # the small sign on a button on the left
 				draw_rect(Rect2(o + Vector2(-4, -7), Vector2(8, 14)), c, false, 2.0, true)
 				for s: float in [-1.0, 1.0]:
 					draw_arc(o + Vector2(s * 3, 0), 6.4, -0.7 if s > 0 else PI - 0.7, 0.7 if s > 0 else PI + 0.7, 8, c, 1.8, true)
+			"hero":              # a cap and two shoulders
+				draw_circle(o + Vector2(0, -2.6), 4.6, c, true, -1.0, true)
+				draw_rect(Rect2(o + Vector2(-5.4, -7.6), Vector2(10.8, 3.4)), c, true)
+				draw_rect(Rect2(o + Vector2(2.0, -5.4), Vector2(7.4, 1.8)), c, true)
+				draw_rect(Rect2(o + Vector2(-7, 3.4), Vector2(14, 6.4)), c, true)
 			"mute":
 				draw_colored_polygon(PackedVector2Array([o + Vector2(-9, -3), o + Vector2(-5, -3), o + Vector2(0, -7.5), o + Vector2(0, 7.5), o + Vector2(-5, 3), o + Vector2(-9, 3)]), c)
 				for k in 2:
@@ -164,6 +169,13 @@ func _build_clock() -> void:
 	v.add_child(clock)
 	v.add_child(who)
 
+var _arms: Control
+## The child has no bombs.
+func hero(on: bool) -> void:
+	_arms.visible = not on
+	for t: String in _tool:      # what does nothing down there
+		_tool[t].visible = not on or t in ["hero", "day", "clock", "shake", "mute"]
+
 func _build_weapons() -> void:
 	var col := VBoxContainer.new()
 	col.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE)
@@ -174,6 +186,7 @@ func _build_weapons() -> void:
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_theme_constant_override("separation", 8)
 	_root.add_child(col)
+	_arms = col
 	_shrink(col, 0.8, Vector2(0.5, 1))
 	_fuse = Button.new()
 	_fuse.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

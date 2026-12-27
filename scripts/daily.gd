@@ -475,6 +475,8 @@ const GAMES := ["ball", "keeper", "tag", "swing", "dig", "taichi", "dance"]
 func free_near(p: Vector3, far: float) -> Spot:
 	var got: Array[Spot] = []
 	var eating := 0
+	if people.clock - people.last_blast < 15.0 and people.last_at.distance_to(p) < 100.0:      # nobody sits down beside a hole that still smokes
+		return null
 	for s in _near:
 		eating += 1 if s.who and s.act == "eat" else 0
 	for s in _near:

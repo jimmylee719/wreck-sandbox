@@ -129,14 +129,32 @@ func city() -> void:
 	c.props.append(block)
 	for i in 60 * 6: await physics_frame
 	check("a heavy block from high up dents the ground", f.dents > was, "%d, %.0f t" % [f.dents - was, block.mass])
+	# asleep on a floor that goes away
+	var deck := StaticBody3D.new()
+	var plate := CollisionShape3D.new()
+	plate.shape = BoxShape3D.new()
+	plate.shape.size = Vector3(4, 0.4, 4)
+	deck.add_child(plate)
+	deck.position = place + Vector3(-14, 9, 0)
+	c.add_child(deck)
+	var nap := thing(c, Vector3(1, 1, 1), "wood", deck.position + Vector3(0, 0.75, 0))
+	c.props.append(nap)
+	for i in 60 * 3: await physics_frame
+	nap.sleeping = true
+	deck.queue_free()
+	for i in 60 * 9: await physics_frame
+	check("nothing goes on sleeping in the air", nap.global_position.y < 4.0, "%.1f m up" % nap.global_position.y)
 	# people
 	c.target = Vector3.ZERO
 	for i in 60 * 3: await physics_frame
-	var who: Array = c.people.list.filter(func(p): return p.state == People.WALK and not p.duty)
+	var who: Array = c.people.list.filter(func(p):      # under the open sky, with no roof beside them to land on
+		if p.state != People.WALK or p.duty or City.building_at(p.pos.x, p.pos.z, 4.0): return false
+		var top := Vector3(p.pos.x, p.floor_y + 2.2, p.pos.z)
+		return c.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3(0, 30, 0))).is_empty())
 	var p: People.Person = who[0]
 	var q: People.Person = who[1]
 	c.people._throw(p, Vector3(0, 3, 0))
 	c.people._throw(q, Vector3(0, 19, 0))
 	for i in 60 * 9: await physics_frame
-	check("a small tumble is nothing, a high one needs the ambulance", not p.harm and q.harm, "%s %s" % [p.harm, q.harm])
+	check("a small tumble is nothing, a high one needs the ambulance", not p.harm and q.harm, "%s %s, rose to %.0f m, state %d" % [p.harm, q.harm, q.high, q.state])
 	check("nothing runs away", f.on.size() < Forces.MANY and f.on.all(func(t): return not is_instance_valid(t.b) or t.b.linear_velocity.length() < 60.0), "%d watched" % f.on.size())

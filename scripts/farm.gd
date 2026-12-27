@@ -648,21 +648,44 @@ func blast(c: Vector3, r: float) -> void:
 			var d := m.pos.distance_to(c)
 			if m.body or d > r * 1.7 + 2.0:
 				continue
-			var b: RigidBody3D = scene._body(6.0 if m.node.reel else 4.0, false)
-			scene._solid(b, Vector3(2.2, 1.7, 3.6) if m.node.reel == null else Vector3(2.5, 2.6, 5.0), Vector3(0, 1.1 if m.node.reel == null else 1.5, 0))
-			b.transform = m.node.transform.translated(Vector3(0, 0.1, 0))
-			b.reset_physics_interpolation()
-			remove_child(m.node)
-			b.add_child(m.node)
-			m.node.transform = Transform3D.IDENTITY
-			m.body = b
-			if m.field and m.state == 2:
-				m.field.row = m.row
+			var b := _loosen(m)
 			var out := (m.pos - c) * Vector3(1, 0, 1)
-			Matter.make(b, "lorry")
 			Matter.push(b, out.normalized() + Vector3.UP * 1.1, (4.0 + r * 0.7) * clampf(1.4 - d / (r * 1.8), 0.3, 1.2), 2.0)
 			var lost := m
 			get_tree().create_timer(150.0, false, true).timeout.connect(func(): _replace(lost))
+
+## The player borrows it. Another one stands in the yard some time later.
+func lend(m: Machine) -> RigidBody3D:
+	var b := _loosen(m)
+	m.node = null
+	var gone := RigidBody3D.new()      # stands for it until then
+	gone.freeze = true
+	add_child(gone)
+	m.body = gone
+	get_tree().create_timer(90.0, false, true).timeout.connect(func():
+		m.body = null
+		gone.queue_free()
+		var n := _machine(m.yard, "combine" if m == m.yard.combine else "tractor", m.home)
+		if m == m.yard.combine: m.yard.combine = n
+		else: m.yard.tractor = n)
+	return b
+
+## It is a body of its own from now on.
+func _loosen(m: Machine) -> RigidBody3D:
+	var b: RigidBody3D = scene._body(1.0, false)
+	var big := m.node.reel != null
+	scene._solid(b, Vector3(2.5, 2.4, 5.0) if big else Vector3(2.2, 1.6, 3.6), Vector3(0, 1.55 if big else 1.15, 0))
+	Matter.make(b, "lorry")
+	b.transform = m.node.transform.translated(Vector3(0, 0.1, 0))
+	b.reset_physics_interpolation()
+	remove_child(m.node)
+	b.add_child(m.node)
+	m.node.transform = Transform3D.IDENTITY
+	m.node.name = "Plant"
+	m.body = b
+	if m.field and m.state == 2:
+		m.field.row = m.row
+	return b
 
 func _replace(m: Machine) -> void:
 	if m.body == null:

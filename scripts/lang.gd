@@ -19,6 +19,7 @@ const ZH := {
 	"A plane drops bank notes. Watch what people do.": "天上灑下鈔票，看看大家會怎麼做。",
 	"A big show. People stop and look up.": "一場大型煙火，路人會停下來看。",
 	"Burning rocks all over the district.": "燃燒的石頭砸滿整個街區。",
+	"Play as the kid": "主角", "Get in": "上車", "Turn it over": "翻正", "Car": "汽車", "Jeep": "休旅車", "Van": "廂型車", "Mail van": "郵務車", "Parcel van": "快遞車", "Money van": "運鈔車", "Dustcart": "垃圾車", "Bus": "公車", "Big lorry": "大貨車", "Motorbike": "重機車", "Scooter": "機車", "Bicycle": "腳踏車", "Electric bike": "電動腳踏車", "Fire engine": "消防車", "Police car": "警車", "Ambulance": "救護車", "Tractor": "曳引機", "Combine harvester": "聯合收割機", "Digger": "挖土機", "Bulldozer": "推土機", "Road roller": "壓路機", "Ouch! The doctor has put a plaster on it. Off you go": "好痛！醫生幫你貼好 OK 繃了，繼續玩吧", "The helicopter has pulled you out of the deep hole": "直升機把你從深坑裡吊上來了", "The car is sinking. Swim!": "車子要沉了，快游泳！", "There is no room for it here": "這裡放不下，換個空一點的地方", "Left button: work": "滑鼠左鍵 工作", "W S drive   A D steer   Space handbrake   Q horn   E get out": "W S 前進後退　A D 轉彎　空白鍵 甩尾煞車　Q 喇叭　E 下車", "W A S D walk   Shift run   Space jump   E get in   G call a vehicle   Z X which one   P back to the sky": "W A S D 走路　Shift 跑步　空白鍵 跳　E 上車　G 叫車　Z X 換車種　P 回到天上",
 	"Bakery": "麵包店", "Cafe": "咖啡館", "Books": "書店", "Noodles": "麵館", "Flowers": "花店", "Pharmacy": "藥局", "Toys": "玩具店", "Supermarket": "超市",
 	"Airport tunnel": "海底隧道", "Market and sea park": "市場 海上樂園", "North tunnel": "北隧道",
 	"Pizza": "披薩", "Deli": "熟食店", "Burgers": "漢堡店",

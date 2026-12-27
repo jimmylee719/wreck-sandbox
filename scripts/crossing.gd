@@ -11,6 +11,7 @@ var terrain: DigTerrain
 var metro: Metro
 var utilities: Utilities
 var water: WaterMain                   # under the middle street
+var hero: Hero                        # the player's own child (C39)
 var forces: Forces                    # how loose things land, float and sink (C49)
 var waters: Array[WaterMain] = []      # one per east-west street
 var grid: PowerGrid
@@ -1397,6 +1398,8 @@ func hit_stop(d: float) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if _quit_at < INF:           # a scripted run: nobody is playing, stray clicks do not count
 		return
+	if hero.takes(e):
+		return
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
@@ -1432,6 +1435,8 @@ const KEYS := {KEY_R: "reset", KEY_N: "day", KEY_T: "clock", KEY_V: "below", KEY
 ## A button of the menu, or its key.
 func do(what: String) -> void:
 	match what:
+		"hero":
+			hero.toggle()
 		"reset":
 			Engine.time_scale = 1.0
 			get_tree().reload_current_scene()
@@ -1491,7 +1496,7 @@ var _spat := {}                  # who is on the way up: [where the lava is, sin
 var _chase: Node3D               # the camera goes along with it until the player moves away
 
 func _key(k: Key) -> float:
-	return 1.0 if _quit_at == INF and Input.is_physical_key_pressed(k) else 0.0
+	return 1.0 if _quit_at == INF and not hero.on and Input.is_physical_key_pressed(k) else 0.0
 
 ## Things falling into the water splash.
 func _splashes(dt: float) -> void:
@@ -1594,6 +1599,9 @@ func _process(dt: float) -> void:
 		target.x = lerpf(target.x, m.x, w)
 		target.z = lerpf(target.z, m.z, w)
 	target += move * real_dt * dist * 0.6
+	if hero.on:
+		target = hero.global_position
+		dist = 40.0
 	target.x = clampf(target.x, -1000, 1010)
 	target.z = clampf(target.z, -920, 740)
 	var ground := maxf(City.height(target.x, target.z), 0.0)
@@ -1614,6 +1622,8 @@ func _process(dt: float) -> void:
 	cam.global_position = target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.global_position.y = maxf(cam.global_position.y, City.height(cam.global_position.x, cam.global_position.z) + 2.5)      # not inside a hill
 	cam.look_at(target)
+	if hero.on:
+		hero.film(cam, real_dt)
 	if tv and response.heli:
 		var n: Response.Incident = response.list.back() if not response.list.is_empty() else null
 		cam.global_position = response.heli.global_transform * Vector3(0, -1.6, -2.2)
@@ -1624,7 +1634,7 @@ func _process(dt: float) -> void:
 	else:
 		if tv and _quit_at == INF:
 			tv = false
-		cam.fov = 50.0
+		cam.fov = 64.0 if hero.on else 50.0
 	trauma = maxf(trauma - 0.9 * real_dt, 0.0)
 	var shk := trauma * trauma * shake_strength * SHAKE
 	_shake_t += real_dt * 28.0
@@ -1670,9 +1680,12 @@ func _exit_tree() -> void:
 		print("  bombs %d  real buildings %d of %d  blocks %d  last 2 s %.1f fps" % [bombs, towers.size(), City.buildings.size(), towers.reduce(func(a, s): return a + s.pieces.size(), 0), 1000.0 * last.size() / maxf(last.reduce(func(a, b): return a + b, 0.0), 0.001)])
 
 func _build_menu() -> void:
+	hero = Hero.new()
+	add_child(hero)
 	menu = Menu.new()
 	menu.weapon = weapon
 	add_child(menu)
+	hero.setup(self)
 	menu.visible = not _clean
 	menu.chosen.connect(func(i: int):
 		weapon = i
@@ -1699,6 +1712,7 @@ func _show_menu() -> void:
 	else:
 		menu.boss("", 0.0)
 	menu.mark("tv", tv)
+	menu.mark("hero", hero.on)
 	menu.mark("shake", shake_strength > 0.0)
 	menu.mark("mute", not sfx.muted)
 
