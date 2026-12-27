@@ -44,7 +44,7 @@ func the_day() -> void:
 	var a: Airport = c.airport
 	var made := []
 	for b: City.Building in ours():
-		if b.works in [Works.TERMINAL, Works.ATC, Works.HANGAR]:
+		if b.works in [Works.TERMINAL, Works.ATC, Works.HANGAR] and not Land.AQUA.has_point(Vector2(b.pos.x, b.pos.z)):      # the aquarium's hall is built like a terminal
 			made.append(c.buildings.promote(b))
 	await wait(1.5)
 	check("terminal, tower and hangars stand by themselves", made.size() == 6 and made.all(func(s): return s.dynamic.is_empty() and s.broken_count == 0), str(made.map(func(s): return "%s %d/%d" % [Works.NAMES[s.works], s.dynamic.size(), s.pieces.size()])))

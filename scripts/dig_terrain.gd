@@ -38,6 +38,12 @@ var _task := -1
 var _noise := FastNoiseLite.new()
 var _burns: Array[Vector4] = []
 
+var _cover: ImageTexture
+
+## The fields have changed: Land.cover_map.
+func repaint() -> void:
+	_cover.update(Land.cover_map)
+
 func setup(hollow: Array[AABB]) -> void:
 	voids = {}
 	var open := {}               # chunks where such a box opens the surface
@@ -61,7 +67,8 @@ func setup(hollow: Array[AABB]) -> void:
 		parks.append(Vector2(p) * City.BLOCK + Vector2.ONE * City.BLOCK * 0.5)
 	mat.set_shader_parameter("parks", parks)
 	mat.set_shader_parameter("road_tex", ImageTexture.create_from_image(Land.road_map))
-	mat.set_shader_parameter("cover_tex", ImageTexture.create_from_image(Land.cover_map))
+	_cover = ImageTexture.create_from_image(Land.cover_map)
+	mat.set_shader_parameter("cover_tex", _cover)
 	mat.set_shader_parameter("shore_tex", ImageTexture.create_from_image(Land.shore_map))
 	mat.set_shader_parameter("slope_tex", ImageTexture.create_from_image(Land.slope_map))
 	mat.set_shader_parameter("glow_tex", ImageTexture.create_from_image(_lamp_light()))

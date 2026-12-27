@@ -66,7 +66,8 @@ func the_map() -> void:
 	var out := City.buildings.slice(City.in_town_count).filter(func(b): return b.works < Works.PIER)      # the rides stand on the pier
 	for i in out.size():
 		for k in range(i + 1, out.size()):
-			if out[i].rect(0.3).intersects(out[k].rect(0.3)): bad += 1
+			var row: bool = [out[i], out[k]].all(func(b): return Outlet.AREA.has_point(Vector2(b.pos.x, b.pos.z)))      # shops side by side
+			if out[i].rect(-0.01 if row else 0.3).intersects(out[k].rect(-0.01 if row else 0.3)): bad += 1
 	check("no two buildings outside the city touch", bad == 0 and out.size() > 120, "%d, %d buildings" % [bad, out.size()])
 	bad = 0
 	for w in Land.woods:

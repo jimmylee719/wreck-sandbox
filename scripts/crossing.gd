@@ -76,6 +76,11 @@ var _clean := false
 var events: Events
 var daily: Daily
 var cycles: Cycles
+var herd: Animals
+var farm: Farm
+var zoo: Zoo
+var aquarium: Aquarium
+var outlet: Outlet
 var curbside: Curbside
 var bank: Bank
 var facades: Facades
@@ -259,6 +264,30 @@ func _ready() -> void:
 	add_child(buses)
 	buses.setup()
 	traffic.buses = buses
+	herd = Animals.new()
+	herd.scene = self
+	add_child(herd)
+	farm = Farm.new()
+	farm.scene = self
+	farm.herd = herd
+	add_child(farm)
+	farm.setup()
+	zoo = Zoo.new()
+	zoo.scene = self
+	zoo.herd = herd
+	add_child(zoo)
+	zoo.setup()
+	aquarium = Aquarium.new()
+	aquarium.scene = self
+	add_child(aquarium)
+	aquarium.setup()
+	outlet = Outlet.new()
+	outlet.scene = self
+	add_child(outlet)
+	outlet.setup()
+	herd.start()
+	country.herd = herd
+	people.fright.connect(herd.scare)
 	traffic.honk.connect(func(p: Vector3): sfx.play("car_horn", p, -8.0, 1.0, 0.5, 0.15))
 	traffic.screech.connect(func(p: Vector3): sfx.play("tyre_screech", p, -6.0, 1.0, 0.25, 0.12))
 	people.splash.connect(func(p: Vector3): _sea_splash(p, 0.7))
@@ -634,15 +663,19 @@ func _street_things() -> Array:
 			MeshUtil.cached("box_far%d" % c, func(st: SurfaceTool): MeshUtil.add_box(st, Vector3.ZERO, Vector3(6.05, 2.5, 2.42), WorksOut.BOXES[c].darkened(0.05))))
 	for b in Outskirts.boxes:
 		scenery.add("box", "box%d" % b[2], b[0], b[1])
-	for k in 4:
+	for k in 6:
 		scenery.add_mesh("fence%d" % k, _fence_mesh(k))
 	for f in Outskirts.fences:
 		scenery.add("fence", "fence%d" % f[2], f[0], f[1])
 	Daily.plan(city.use)
 	var props_ := Daily.props()
+	Farm.props(props_)
+	Zoo.props(props_)
+	Outlet.props(props_)
+	Aquarium.props(props_)
 	for k in props_:
 		scenery.add_mesh(k, MeshUtil.cached("prop_" + k, props_[k]))
-	for q in Daily.things:
+	for q in Daily.things + Farm.things + Zoo.things + Outlet.things + Aquarium.things:
 		scenery.add(q[0], q[1], q[2], q[3])
 	for l in City.lamps + Outskirts.lamps:
 		if Metro.blocked(l[0].x, l[0].z, 0.4):
@@ -803,6 +836,17 @@ func _fence_mesh(kind: int) -> ArrayMesh:
 				for y: float in [0.4, 0.75]:
 					MeshUtil.add_box(st, Vector3(0, y, 0), Vector3(l, 0.07, 0.07), Color(0.95, 0.95, 0.92))
 				MeshUtil.add_box(st, Vector3(0, 1.12, 0), Vector3(l + 0.06, 0.1, 0.2), WorksPark.TEAL)
+			4:                   # round a meadow
+				for k in 3:
+					MeshUtil.add_box(st, Vector3((k - 1) * l * 0.5, 0.62, 0), Vector3(0.15, 1.25, 0.15), Color(0.50, 0.34, 0.21))
+				for y: float in [0.42, 0.76, 1.08]:
+					MeshUtil.add_box(st, Vector3(0, y, 0.03), Vector3(l, 0.13, 0.06), Color(0.62, 0.44, 0.28))
+			5:                   # round an enclosure in the zoo
+				MeshUtil.add_box(st, Vector3(0, 0.28, 0), Vector3(l + 0.04, 0.56, 0.36), Color(0.66, 0.62, 0.55))
+				MeshUtil.add_box(st, Vector3(0, 0.60, 0), Vector3(l + 0.06, 0.09, 0.46), Color(0.78, 0.74, 0.66))
+				for k in 7:
+					MeshUtil.add_box(st, Vector3((k - 3) * l / 7.0, 0.95, 0), Vector3(0.07, 0.66, 0.07), Color(0.20, 0.40, 0.30))
+				MeshUtil.add_box(st, Vector3(0, 1.30, 0), Vector3(l + 0.04, 0.09, 0.13), Color(0.24, 0.46, 0.34))
 	)
 
 func _lamp_mesh() -> ArrayMesh:
@@ -1088,6 +1132,10 @@ func _on_carved(c: Vector3, r: float) -> void:
 	bank.blast(c, r)
 	highway.blast(c, r)
 	country.blast(c, r)
+	herd.blast(c, r)
+	farm.blast(c, r)
+	aquarium.blast(c, r)
+	outlet.blast(c, r)
 	for h in metro.halls:        # a bomb that opens a station finds it full of people
 		if r * DigTerrain.DEPTH - c.y > -Metro.ROOF - 0.5 and absf(c.x) < r + 6.0 and c.z > h.z - 30.0 - r and c.z < h.z + 60.0 + r:
 			people.fill(h)

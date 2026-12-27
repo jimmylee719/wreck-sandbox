@@ -107,6 +107,10 @@ vec3 country(vec2 p, float high, float up, float n, float w) {
 	} else if (kind == 4) {   // cabbages
 		vec2 q = fract(p / 1.6) - 0.5;
 		c = mix(lin(vec3(0.46, 0.32, 0.20)), lin(vec3(0.44, 0.74, 0.40)), mix(0.6, 1.0 - smoothstep(0.28, 0.36, length(q)), near));
+	} else if (kind == 11) {  // just sown: green lines
+		c = mix(lin(vec3(0.46, 0.33, 0.20)), lin(vec3(0.42, 0.68, 0.30)), smoothstep(0.35, 0.65, abs(fract(p.x / 0.9) - 0.5) * 2.0) * mix(0.7, 1.0, near));
+	} else if (kind == 12) {  // stubble
+		c = mix(lin(vec3(0.84, 0.72, 0.42)), lin(vec3(0.66, 0.52, 0.30)), smoothstep(0.35, 0.65, abs(fract(p.x / 0.9) - 0.5) * 2.0) * mix(0.5, 1.0, near));
 	} else if (kind == 6 || kind == 8) {      // concrete yard
 		vec2 g = abs(fract(p / 6.0) - 0.5);
 		c = lin(vec3(0.60, 0.61, 0.61)) * (0.92 + 0.14 * n) * (1.0 - 0.15 * smoothstep(0.485, 0.492, max(g.x, g.y)) * near);

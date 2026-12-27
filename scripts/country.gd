@@ -45,6 +45,7 @@ var traffic: Traffic
 var people: People
 var terrain: DigTerrain
 var buildings: Buildings
+var herd: Animals                # some of them may stand on the road
 var make_car: Callable
 var cars: Array[Auto] = []
 var slots: Array[Slot] = []
@@ -416,6 +417,11 @@ func _look(c: Auto) -> void:
 			var a := rel.dot(c.dir)
 			if a > 1.0 and a < sight and absf(rel.dot(side(c.dir))) < 1.8 and p.on_ground():
 				c.gap = minf(c.gap, maxf(a - 3.4, 0.0))
+	for b in herd.loose if herd else []:
+		var rel: Vector3 = b.pos - c.pos
+		var a := rel.dot(c.dir)
+		if a > 1.0 and a < sight and absf(rel.dot(side(c.dir))) < 2.4:
+			c.gap = minf(c.gap, maxf(a - 4.2, 0.0))
 	if c.state == BEND:
 		return
 	var left := c.road.len - c.s if c.way > 0.0 else c.s

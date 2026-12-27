@@ -79,3 +79,12 @@
 | crows.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A flock of crows cawing high in the sky, several birds, outdoors. |
 | dog_bark.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A friendly small dog barks twice in a park. |
 | firework.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A firework rocket whistles up and bursts with a crackle in the night sky. |
+| cow_moo.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A single cow moos once in a meadow, calm and clear, close, outdoors. |
+| sheep_baa.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A single sheep bleats once, clear and close, outdoors on a farm. |
+| pig_oink.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A pig grunts and oinks a few times, close, on a farm. |
+| horse_neigh.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A horse neighs once, clear, outdoors. |
+| rooster.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A rooster crows once at dawn on a quiet farm. |
+| elephant.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | An elephant trumpets once, loud and joyful, outdoors. |
+| lion_roar.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A lion roars once, deep and powerful, outdoors in a zoo. |
+| monkeys.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Several monkeys chatter and hoot excitedly in a zoo. |
+| tractor_loop.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A farm tractor diesel engine chugging steadily at constant speed, close, continuous, no other sounds. |

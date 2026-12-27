@@ -178,9 +178,9 @@ static func _terminal(p: Works.Plan) -> void:
 		var s := Vector3(p.bay - 0.3, 0.26, 4.2)
 		var boxes := [[Vector3.ZERO, s, FRAME, null], [Vector3(0, 0, -2.1), Vector3(s.x, 0.46, 0.2), Works.trim(), null], [Vector3(0, -0.16, 0), Vector3(s.x * 0.7, 0.06, 0.4), Color(1.0, 0.95, 0.8, 0.0), null]]
 		_on(p, p.add(WALL_, 0, Vector3(a.x, p.h - 1.0, a.y - 2.9), s, boxes, Works.GEAR), [cols[Vector3i(x, 0, 0)], cols[Vector3i(x + 1, 0, 0)]], 170.0, 2)
-	if hall:
+	if hall and p.bay > 10.0:
 		_sign(p, cells)
-	else:
+	elif not hall:
 		for x in p.bx:
 			if x % 2 == 0:
 				Works._roof_unit(p, cells[Vector3i(x, 0, 1)], Vector3(p.at(x + 0.5, 0).x, p.h * 2.0 + T * 0.5, 1.0), Vector3(4.0, 1.6, 2.6), Works.CONCRETE)

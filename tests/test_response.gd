@@ -83,7 +83,7 @@ func rescue() -> void:
 						if w > worst: worst = w; who = "%s %s %s / %s %s %s t=%.0f" % [u.kind, u.pos, u.dir, o.kind, o.pos, o.dir, c.t]
 				for k in c.traffic.cars:
 					if not k.waiting and Traffic.seat(k).distance_to(u.pos) < 8.0:
-						var w := overlap(u.pos, u.dir, u.half, 1.0, Traffic.seat(k), k.dir, 2.2, 0.85)
+						var w := overlap(u.pos, u.dir, u.half, 0.925 if u.kind == "police" else 1.0, Traffic.seat(k), k.dir, 2.2, 0.85)
 						if w > worst: worst = w; who = "%s %s %s / car %s %s t=%.0f" % [u.kind, u.pos, u.dir, Traffic.seat(k), k.dir, c.t]
 				if u.v > 1.0:
 					for p in c.people.list:

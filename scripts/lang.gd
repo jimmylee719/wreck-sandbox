@@ -63,7 +63,9 @@ const ZH := {
 	"The city is under heavy attack. Stay indoors": "全城遭受猛烈攻擊，請留在室內", "A rescue vehicle was hit at %s": "一輛救援車輛在%s被炸",
 	"A rescue helicopter is on its way to %s": "救援直升機趕往%s，準備吊掛救人", "Everybody is safe at %s": "%s所有人都平安", "%d people have left hospital, fit as a fiddle": "已有 %d 人康復出院",
 	"A half-built house was hit at %s: the builders start again": "%s蓋到一半的房子被炸了，工程隊重新來過", "Power is back at %s": "%s恢復供電", "A helicopter is down near %s": "直升機在%s附近墜毀", "Trains are running again": "鐵路恢復通車",
-	"Central": "市中心", "Downtown": "商業區", "Old Town": "老街區", "Northside": "北區", "Southside": "南區", "Eastside": "東區", "Westside": "西區", "the Pier": "海上樂園", "the airport": "機場", "the countryside": "郊外",
+	"Central": "市中心", "Downtown": "商業區", "Old Town": "老街區", "Northside": "北區", "Southside": "南區", "Eastside": "東區", "Westside": "西區", "the Pier": "海上樂園", "the airport": "機場", "the countryside": "郊外", "the zoo": "動物園", "the aquarium": "海洋館", "the outlet village": "露天 outlet", "OCEAN WORLD": "海洋世界", "ISLAND OUTLET": "海島 outlet", "FOOD COURT": "美食街",
+	"BOUNCY SHOES": "彈跳球鞋", "TOY ROCKET": "玩具火箭", "LITTLE CLOUD": "小雲朵童裝", "HILL AND TRAIL": "山徑戶外", "SUNNY HATS": "陽光帽子店", "BAG BARN": "包包穀倉", "PAN AND SPOON": "鍋碗瓢盆", "GUMDROP CANDY": "軟糖糖果屋", "the farms": "農場",
+	"CITY ZOO": "城市動物園", "Elephants": "大象", "Giraffes and zebras": "長頸鹿和斑馬", "Lions": "獅子", "Hippos": "河馬", "Penguins": "企鵝", "Monkeys": "猴子", "Pandas": "貓熊", "Petting zoo": "可愛動物區", "Flamingos": "紅鶴",
 }
 
 static func t(s: String) -> String:
@@ -82,8 +84,16 @@ static func f(s: String, v: Array) -> String:
 static func place(p: Vector3) -> String:
 	if Park.within(p.x, p.z):
 		return t("the Pier")
+	if Land.AQUA.grow(8.0).has_point(Vector2(p.x, p.z)):
+		return t("the aquarium")
 	if Land.airport(p.x, p.z) < 10.0:
 		return t("the airport")
+	if Outlet.AREA.grow(4.0).has_point(Vector2(p.x, p.z)):
+		return t("the outlet village")
+	if Zoo.AREA.has_point(Vector2(p.x, p.z)):
+		return t("the zoo")
+	if Land.FARMS.has_point(Vector2(p.x, p.z)):
+		return t("the farms")
 	if maxf(absf(p.x), absf(p.z)) > City.EDGE + 40.0:
 		return t("the countryside")
 	if maxf(absf(p.x), absf(p.z)) < 50.0:

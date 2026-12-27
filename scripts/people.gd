@@ -7,6 +7,7 @@ extends Node3D
 ## debris), then get up again and run. Nobody bleeds and nobody dies. Some take the train: up the stairs, wait
 ## on the platform, in through the doors, and out again somewhere else.
 
+signal fright(at: Vector3, r: float)      # something terrible walks about
 signal scream(pos: Vector3)
 signal splash(pos: Vector3)
 signal saved(p: Person)          # out of a place no helicopter gets to: straight to the hospital
@@ -997,6 +998,7 @@ func toss(from: Vector3, vel: Vector3) -> void:
 
 ## Something big comes along: out of its way.
 func flee(at: Vector3, r: float) -> void:
+	fright.emit(at, r)
 	last_blast = clock
 	last_at = at
 	for p in list:

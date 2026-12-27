@@ -55,9 +55,13 @@ static func plan() -> void:
 	_farms(rng)
 	_harbour(rng)
 	_span()
+	Outlet.plan()
+	Zoo.plan()
+	Farm.plan()
 	Park.plan()
 	WorksPark.track()            # worked out here once: the plans are drawn on several threads (buildings.gd)
 	Airport.plan()
+	Aquarium.plan()
 
 # ---------------------------------------------------------------- the suburb
 

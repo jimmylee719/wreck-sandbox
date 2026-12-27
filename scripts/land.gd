@@ -16,6 +16,7 @@ const HARBOUR := Rect2(-500, 360, 290, 240)      # filled up and flat; its south
 const QUAY_Z := 600.0
 const AIRPORT := Rect2(130, 438, 880, 300)       # filled up in the sea, with a wall of rocks round it (C15)
 const CAUSEWAY := Rect2(192, 326, 24, 120)       # the way there
+const AQUA := Rect2(72, 326, 120, 94)            # filled up beside it for the aquarium (C47)
 const SUBURB := Rect2(-735, -225, 310, 450)
 const FARMS := Rect2(-300, -745, 560, 400)
 ## How much further out than the old coast: [degrees from east over south, metres]
@@ -96,7 +97,7 @@ static func quay(x: float, z: float) -> float:
 	return minf(_rim(HARBOUR, x, z), airport(x, z))
 
 static func airport(x: float, z: float) -> float:
-	return minf(_rim(AIRPORT, x, z), _rim(CAUSEWAY, x, z))
+	return minf(minf(_rim(AIRPORT, x, z), _rim(CAUSEWAY, x, z)), _rim(AQUA, x, z))
 
 static func _rim(r: Rect2, x: float, z: float) -> float:
 	var m := r.get_center()
