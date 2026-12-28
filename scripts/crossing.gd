@@ -11,6 +11,8 @@ var terrain: DigTerrain
 var metro: Metro
 var utilities: Utilities
 var water: WaterMain                   # under the middle street
+var skyway: Skyway
+var pranks: Mischief
 var hero: Hero                        # the player's own child (C39)
 var forces: Forces                    # how loose things land, float and sink (C49)
 var waters: Array[WaterMain] = []      # one per east-west street
@@ -258,6 +260,10 @@ func _ready() -> void:
 	facades.scene = self
 	add_child(facades)
 	facades.setup()
+	skyway = Skyway.new()
+	skyway.scene = self
+	add_child(skyway)
+	skyway.setup()
 	bank = Bank.new()
 	bank.scene = self
 	add_child(bank)
@@ -787,7 +793,7 @@ func _car(p: Vector3, a: float, col: Color) -> RigidBody3D:
 	var b := _body(5.0, false)
 	for s in Fleet.SHAPE.get(kind, Fleet.SHAPE.sedan):
 		_solid(b, s[0], s[1])
-	Matter.make(b, "bike" if kind in ["moto", "scooter"] else ("lorry" if kind in ["semi", "bus", "garbage", "armored", "parcel"] else "car"))
+	Matter.make(b, "bike" if kind in ["moto", "scooter"] else ("lorry" if kind in ["semi", "bus", "garbage", "armored", "parcel"] else "car"), Matter.LOAD.get(kind, 1.5))
 	var mi := MeshInstance3D.new()
 	mi.name = "Look"
 	mi.mesh = Fleet.civil(kind, col)
@@ -1138,6 +1144,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 	cycles.blast(c, r)
 	bank.blast(c, r)
 	highway.blast(c, r)
+	skyway.blast(c, r)
 	country.blast(c, r)
 	herd.blast(c, r)
 	farm.blast(c, r)
@@ -1222,9 +1229,8 @@ func _on_carved(c: Vector3, r: float) -> void:
 	if _stats:
 		print("blast r=%.0f  tunnel+pipe %.1f  towers %.1f  cars+trees %.1f  rubble %.1f ms" % [r, cost[0] / 1000.0, cost[1] / 1000.0, cost[2] / 1000.0, cost[3] / 1000.0])
 
-## The sides of a hole that has been bombed deeper hang over; after a moment they slide in.
+## The sides of a hole that has been bombed deeper slide in with the same blast: nothing gives way later out of the blue.
 func _cave_in(c: Vector3, r: float) -> void:
-	await get_tree().create_timer(0.8, false, true).timeout
 	sfx.play("debris_fall", c, 2.0, 0.6, 0.3)
 	sfx.play("collapse_rumble", c, 3.0, 0.7, 0.3)
 	add_trauma(0.3 * clampf(120.0 / maxf(c.distance_to(cam.global_position), 1.0), 0.1, 1.0))
@@ -1300,7 +1306,7 @@ func _on_slumped(c: Vector3, r: float) -> void:
 	_loose.append_array(metro.blast(c, r))
 	_loose.append_array(utilities.blast(c, r, terrain.solid_at))
 	for w in waters:
-		_loose.append_array(w.blast(c, r, metro.open_near(c, 5.0), terrain.solid_at))
+		_loose.append_array(w.blast(c, r, metro.open_near(c, 5.0), terrain.solid_at, true))
 	_loose.append_array(grid.blast(c, r, terrain.solid_at))
 	response.widen(c, r)
 	await get_tree().physics_frame
@@ -1634,7 +1640,7 @@ func _process(dt: float) -> void:
 	else:
 		if tv and _quit_at == INF:
 			tv = false
-		cam.fov = 64.0 if hero.on else 50.0
+		cam.fov = hero.fov if hero.on else 50.0
 	trauma = maxf(trauma - 0.9 * real_dt, 0.0)
 	var shk := trauma * trauma * shake_strength * SHAKE
 	_shake_t += real_dt * 28.0
@@ -1686,6 +1692,10 @@ func _build_menu() -> void:
 	menu.weapon = weapon
 	add_child(menu)
 	hero.setup(self)
+	pranks = Mischief.new()
+	add_child(pranks)
+	pranks.setup(self)
+	people.pranks = pranks
 	menu.visible = not _clean
 	menu.chosen.connect(func(i: int):
 		weapon = i

@@ -69,7 +69,7 @@ func due(line: int, at: float) -> float:
 			var s := along(line, c.pos, c.dir)
 			if s >= 0.0 and c.served.distance_to(c.pos) > 3.0:
 				best = minf(best, fposmod(at - s, all))
-	return best / PACE if best < INF else -1.0
+	return best / pace if best < INF else -1.0
 
 ## How long a bus stays at the stop: longer when it is right behind the one before.
 func stay(c: Traffic.Car) -> float:
@@ -86,8 +86,32 @@ func stay(c: Traffic.Car) -> float:
 		return 5.0
 	return 5.0 if gap > length(c.line) / n * 0.55 else 13.0
 
+var pace := PACE                 # metres a second they really make at the moment, stops and red lights included
+var _seen := {}                  # bus -> how far along its line it was
+
+func _measure() -> void:
+	var far := 0.0
+	var n := 0
+	for c in traffic.cars:
+		if c.kind != "bus" or c.waiting:
+			_seen.erase(c)
+			continue
+		var s := along(c.line, c.pos, c.dir)
+		if s < 0.0:              # in a bend
+			continue
+		if _seen.has(c) and _tick - _seen[c][1] < 1200:
+			var d := fposmod(s - _seen[c][0], length(c.line))
+			if d < 200.0:
+				far += d / ((_tick - _seen[c][1]) / 60.0)
+				n += 1
+		_seen[c] = [s, _tick]
+	if n > 0:
+		pace = clampf(lerpf(pace, far / n, 0.12), PACE * 0.5, PACE * 1.5)
+
 func _physics_process(_dt: float) -> void:
 	_tick += 1
+	if _tick % 300 == 0:
+		_measure()
 	if _boards.is_empty():
 		return
 	var b: Array = _boards[_tick % _boards.size()]

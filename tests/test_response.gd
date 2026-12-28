@@ -38,6 +38,7 @@ func _initialize() -> void:
 	if part in [0, 1]: await rescue()
 	if part in [0, 2]: await repair()
 	if part in [0, 3]: await weapons()
+	if part in [0, 5]: await lost()
 	if part in [0, 4]: await siege()
 	print("%s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(fails)
@@ -78,7 +79,7 @@ func rescue() -> void:
 			for u in r.squad.units:
 				if u.pos.y < -0.5: buried += 1
 				for o in r.squad.units:
-					if u.id < o.id and u.ghost <= 0.0 and o.ghost <= 0.0:
+					if u.id < o.id:
 						var w := overlap(u.pos, u.dir, u.half, 1.0, o.pos, o.dir, o.half, 1.0)
 						if w > worst: worst = w; who = "%s %s %s / %s %s %s t=%.0f" % [u.kind, u.pos, u.dir, o.kind, o.pos, o.dir, c.t]
 				for k in c.traffic.cars:
@@ -124,6 +125,8 @@ func repair() -> void:
 				before.append(w)
 				if step >= 0:
 					crashed += 1
+					var near: Array = c.forces.on.filter(func(q): return is_instance_valid(q.b) and q.b != w and q.b.global_position.distance_to(w.global_position) < 8.0).map(func(q): return "%.2ft v%.1f was%.1f %s" % [q.b.mass, q.b.linear_velocity.length(), q.was.length(), q.b.global_position.round()])
+					print("  CRASH %.1f %.1ft at %s v %s, solid %s, bumps %d, near %s, units %s" % [c.t, w.mass, w.global_position.round(), w.linear_velocity.round(), c.terrain.solid_at(Vector3(w.global_position.x, -1, w.global_position.z)), c.forces.bumps, near, r.squad.units.filter(func(u): return u.pos.distance_to(w.global_position) < 12.0).map(func(u): return [u.kind, u.state, u.v, u.pos.round()])])
 		if not r.list.is_empty():
 			var n: Response.Incident = r.list[0]
 			damaged = n.buildings.duplicate()
@@ -151,6 +154,7 @@ func repair() -> void:
 	for i in 60 * 130:
 		await physics_frame
 		if r.squad.units.is_empty(): break
+		if i % 600 == 0 and i > 2400: print("  still: ", r.squad.units.map(func(u): return "%s %s s%.1f/%.1f over %.1f>%.1f back %.1f asked %d stuck %.1f why %s" % [u.kind, u.pos.round(), u.s, u.way[-1], u.over, u.round_, u.back, u.asked, u.stuck, u.why]))
 	check("everybody went home", r.squad.units.is_empty(), str(r.squad.units.map(func(u): return [u.kind, u.state, u.pos, u.v, u.why, u.s, u.cut_off, u.slot])))
 	check("the crews are off duty", r._pool.all(func(p): return p.state == People.IDLE))
 	print("\n".join(story))
@@ -215,3 +219,22 @@ func siege() -> void:
 		check("some bombs are shot down", hit > 0, "%d" % hit)
 	print("units ", r.squad.units.map(func(u): return "%s:%d" % [u.kind, u.state]))
 	print("\n".join(story))
+
+## People nobody can reach (the wall they would come out at is blocked): it still comes to an end, and the street is mended.
+func lost() -> void:
+	await fresh()
+	c.city.speed = 1.0
+	c.detonate(Vector3(68, 0, 30), 5.0)
+	var r: Response = c.response
+	var over := -1.0
+	for i in 60 * 260:
+		await physics_frame
+		if r.list.is_empty(): continue
+		var n: Response.Incident = r.list[0]
+		if n.phase != Response.RESCUE:
+			over = i / 60.0
+			break
+		if n.age > 20.0 and n.quiet < 60.0:
+			n.missing = 5
+			n.buildings = []
+	check("a rescue always comes to an end", over > 60.0, "after %.0f s" % over)

@@ -62,7 +62,7 @@ func hole() -> void:
 			if seen.get(q, []) != now:
 				seen[q] = now
 				trace.append("  %.1f s  #%d state %d, %.1f m, at %s, helicopter %d, body %s" % [i / 60.0, low.find(q), q.state, q.floor_y, q.pos.round(), a.state, q.body.global_position.round() if q.body else null])
-		if low.all(func(p): return p.state not in [People.STUCK, People.CARRIED]) and a.aboard.is_empty(): break
+		if low.all(func(p): return p.state not in [People.STUCK, People.CARRIED, People.FLY, People.RISE]) and a.aboard.is_empty(): break
 	if a.lifted < low.size(): print("\n".join(trace))
 	check("a helicopter pulls every one of them up", a.lifted >= low.size() and hung > 60, "%d lifted" % a.lifted)
 	check("they hang under it", worst < 1.6, "%.1f m" % worst)

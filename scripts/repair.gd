@@ -306,6 +306,11 @@ func _physics_process(dt: float) -> void:
 	var k := dt * _pace()
 	for n: Response.Incident in _jobs:
 		var j: Dictionary = _jobs[n]
+		if roads:
+			for u in n.units:
+				if u.give > 0.0 and u.state == Squad.STAND:
+					if u.trail.is_empty() or u.kind == "dozer" and n.step == FILL: u.give = 0.0      # at its place, or in the middle of its work
+					else: roads.step_aside(u, k)
 		if n.step == CLEAR:
 			var u := _unit(n, "digger")
 			if u:
@@ -395,9 +400,11 @@ func _alone(u: Squad.Unit, p: Vector3) -> bool:
 		if o == u:
 			continue
 		var off := p - o.pos
+		if off.length() < 14.0 and Squad._into(u, p, u.dir, Vector2(1.2, u.half + 0.1), o.pos, o.dir, Vector2(1.2, o.half + 0.1)):
+			return false
 		var a := maxf(absf(off.dot(o.dir)) - o.half, 0.0)
 		var b := maxf(absf(off.dot(Squad.right(o.dir))) - 1.15, 0.0)
-		if Vector2(a, b).length() < 3.4 and off.length() < (u.pos - o.pos).length():      # away from it is always allowed
+		if Vector2(a, b).length() < 1.6 and off.length() < (u.pos - o.pos).length():      # away from it is always allowed
 			return false
 	return true
 
@@ -412,16 +419,40 @@ func _return(u: Squad.Unit, k: float) -> void:
 	if to.length() < 0.4 and u.trail.size() > 1:
 		u.trail.pop_back()
 		return
+	if u.give > 0.0:
+		return
+	if to.length() > 0.4:
+		var d := roads.way(u, to.normalized(), k)
+		if u.stuck > 30.0:           # no way back: it goes home from here
+			u.trail.clear()
+			u.stuck = 0.0
+			return
+		if d == Vector3.ZERO:
+			return
+		to = d * to.length()
 	if to.length() > 0.05:       # backwards, if that is where it lies
 		u.pos += to.normalized() * minf(4.0 * k, to.length())
 		var d := to.normalized() * (1.0 if to.dot(u.dir) > 0.0 else -1.0)
 		if to.length() > 0.5:
-			u.dir = _turn(u.dir, d, k * 1.8)
+			veer(u, d, k * 1.8)
 	else:
-		u.dir = _turn(u.dir, u.slot.d, k * 1.5) if u.slot.has("d") else u.dir
+		if u.slot.has("d"): veer(u, u.slot.d, k * 1.5)
 		if not u.slot.has("d") or u.dir.dot(u.slot.d) > 0.999:
 			u.trail.clear()
 	response.squad._move(u)
+
+## Turns on the spot or on its way, unless its tail would sweep into somebody.
+func veer(u: Squad.Unit, to: Vector3, a: float) -> void:
+	var d := _turn(u.dir, to, a)
+	d.y = 0.0
+	for o in response.squad.units:
+		if o != u and o.pos.distance_squared_to(u.pos) < 200.0:
+			for more: float in [0.0, 0.1, 0.2]:      # as wide as when it drives; and if it is that close already, no closer
+				var it := Vector2(1.0 + more, o.half + more * 0.5)
+				var me := Vector2(1.0 + more, u.half + more * 0.5)
+				if Traffic._boxes(u.pos, d, me, o.pos, o.dir, it) and not Traffic._boxes(u.pos, u.dir, me, o.pos, o.dir, it):
+					return
+	u.dir = d.normalized()
 
 static func _turn(d: Vector3, to: Vector3, a: float) -> Vector3:
 	return d.rotated(Vector3.UP, clampf(d.signed_angle_to(to, Vector3.UP), -a, a)).normalized()
@@ -453,11 +484,11 @@ func _dig(n: Response.Incident, j: Dictionary, u: Squad.Unit, k: float) -> void:
 			var left := here.distance_to(via) - (5.4 if via == goal else 0.0)
 			var d := (via - here).normalized()
 			var q := u.pos + d * minf(u.half + 0.8, maxf(left, 0.6))
-			var free: bool = _firm(u.pos + u.dir * 0.5) and _alone(u, u.pos + d * 0.6) and scene.terrain.solid_at(q + Vector3(0, -1, 0)) and City.building_at(q.x, q.z, 1.3) == null and not Railway.blocked(q.x, q.z, 1.2)
+			var free: bool = _firm(u.pos + u.dir * 0.5) and _alone(u, u.pos + d * 0.6) and _alone(u, u.pos + u.dir * 0.4) and scene.terrain.solid_at(q + Vector3(0, -1, 0)) and City.building_at(q.x, q.z, 1.3) == null and not Railway.blocked(q.x, q.z, 1.2)
 			if free and j.swing < 26.0:
 				if u.trail.is_empty() or u.trail[-1].distance_to(u.pos) > 1.5:
 					u.trail.append(u.pos)
-				u.dir = _turn(u.dir, d, k * 1.6)
+				veer(u, d, k * 1.6)
 				if u.dir.dot(d) > 0.5:
 					u.pos += u.dir * minf(3.2 * k, left)
 				u.dir.y = 0.0
@@ -549,7 +580,7 @@ func _forget(b: RigidBody3D) -> void:
 func _fill(n: Response.Incident, j: Dictionary, k: float) -> void:
 	if n.wait < 3.6 or scene.terrain.busy():
 		return
-	if _unit(n, "dozer") and j.get("tips", 0) <= j.layer and n.wait < 14.0:      # each layer is what the dozer has pushed in
+	if _unit(n, "dozer") and j.get("tips", 0) <= j.layer and n.wait < (14.0 if j.get("tips", 0) > 0 or j.layer > 0 else 45.0):      # each layer is what the dozer has pushed in
 		return
 	n.wait = 0.0
 	if j.layer > LAYERS:

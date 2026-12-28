@@ -35,6 +35,7 @@ func lines() -> void:
 	var stops := {}
 	var guess := {}
 	var off := []
+	var signed := []             # later than the board said, or earlier
 	var lost := 0
 	for i in 60 * 170:
 		await physics_frame
@@ -48,6 +49,7 @@ func lines() -> void:
 					for g in guess.keys():
 						if g[0] == k.line and g[1].distance_to(k.pos) < 1.5:
 							off.append(absf((i - guess[g][0]) / 60.0 - guess[g][1]))
+							signed.append(roundi((i - guess[g][0]) / 60.0 - guess[g][1]))
 							guess.erase(g)
 		if i == 60 * 30:
 			for s in Daily.stops:
@@ -60,6 +62,8 @@ func lines() -> void:
 	check("they stay on their lines", lost < 25, "%d samples off" % lost)
 	check("they serve many stops", stops.size() > 18, "%d" % stops.size())
 	off.sort()
+	signed.sort()
+	print("  late by ", signed)
 	check("the board at the stop is about right", off.size() > 5 and off[off.size() / 2] < 25.0, "median %.0f s off, %d buses" % [off[off.size() / 2] if off else -1.0, off.size()])
 	check("taxis pick people up and set them down", t.fares + t.dropped > 0, "%d in, %d out" % [t.fares, t.dropped])
 	check("cars get where they want to go", t.arrived > 25, "%d" % t.arrived)

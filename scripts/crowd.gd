@@ -24,8 +24,10 @@ var spots: Array[Callable] = []  # each gives a new place to stand
 var special := -1:               # one of them everybody wants to see just now
 	set(v):
 		if v >= 0 and v != special:      # the word gets round
+			special = v
 			for g in folks:
 				if g.there: g.time = minf(g.time, randf_range(0.0, 8.0))
+				elif g.p.state == People.DUTY and not g.home and randf() < 0.6: _choose(g)      # turns round on the way
 		special = v
 var walls: Array[Rect2] = []     # nobody ever stands in these
 var folks: Array[Guest] = []

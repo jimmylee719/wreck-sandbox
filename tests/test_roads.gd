@@ -24,6 +24,7 @@ func _initialize() -> void:
 	var moved := {}
 	var was := {}
 	var jump := 0.0
+	var trace := []
 	var who := ""
 	var inside := 0
 	var tips := 0
@@ -43,6 +44,9 @@ func _initialize() -> void:
 		if n.step != step:
 			step = n.step
 			steps.append("%d@%.0f" % [step, c.t])
+		if i % 120 == 0 and n.step in [2, 4] and r.repair._jobs.has(n):
+			var j: Dictionary = r.repair._jobs[n]
+			trace.append("%.0f step %d layer %d tips %d push %s round %.1f late %.0f wait %.0f | %s" % [c.t, n.step, j.layer, j.get("tips", 0), j.get("push", "-"), j.get("round", 0.0), j.get("late", 0.0), n.wait, n.units.filter(func(u): return u.plant != null or u.kind in ["dumper", "digger"]).map(func(u): return "%s %d (%.0f,%.0f) st%.0f g%.0f b%.0f" % [u.kind, u.state, u.pos.x, u.pos.z, u.stuck, u.give, u.bend_for])])
 		if r.repair._jobs.has(n): tips = maxi(tips, r.repair._jobs[n].get("tips", 0))
 		for u in n.units:
 			if u.kind == "dozer" and spot == "" and u.state == Squad.STAND: spot = "%s at step %d" % [u.pos.round(), n.step]
@@ -53,6 +57,7 @@ func _initialize() -> void:
 					moved[u.kind] = moved.get(u.kind, 0.0) + d
 					if d > jump:
 						jump = d
+						if d > 0.6: print("  JUMP %.2f %s state %d %s from %s dir %s trail %d s %.1f of %.1f off %s give %.1f bend %.1f" % [d, u.kind, u.state, u.pos, was.get(u), u.dir, u.trail.size(), u.s, u.way[-1] if u.way.size() else 0.0, u.off, u.give, u.bend_for])
 						who = u.kind
 				was[u] = u.pos
 				if City.building_at(u.pos.x, u.pos.z, 0.3) != null:
@@ -67,6 +72,7 @@ func _initialize() -> void:
 				most.pressed = maxi(most.pressed, k + 1 if p.pressed[k] >= p.hi[k] else 0)
 				most.paved = maxi(most.paved, k + 1 if p.paved[k] >= p.hi[k] else 0)
 				most.rolled = maxi(most.rolled, k + 1 if p.rolled[k] >= p.hi[k] else 0)
+	if tips < 3 or most.rolled < 4: print("\n".join(trace))
 	print("tips ", tips, "  dozer ", spot)
 	print("steps ", steps, "  moved ", moved)
 	check("all the machines came", ["digger", "dozer", "roller", "paver", "marker"].all(func(k): return kinds.has(k)), str(kinds.keys()))

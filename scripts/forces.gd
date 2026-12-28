@@ -8,7 +8,7 @@ signal landed(body: RigidBody3D, speed: float, momentum: float)
 const MANY := 220
 const HARD := 3.0                # metres per second lost in one tick: a landing
 const FAST := 55.0               # metres per second, faster than anything here falls
-const DENT := 34.0               # tonnes times metres per second: from here on the ground gives way
+const DENT := 110.0              # tonnes times metres per second: from here on the ground gives way
 
 class Track:
 	var b: RigidBody3D
@@ -123,6 +123,15 @@ func _physics_process(dt: float) -> void:
 			continue
 		t.still = 0
 		var v := t.b.linear_velocity
+		if not t.block and t.b.contact_monitor and t.b.mass > 0.8 and (t.b.has_meta("ours") or (_tick + i) % 2 == 0):
+			var touching := t.b.get_colliding_bodies()
+			_handed_on(t, v, touching)
+			v = t.b.linear_velocity
+			for o in touching:
+				if o is RigidBody3D and o.freeze and o.has_meta("driven"):
+					_meet(t, o)
+					v = t.b.linear_velocity
+					break
 		if v.length_squared() > FAST * FAST:      # squeezed out between two others like a pip: nothing here really flies that fast
 			v = v.limit_length(14.0)
 			t.b.linear_velocity = v
@@ -144,6 +153,105 @@ func _physics_process(dt: float) -> void:
 	if _tick % 600 == 0:         # whoever was taken away without a word
 		_known.clear()
 		for t in on: _known[t.b.get_instance_id()] = true
+
+# ---------------------------------------------------------------- two vehicles meet
+
+## Something light lies between the two and hands the push on: then it is suddenly much faster than that thing can have made it.
+func _handed_on(t: Track, v: Vector3, touching: Array) -> void:
+	var flat := Vector3(v.x - t.was.x, 0, v.z - t.was.z)
+	if flat.length() < 0.3 or Vector2(v.x, v.z).length() < Vector2(t.was.x, t.was.z).length():
+		return
+	var most := 0.3
+	var any := false
+	for o in touching:
+		if o is RigidBody3D:
+			if o.freeze:
+				return           # they touch each other: _meet
+			any = true
+			most += 1.6 * o.mass * (o.linear_velocity - t.was).length() / t.b.mass
+	if not any or flat.length() < most:
+		return
+	var from: RigidBody3D
+	var near := 9.0
+	var all: Array = scene.traffic.cars.map(func(c): return c.body)
+	all.append_array(scene.response.squad.units.map(func(u): return u.body))
+	for o in all:
+		if o and o.freeze and o.has_meta("driven"):
+			var d: Vector3 = t.b.global_position - o.global_position
+			if d.length() < near and d.dot(flat) > 0.0 and absf(d.y) < 3.0 and (driver(o).get("v", Vector3.ZERO) as Vector3).dot(d.normalized()) > 0.8:
+				near = d.length()
+				from = o
+	if from:
+		_meet(t, from)
+
+## Whoever drives along a lane is moved by hand, and to the solver that weighs more than a mountain: a bicycle would push a
+## road roller down the street. So what happens between the two is worked out here, from what they weigh and how fast they are.
+func _meet(t: Track, o: RigidBody3D) -> void:
+	var b := t.b
+	var who := driver(o)
+	if who.is_empty():
+		return
+	var n := o.global_position - b.global_position
+	n.y = 0.0
+	if absf(n.dot(b.global_basis.z)) < absf(n.dot(b.global_basis.x)) * 0.6 and n.length() > 0.1:      # beside each other
+		n = b.global_basis.x * signf(n.dot(b.global_basis.x))
+	n = n.normalized()
+	var closing := (t.was - who.v as Vector3).dot(n)
+	if closing >= 0.4 or b.linear_velocity.length() > t.was.length():      # its own brakes still count
+		b.linear_velocity = t.was    # as if the wall had not been there
+	if closing < 0.4:
+		b.linear_velocity -= n * maxf(b.linear_velocity.dot(n) - (who.v as Vector3).dot(n), 0.0)
+		return
+	var share := b.mass / (b.mass + o.mass)
+	var gets := closing * share * 1.15
+	b.linear_velocity -= n * closing * (1.0 - share) * 1.15
+	t.was = b.linear_velocity
+	bumps += 1
+	scene.sfx.play("ball_hit_concrete", (b.global_position + o.global_position) * 0.5, clampf(-20.0 + closing * 2.5, -20.0, 0.0), 1.25, 0.15, 0.1)
+	if gets > 1.6:
+		loosen(o, n * gets)
+	elif who.has("stop"):
+		who.stop.call()
+
+var bumps := 0
+
+## Who drives this body: {v, free: lets go of it, stop: brakes}
+func driver(o: RigidBody3D) -> Dictionary:
+	if o.has_meta("unit"):
+		var u: Squad.Unit = o.get_meta("unit")
+		return {"v": u.dir * u.v, "free": func(): scene.response.squad.wreck(u, Vector3.ZERO, false), "stop": func(): u.v = 0.0}
+	for i in scene.traffic.cars.size():
+		var c: Traffic.Car = scene.traffic.cars[i]
+		if c.body == o:
+			return {"v": c.dir * c.v, "free": func(): scene.traffic._wreck(scene.traffic.cars.find(c), Vector3.ZERO), "stop": func():
+				c.v = 0.0
+				c.shocked = maxf(c.shocked, 1.2)
+				scene.traffic.honk.emit(c.pos)}
+	for r: Cycles.Ride in scene.cycles.rides:
+		if r.body == o and r.out:
+			return {"v": r.dir * r.v, "free": func(): scene.cycles._wreck(r, Vector3.ZERO), "stop": func(): r.v = 0.0}
+	for c in scene.country.cars:
+		if c.body == o:
+			return {"v": c.dir * c.v, "free": func(): scene.country._wreck(c), "stop": func(): c.shocked = 1.2}
+	for l in scene.skyway.larks:
+		if l.body == o:
+			return {"v": l.v, "free": func(): scene.skyway.hit(l, Vector3.ZERO)}
+	for r in scene.highway.riders:
+		if r.body == o:
+			return {"v": r.dir * r.v, "free": func(): scene.highway._wreck(r)}
+	return {}
+
+## It is knocked out of its lane.
+func loosen(o: RigidBody3D, dv: Vector3) -> bool:
+	var who := driver(o)
+	if who.is_empty():
+		return false
+	var v: Vector3 = who.v
+	who.free.call()
+	o.linear_velocity = v + dv + Vector3(0, minf(dv.length() * 0.12, 1.5), 0)
+	o.angular_velocity = Vector3(0, randf_range(-0.25, 0.25) * dv.length(), 0)
+	watch(o)
+	return true
 
 # ---------------------------------------------------------------- landing
 

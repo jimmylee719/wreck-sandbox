@@ -30,6 +30,10 @@ const TABLE := {
 	"armour": {density = 0.90, solid = 4.00, grip = 0.70, bounce = 0.03, soak = 3.0, crush = 0.0, sound = "metal"},
 	"boat": {density = 0.15, solid = 0.90, grip = 0.40, bounce = 0.10, soak = 0.0, crush = 0.3, sound = "wood_crack"},
 }
+## What vehicles really weigh, in tonnes: engines and steel plates are not spread evenly through the box around them.
+const LOAD := {"sedan": 1.5, "hatch": 1.2, "taxi": 1.7, "sport": 1.4, "pickup": 2.3, "suv": 2.2, "van": 2.6, "post": 2.5, "parcel": 4.5, "armored": 7.5, "garbage": 17.0, "bus": 13.0, "semi": 28.0,
+	"moto": 0.32, "scooter": 0.2, "bicycle": 0.1, "ebike": 0.12, "police": 1.9, "ambulance": 4.6, "fire": 15.0, "ladder": 19.0, "press": 3.2, "truck": 11.0, "flak": 16.0, "tractor": 5.5, "combine": 14.0,
+	"digger": 22.0, "dozer": 20.0, "roller": 12.0, "paver": 17.0, "marker": 3.0, "forklift": 4.5, "dumper": 19.0, "mixer": 26.0, "pump": 28.0, "flyer": 1.3}
 const WATER := 1.0
 const G := 9.8
 const LIGHTEST := 0.04           # below that the solver gets restless

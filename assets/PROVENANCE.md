@@ -88,3 +88,5 @@
 | lion_roar.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A lion roars once, deep and powerful, outdoors in a zoo. |
 | monkeys.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | Several monkeys chatter and hoot excitedly in a zoo. |
 | tractor_loop.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A farm tractor diesel engine chugging steadily at constant speed, close, continuous, no other sounds. |
+| balloon_pop.ogg、boing.ogg、sparkle.ogg | earshot（本機程式合成，不用模型） | 本專案自有 | 水球破掉、彈簧、調皮成就的叮噹聲 |
+| raspberry.ogg、hover_loop.ogg | 自己寫的 Python 波形合成 | 本專案自有 | 放屁坐墊、飛天車的電動嗡鳴 |

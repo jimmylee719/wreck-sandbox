@@ -129,6 +129,10 @@ func half(which: int) -> void:
 				if now != said:
 					said = now
 					print("%.0f s  %s  sites %d" % [c.t - t0, now, r.repair.sites.size()])
+			if i % 3600 == 3599 and not r.list.is_empty() and r.list[0].phase == Response.RESCUE:
+				var n: Response.Incident = r.list[0]
+				print("  still rescuing at %.0f: burning %d missing %d hurt %d stuck %d quiet %.0f age %.0f hopeless %.0f there %s | %s" % [c.t - t0, r.fires.near(n.at, Response.RADIUS).size(), n.missing, r.hurt(n).size(), r._stuck(n).size(), n.quiet, n.age, n.hopeless, n.there, n.units.map(func(u): return "%s %d (%.0f,%.0f) v%.1f st%.0f asked%d %s" % [u.kind, u.state, u.pos.x, u.pos.z, u.v, u.stuck, u.asked, u.why])])
+				print("  at ", n.at, " fires ", r.fires.near(n.at, Response.RADIUS).map(func(q): return q.at if "at" in q else q))
 			if c.buildings.site.has(b): again = true
 			if again and not c.buildings.site.has(b): break
 		check("%d: the builders come back and finish it" % how, again and not c.buildings.site.has(b) and (not c.buildings.real.has(b) or Buildings.unhurt(c.buildings.real[b])))

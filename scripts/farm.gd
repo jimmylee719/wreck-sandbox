@@ -36,6 +36,9 @@ class Field:
 		return int(rect.size.x / WIDE)
 
 class Machine:
+	var held := 0                # ticks somebody has stood in its way
+	var around := 0              # ticks it goes slowly round him
+	var base := 0                # points of its way that were left before it had to
 	var node: FarmMachine
 	var yard: Yard
 	var field: Field
@@ -513,8 +516,10 @@ func _drive(m: Machine, v: float, dt: float) -> void:
 		return
 	var want := to.normalized()
 	var turn := m.dir.signed_angle_to(want, Vector3.UP)
+	m.around = maxi(m.around - 1, 0)
+	if m.around == 0 and m.way.size() <= m.base: m.base = 0
 	var blocked := _blocked(m)
-	m.v = move_toward(m.v, 0.0 if blocked else v * (0.4 if absf(turn) > 0.35 else 1.0), dt * (9.0 if blocked else 2.5))
+	m.v = move_toward(m.v, 0.0 if blocked else v * (0.4 if absf(turn) > 0.35 or m.around > 0 else 1.0), dt * (9.0 if blocked else 2.5))
 	var most := dt * (0.5 + m.v * 0.35) if m.v > 0.05 else 0.0
 	m.dir = m.dir.rotated(Vector3.UP, clampf(turn, -most, most)).normalized()
 	m.pos += m.dir * m.v * dt
@@ -537,8 +542,22 @@ func _blocked(m: Machine) -> bool:
 			return true
 	for p in scene.people.list:
 		var rel: Vector3 = p.pos - m.pos
-		if absf(rel.x) + absf(rel.z) < 12.0 and rel.dot(m.dir) > 0.0 and rel.dot(m.dir) < long + 2.0 and absf(rel.dot(Traffic.right(m.dir))) < 2.3 and p.on_ground():
-			p.pos += Traffic.right(m.dir) * signf(rel.dot(Traffic.right(m.dir)) + 0.01) * 0.04      # he steps aside
+		if absf(rel.x) + absf(rel.z) < 12.0 and rel.dot(m.dir) > 0.0 and rel.dot(m.dir) < long + (0.3 if m.around > 0 else 2.0) and absf(rel.dot(Traffic.right(m.dir))) < (1.5 if m.around > 0 else 2.3) and p.on_ground():
+			var r := Traffic.right(m.dir)
+			var side := signf(rel.dot(r) + 0.01)
+			p.pos += r * side * 0.04      # he steps aside
+			m.held += 1
+			if m.held > 240 and not m.way.is_empty():      # he waits for his bus there: slowly round him, on the side with more room
+				m.held = 0
+				if m.way.size() <= m.base or m.base == 0: m.base = m.way.size()
+				while m.way.size() > m.base: m.way.pop_front()
+				for s: float in [-side, side]:
+					var q: Vector3 = p.pos + r * s * 3.8
+					if City.building_at(q.x, q.z, 1.8) == null and not scene.people.list.any(func(o): return o != p and o.on_ground() and o.pos.distance_to(q) < 2.6):
+						m.way.push_front(q + m.dir * 1.5)
+						m.way.push_front(p.pos + r * s * 3.8 - m.dir * 1.5)
+						m.around = 420
+						break
 			return true
 	return false
 
@@ -675,7 +694,7 @@ func _loosen(m: Machine) -> RigidBody3D:
 	var b: RigidBody3D = scene._body(1.0, false)
 	var big := m.node.reel != null
 	scene._solid(b, Vector3(2.5, 2.4, 5.0) if big else Vector3(2.2, 1.6, 3.6), Vector3(0, 1.55 if big else 1.15, 0))
-	Matter.make(b, "lorry")
+	Matter.make(b, "lorry", Matter.LOAD.combine if big else Matter.LOAD.tractor)
 	b.transform = m.node.transform.translated(Vector3(0, 0.1, 0))
 	b.reset_physics_interpolation()
 	remove_child(m.node)

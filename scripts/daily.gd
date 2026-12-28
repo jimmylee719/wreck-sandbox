@@ -72,6 +72,7 @@ static func _thing(mesh: String, at: Vector3, yaw := 0.0) -> Array:
 	return ["prop", at]
 
 static func plan(use: PackedInt32Array) -> void:
+	groups.clear()
 	things = []
 	spots = []
 	goals = []
@@ -152,9 +153,11 @@ static func _market(m: Vector3, n: int) -> void:
 			_spot(at + Vector3((s - 1) * 0.95, 0, -1.45 - (s % 2) * 0.35), Vector3.BACK, "buy", H, {"item": it})
 
 static func _picnic(m: Vector3) -> void:
+	groups.append([m + Vector3(0, 0, 0.6), 4.2, ["taichi"], 4])
 	for k in 3:
 		var at := m + [Vector3(-3.6, 0, -3), Vector3(3.4, 0, -1.6), Vector3(-0.8, 0, 4.0)][k] as Vector3
 		var it := _thing("blanket%d" % k, at, k * 0.7)
+		groups.append([at, 1.7, ["eat", "sit"], 1])
 		for s in 3:
 			var o := Vector3(cos(s * 2.1 + k), 0, sin(s * 2.1 + k))
 			_spot(at + o * 0.95, -o, "eat" if s else "sit", [Vector2(10, 18.5)], {"item": it, "high": 0.12, "kid": s == 2})
@@ -169,6 +172,8 @@ static func _pitch(m: Vector3) -> void:
 		_spot(m + Vector3(s * 6.4, 0, 0), Vector3(-s, 0, 0), "keeper", [Vector2(9, 11.5), Vector2(14, 18)], {"game": g})
 	for k in 6:
 		_spot(m + Vector3((k % 3 - 1) * 3.0, 0, 2.4 if k < 3 else -2.4), Vector3.RIGHT, "ball%d" % (k % 2), [Vector2(9, 11.5), Vector2(14, 18)], {"game": g, "kid": g % 2 == 0})
+	groups.append([m, 5.0, ["dance"], 4])
+	groups.append([m, 8.6, ["ball0", "ball1", "keeper"], 3])
 	for k in 12:                 # and dancing at night
 		_spot(m + Vector3((k % 4 - 1.5) * 2.0, 0, (k / 4 - 1) * 2.0), Vector3.FORWARD, "dance", [Vector2(18.6, 22)])
 
@@ -470,6 +475,38 @@ func _clear_way(from: Vector3, to: Vector3) -> bool:
 			return false
 	return true
 
+static var groups: Array = []    # places where people do something together: [middle, how far round it, what, how many make a group]
+var rings: Array = []            # ... the ones that go on just now, near the eye
+
+func _find_rings() -> void:
+	rings.clear()
+	for g in groups:
+		var n := 0
+		for s in _near:
+			if s.who and s.act in g[2] and s.at.distance_to(g[0]) < g[1] + 1.0:
+				n += 1
+		if n >= g[3]:
+			rings.append(g)
+
+## Nobody walks through the middle of others who do something together: round them it goes.
+func around(p: People.Person, d: Vector3) -> Vector3:
+	for g in rings:
+		var o: Vector3 = p.pos - g[0]
+		o.y = 0.0
+		var far := o.length()
+		if far > g[1] + 1.6 or far < 0.1 or p.spot and p.spot.at.distance_to(g[0]) < g[1] + 0.5:
+			continue
+		var n := o / far
+		var into := -d.dot(n)
+		if into <= 0.0:
+			continue
+		if far < g[1] - 0.4:     # stands inside when it begins: out by the shortest way
+			return n
+		var t := Vector3(-n.z, 0, n.x)
+		if d.dot(t) < 0.0 or absf(d.dot(t)) < 0.05 and p.phase > PI: t = -t
+		return (t + n * clampf((g[1] + 0.6 - far) * 0.8, 0.0, 1.0)).normalized()
+	return d
+
 const GAMES := ["ball", "keeper", "tag", "swing", "dig", "taichi", "dance"]
 
 func free_near(p: Vector3, far: float) -> Spot:
@@ -594,12 +631,15 @@ func play(p: People.Person, dt: float, think: bool) -> bool:
 
 func _pose(p: People.Person, swing: float, arms: float, sit: float, high: float, phase := -1.0) -> void:
 	var y := p.floor_y
+	p.swing = lerpf(p.swing, swing, 0.14)
+	p.arms = lerpf(p.arms, arms, 0.2)
+	if sit > 0.0 and high > 0.3: sit = 2.0      # on a chair the feet stay on the ground
 	if sit > 0.0:                # the hips come down onto the seat
 		y += high - 0.40 * p.node.scale.x
 	p.node.rotation = Vector3(0, lerp_angle(p.node.rotation.y, atan2(-p.dir.x, -p.dir.z), 0.12), 0)
 	p.node.scale = Vector3.ONE * p.node.scale.x
 	p.node.position = Vector3(p.pos.x, lerpf(p.node.position.y, y, 0.2), p.pos.z)
-	p.node.set_instance_shader_parameter("pose", Vector4(p.phase if phase < 0.0 else phase, swing, arms, sit))
+	p.node.set_instance_shader_parameter("pose", Vector4(p.phase if phase < 0.0 else phase, p.swing, p.arms, sit))
 
 func _run_about(p: People.Person, s: Spot, dt: float) -> void:
 	var to := Vector3.ZERO
@@ -638,6 +678,7 @@ func _physics_process(dt: float) -> void:
 		for s in spots:
 			if s.at.distance_squared_to(f) < 118.0 * 118.0:
 				_near.append(s)
+		_find_rings()
 		for s in _signs:
 			var b: City.Building = s[1]
 			s[0].visible = not buildings.site.has(b) and (not buildings.real.has(b) or not is_instance_valid(buildings.real[b]) or (buildings.real[b] as Structure).broken_count < 12)

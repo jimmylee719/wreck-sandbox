@@ -40,6 +40,7 @@ class Car:
 	var waiting := false         # off the map until its lane is free
 	var dest := Vector3.INF      # the crossing nearest to where the driver is going
 	var pull := 0.0              # metres it has moved over towards the kerb
+	var slant := 0.0             # its nose points this far to the right while it does
 	var aside := false           # to let somebody with a siren pass
 	var bus := 0.0              # a bus: how long it still stands at its stop
 	var served := Vector3.INF   # the stop it has just been at
@@ -63,6 +64,7 @@ class Car:
 	func along() -> float:       # metres past the middle of the crossing (negative: still before it)
 		return (pos - at).dot(dir)
 
+var loose: Array = []             # vehicles nobody of the city drives: the player's. {body, pos, dir, half, wide}
 var terrain: DigTerrain
 var people: People
 var life: CityLife
@@ -242,6 +244,7 @@ func _park(c: Car) -> void:
 	c.goal = {}
 	c.parked = false
 	c.pull = 0.0
+	c.slant = 0.0
 	c.waiting = true
 	c.v = 0.0
 	c.pos = Vector3(0, -60, 0)
@@ -799,14 +802,8 @@ func _stand(c: Car, dt: float) -> void:
 	c.wait += dt
 	match c.part:
 		0:
-			if c.pull == 0.0 and cycles.beside(c):
-				if c.wait > 12.0:
-					c.parked = false
-					c.drop = {}
-				_move(c)
-				return
-			c.pull = move_toward(c.pull, 2.3, dt * 0.9)
-			if c.pull == 2.3:
+			c.slant = move_toward(c.slant, 0.0, dt * 0.3)      # it has come in along the kerb (see _drive); there it stands
+			if c.wait > 0.5:
 				c.part = 1
 				c.wait = 0.0
 				if c.kind != "taxi" and not cycles.parcel(seat(c) + right(c.dir) * 1.5 - c.dir * 0.6, c.drop.b, func(): c.part = 2, c.kind == "armored"):
@@ -815,17 +812,14 @@ func _stand(c: Car, dt: float) -> void:
 			if c.wait > 75.0 or c.kind == "taxi" and _fare(c):
 				c.part = 2
 		2:
-			var free := c.pull < 2.1
-			if not free and _tick % 6 == 0:
-				free = true
+			var free := _tick % 6 == 0
+			if free:
 				for o: Car in _others(c) + _at.get((c.at - c.dir.round() * City.BLOCK).round(), []):
 					var a := (o.pos - c.pos).dot(c.dir)
 					if o != c and o.dir.dot(c.dir) > 0.5 and absf((o.pos - c.pos).dot(right(c.dir))) < 2.0 and a > -8.0 - o.v * 1.6 and a < 6.0:
 						free = false
 				free = free and not cycles.rides.any(func(r): return r.out and r.pos.distance_to(c.pos) < 7.0) and not units.any(func(u): return u.pos.distance_to(c.pos) < u.half + 9.0)
-			if free:
-				c.pull = move_toward(c.pull, 0.0, dt * 0.9)
-			if c.pull == 0.0:
+			if free:             # and out into the lane as it drives off
 				c.parked = false
 				c.drop = {}
 	_move(c)
@@ -911,14 +905,20 @@ func _drive(c: Car, dt: float) -> void:
 		over = c.pull            # one of them stands at the kerb there
 	elif over < c.pull and units.any(func(u): return absf((u.pos - c.pos).dot(c.dir)) < u.half + 4.5 and absf((u.pos - c.pos).dot(right(c.dir))) < 3.4):
 		over = c.pull            # one without a siren is still beside it: not back into the lane yet
-	c.pull = move_toward(c.pull, over, dt * (0.9 if c.v < 0.5 else 1.6))
+	if not c.drop.is_empty() and straight and not c.aside and (c.pull > 0.4 or not cycles.beside(c)):      # in to the kerb in one long bend
+		over = 2.3 * smoothstep(14.0, 3.0, (c.drop.p - c.pos).dot(c.dir))
+	# no car slides sideways: it gets over as far as its wheels carry it, its nose first
+	var was := c.pull
+	c.pull = move_toward(c.pull, over, dt * maxf(minf(c.v * 0.42, 1.7), 0.35 if c.aside and c.v < 0.5 else 0.0))
+	var by := c.pull - was
+	c.slant = lerpf(c.slant, clampf(atan2(by, maxf(c.v * dt, absf(by) * 3.0 + 0.0001)), -0.42, 0.42), minf(dt * 5.0, 1.0))
 	var want := minf(c.vmax, sqrt(2.0 * 4.0 * maxf(gap - 0.3, 0.0)))
 	if c.path[0].has("turn"):
 		want = minf(want, 5.0)
 	elif c.path.size() > 1 and not c.path[0].has("turn"):
 		want = minf(want, sqrt(25.0 + 2.0 * 3.0 * maxf(c.path[0].len - c.s, 0.0)))      # slow down for the bend
 	if c.aside and straight:
-		want = minf(want, 1.0 if c.pull < 1.4 else 0.0)
+		want = minf(want, 2.6 if c.pull < 1.4 else 0.0)
 	if c.shocked > 0.0:
 		c.shocked -= dt
 		want = 0.0
@@ -1004,7 +1004,7 @@ func _room_behind(c: Car) -> bool:
 	return _blocker(c, c.pos - c.dir * 3.1 + Vector3(0, 0.95, 0), c.dir, Vector3(1.7, 1.0, 1.2)) == null
 
 func _move(c: Car) -> void:
-	c.body.global_transform = Transform3D(Basis(Vector3.UP, atan2(-c.dir.x, -c.dir.z)), seat(c) + Vector3(0, 0.02, 0))
+	c.body.global_transform = Transform3D(Basis(Vector3.UP, atan2(-c.dir.x, -c.dir.z) - c.slant), seat(c) + Vector3(0, 0.02, 0))
 
 ## Where the car really is: moved over to the kerb or not.
 static func seat(c: Car) -> Vector3:
@@ -1094,6 +1094,15 @@ func _look(c: Car, messy: bool) -> void:
 		if a > 0.5 and a < sight + 8.0 and absf(rel.dot(r)) < 1.0 + 1.05 * same + u.half * askew:
 			var half: float = u.half * same + 1.3 * askew
 			_near(c, a - 2.7 - half - (1.6 if u.v < 0.2 else 0.0), "closed" if u.v < 0.2 else "car")      # room to turn round behind it
+	for q in loose:
+		var rel: Vector3 = q.pos - c.pos
+		var a := rel.dot(c.dir)
+		if a < 0.5 or a > sight + q.half + 3.0:
+			continue
+		var same := absf(q.dir.dot(c.dir))
+		var askew := sqrt(maxf(1.0 - same * same, 0.0))
+		if absf(rel.dot(r)) < 1.0 + q.wide * same + q.half * askew:
+			_near(c, a - 2.8 - q.half * same - q.wide * askew, "car")
 	if people and c.pos.distance_squared_to(people.focus) < 150.0 * 150.0:
 		for p in people.list:
 			var rel: Vector3 = p.pos - c.pos

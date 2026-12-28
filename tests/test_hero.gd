@@ -224,6 +224,7 @@ func wheels() -> void:
 		h.stick = Vector2.ZERO
 		await secs(0.3)
 		var top: float = Drive.KINDS[kind][0]
+		if kind == "flyer": rest -= 0.5      # no wheels on the ground: it has to stay as high as it was put
 		check(kind, v > top * 0.55 and off < 1.5 and up > 0.8 and bend > 0.25 and absf(h.car.speed) < 3.0 and absf(rest) < 0.12, "%.1f t, %.0f km/h, %.2f m off line, turns %.2f, upright %.2f, stands %.2f, dropped to %.2f" % [b.mass, v * 3.6, off, bend, up, rest, y0])
 		h.get_out(true)
 		await secs(0.5)

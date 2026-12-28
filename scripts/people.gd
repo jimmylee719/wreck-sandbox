@@ -32,6 +32,9 @@ class Person:
 	var off := Vector3.ZERO
 	var dir := Vector3.FORWARD
 	var speed := 1.4
+	var swing := 0.0             # as it is drawn just now
+	var arms := 0.0
+	var lean := 0.0
 	var phase := 0.0
 	var time := 0.0
 	var floor_y := 0.0
@@ -54,6 +57,9 @@ class Person:
 	var duty := false            # a firefighter, a policeman, a paramedic... (Response gives the orders)
 	var harm := false            # will not get up by himself
 	var high := 0.0              # the highest point of the flight
+	var joke := 0.0              # seconds it still laughs, hops or dances (mischief.gd)
+	var joke_kind := ""
+	var joke_long := 0.0
 	var act := ""                # what they do once they are where they were sent
 	var look := Vector3.INF      # facing this
 	var run := false
@@ -77,6 +83,7 @@ var left_home := 0
 var traffic: Traffic
 var park: Park
 var daily: Daily
+var pranks: Mischief
 var terrain: DigTerrain
 var focus := Vector3.ZERO        # where the player looks
 var list: Array[Person] = []
@@ -121,15 +128,17 @@ func setup() -> void:
 static func _build() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var part := func(limb: float, joint: float, id: int, c: Vector3, s: Vector3):
+	var part := func(limb: float, joint: float, id: int, c: Vector3, s: Vector3, low := 0.0):
 		st.set_uv(Vector2(limb, joint))
-		st.set_uv2(Vector2(id, 0))
+		st.set_uv2(Vector2(id, low))      # low: below the knee or the elbow
 		MeshUtil.add_box(st, c, s, Color.WHITE)
 	for x: float in [-1.0, 1.0]:
-		part.call(x, 0.78, 2, Vector3(x * 0.11, 0.44, 0), Vector3(0.17, 0.72, 0.19))
-		part.call(x, 0.78, 4, Vector3(x * 0.11, 0.05, -0.04), Vector3(0.18, 0.10, 0.30))
-		part.call(x * 2.0, 1.32, 1, Vector3(x * 0.30, 1.17, 0), Vector3(0.13, 0.34, 0.16))
-		part.call(x * 2.0, 1.32, 0, Vector3(x * 0.30, 0.86, 0), Vector3(0.11, 0.30, 0.13))
+		part.call(x, 0.78, 2, Vector3(x * 0.11, 0.60, 0), Vector3(0.175, 0.42, 0.195))
+		part.call(x, 0.78, 2, Vector3(x * 0.11, 0.26, 0), Vector3(0.155, 0.40, 0.175), 1.0)
+		part.call(x, 0.78, 4, Vector3(x * 0.11, 0.05, -0.04), Vector3(0.18, 0.10, 0.30), 1.0)
+		part.call(x * 2.0, 1.32, 1, Vector3(x * 0.30, 1.19, 0), Vector3(0.135, 0.32, 0.165))
+		part.call(x * 2.0, 1.32, 1, Vector3(x * 0.30, 1.00, 0), Vector3(0.12, 0.13, 0.15), 1.0)
+		part.call(x * 2.0, 1.32, 0, Vector3(x * 0.30, 0.83, 0), Vector3(0.105, 0.25, 0.125), 1.0)
 	part.call(0.0, 0.0, 1, Vector3(0, 1.08, 0), Vector3(0.44, 0.60, 0.25))
 	part.call(0.0, 0.0, 0, Vector3(0, 1.53, 0), Vector3(0.27, 0.28, 0.27))
 	part.call(0.0, 0.0, 3, Vector3(0, 1.67, 0.03), Vector3(0.30, 0.12, 0.30))
@@ -483,6 +492,12 @@ func _physics_process(dt: float) -> void:
 		if think and not p.duty and p.state not in [AWAY, FLY, ABOARD, CARRIED, IDLE] and p.pos.distance_squared_to(focus) > 140.0 * 140.0:
 			_leave(p)            # the player has moved on
 			p.time = 0.0
+		if p.joke > 0.0:
+			if p.duty or p.body or p.crossing or p.state not in [WALK, WAIT, PLAY, LANE] or clock - last_blast < 4.0:
+				p.joke = 0.0
+			else:
+				pranks.play(p, dt)
+				continue
 		match p.state:
 			WALK:
 				var to := p.goal + p.off - p.pos
@@ -702,8 +717,10 @@ func _serve(p: Person, dt: float, think: bool) -> void:
 		_: _show(p, 0.0, 0.0)
 
 func _step(p: Person, v: float, dt: float, swing: float, arms: float) -> void:
+	if daily and not daily.rings.is_empty():
+		p.dir = daily.around(p, p.dir)
 	p.pos += p.dir * v * dt
-	p.phase += v * dt * 3.6
+	p.phase += v * dt * lerpf(3.9, 2.9, clampf(v * 0.25 - 0.4, 0.0, 1.0))      # longer steps when it runs
 	_show(p, swing, arms)
 
 func _show(p: Person, swing: float, arms: float) -> void:
@@ -711,9 +728,13 @@ func _show(p: Person, swing: float, arms: float) -> void:
 	var s := p.node.scale.x
 	var want := atan2(-p.dir.x, -p.dir.z)
 	p.node.position = Vector3(p.pos.x, y, p.pos.z)
-	p.node.rotation = Vector3(0, lerp_angle(p.node.rotation.y, want, 0.25), 0)
+	var by := wrapf(want - p.node.rotation.y, -PI, PI)
+	p.swing = lerpf(p.swing, swing, 0.14)      # nobody stops from one moment to the next
+	p.arms = lerpf(p.arms, arms, 0.2)
+	p.lean = lerpf(p.lean, clampf(by * 0.35, -0.16, 0.16) * p.swing, 0.12)      # into the bend
+	p.node.rotation = Vector3(clampf((p.swing - swing) * 0.22, -0.16, 0.16), p.node.rotation.y + by * 0.16, p.lean)
 	p.node.scale = Vector3.ONE * s
-	p.node.set_instance_shader_parameter("pose", Vector4(p.phase, swing, arms, 0.0))
+	p.node.set_instance_shader_parameter("pose", Vector4(p.phase, p.swing, p.arms, 0.0))
 
 ## Looks at the ground at `at`: 0 fine, 1 no way through, 2 knocked over by something moving.
 func _ground(p: Person, at: Vector3) -> int:

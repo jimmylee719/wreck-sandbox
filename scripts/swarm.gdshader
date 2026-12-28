@@ -11,6 +11,10 @@ void vertex() {
 	} else {
 		VERTEX.y += abs(sin(INSTANCE_CUSTOM.x)) * 0.05 * INSTANCE_CUSTOM.y;
 	}
+	float beat = INSTANCE_CUSTOM.y;
+	VERTEX.x += sin(INSTANCE_CUSTOM.x * 0.5 + VERTEX.z * 5.0) * 0.045 * beat;      // the back winds, the head nods
+	VERTEX.y += VERTEX.z * sin(INSTANCE_CUSTOM.x) * 0.10 * beat;
+	VERTEX.xz *= 1.0 - 0.05 * cos(INSTANCE_CUSTOM.x * 2.0) * beat;
 	glow = COLOR.a < 0.5 ? 1.0 : 0.0;
 	col = pow(COLOR.rgb, vec3(2.2));
 }

@@ -98,6 +98,7 @@ func day() -> void:
 
 func crop() -> void:
 	var c := await fresh(12.0, Vector3.ZERO)
+	await _round_him(c)
 	var f: Farm = c.farm
 	c.target = f.yards[0].at
 	for i in 30: await physics_frame
@@ -119,6 +120,10 @@ func crop() -> void:
 	for i in 60 * 110:
 		await physics_frame
 		if fl.stage == Farm.YOUNG: break
+		if i % 900 == 899:
+			var m: Farm.Machine = y.tractor
+			var near: Array = c.people.list.filter(func(p): return p.pos.distance_to(m.pos) < 8.0).map(func(p): return [p.state, p.on_ground(), p.pos])
+			print("  tractor state %d %s v %.1f row %d, blocked %s, road %.1f, people %s, animals %s, cars %s" % [m.state, m.pos.round(), m.v, m.row, f._blocked(m), Land.near_road(m.pos.x, m.pos.z), near, f.herd.all.filter(func(b): return b.pos.distance_to(m.pos) < 8.0).map(func(b): return [b.state, b.pos]), c.country.cars.filter(func(o): return o.pos.distance_to(m.pos) < 30.0).map(func(o): return [o.state, o.v, o.pos.round()])])
 	check("a field is sown and comes up", fl.stage == Farm.YOUNG, "stage %d, tractor %d at %s" % [fl.stage, y.tractor.state, y.tractor.pos.round()])
 	fl.grown = 0.999
 	c.city.speed = 1.0
@@ -194,3 +199,29 @@ func bang() -> void:
 	t.pos = Vector3(900, 0, 900)
 	c.farm._replace(t)
 	check("the farmer gets a new one", y.tractor != t and y.tractor.body == null)
+
+## Somebody waits for his bus right in front of the tractor and does not move: slowly round him.
+func _round_him(c: Node3D) -> void:
+	var m: Farm.Machine = c.farm.yards[0].tractor
+	c.target = m.home
+	for i in 30: await physics_frame
+	m.field = c.farm.yards[0].fields[0]
+	m.pos = m.home + m.yard.out * 3.0
+	m.dir = m.yard.out
+	m.way = [m.pos + m.dir * 30.0]
+	m.state = 3
+	var p: People.Person = c.people.hire(1)[0]
+	var at := m.pos + m.dir * 9.0
+	at.y = City.height(at.x, at.z)
+	var near := INF
+	var turned := 0.0
+	for i in 60 * 40:
+		p.state = People.WAIT
+		p.node.visible = true
+		p.pos = at
+		p.time = 9.0
+		await physics_frame
+		var rel := (at - m.pos) * Vector3(1, 0, 1)
+		near = minf(near, Vector2(maxf(absf(rel.dot(m.dir)) - 2.0, 0.0), maxf(absf(rel.dot(Traffic.right(m.dir))) - 1.0, 0.0)).length())
+		if (m.pos - at).dot(m.yard.out) > 6.0: break
+	check("the tractor goes round somebody who stands there", (m.pos - at).dot(m.yard.out) > 6.0 and near > 0.3, "%.1f m past him, %.2f m between them" % [(m.pos - at).dot(m.yard.out), near])

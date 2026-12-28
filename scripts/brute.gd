@@ -306,6 +306,7 @@ func _walk(dt: float) -> void:
 				fly += 1
 
 func _stamp(p: Vector3) -> void:
+	_sag -= 1.1
 	scene.add_trauma(0.16 * near())
 	scene.sfx.play("beast_step", p, 2.0, tone, 0.1)
 	scene.fx.puff(p + Vector3(0, 0.4, 0), 1.7, 9)
@@ -315,6 +316,9 @@ func _stamp(p: Vector3) -> void:
 
 func _frame() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, yaw) * Basis.from_euler(Vector3(_tilt.x, 0, _tilt.y)), Vector3(at.x, _y, at.z) + _shake)
+
+var _sag := 0.0
+var _reel := Vector2.ZERO
 
 func _pose(dt: float) -> void:
 	_shake = _shake.lerp(Vector3.ZERO, 1.0 - exp(-5.0 * dt))
@@ -327,8 +331,14 @@ func _pose(dt: float) -> void:
 		var rear := 0.0
 		if _strike >= 0.0:
 			rear = 0.34 * sin(clampf(_strike / 1.1, 0.0, 1.0) * PI)
-		_tilt = _tilt.lerp(Vector2(clampf(f / 22.0, -0.25, 0.25) + rear, clampf(-s / 16.0, -0.15, 0.15)), 1.0 - exp(-5.0 * dt))
-		_y = lerpf(_y, h + HIP + rear * 7.0, 1.0 - exp(-5.0 * dt))
+		# two hundred tonnes on four springs: it sinks into each step, leans over the legs that stand, and swings on a little
+		var over := 0.0
+		for i in 4:
+			if _legs[i][5] >= 0.0: over += 0.035 if i % 2 == 0 else -0.035
+		_sag += ((h + HIP + rear * 7.0 - _y) * 22.0 - _sag * 5.2) * dt
+		_y += _sag * dt
+		_reel += ((Vector2(clampf(f / 22.0, -0.25, 0.25) + rear, clampf(-s / 16.0, -0.15, 0.15) + over) - _tilt) * 20.0 - _reel * 5.0) * dt
+		_tilt += _reel * dt
 		var open := 0.75 if scene.t - _voice < 2.2 else (0.9 if _spit > 90.0 else 0.12 + 0.06 * sin(age * 1.7))
 		_gape = lerpf(_gape, open, 1.0 - exp(-6.0 * dt))
 	var x := _frame()
@@ -341,7 +351,7 @@ func _pose(dt: float) -> void:
 	if _goal and state == HUNT:
 		to = clampf(wrapf(atan2(-(_goal.pos.x - at.x), -(_goal.pos.z - at.z)) - yaw, -PI, PI), -0.7, 0.7)
 	_look = lerpf(_look, to + 0.12 * sin(age * 0.9), 1.0 - exp(-2.0 * dt))
-	_head.global_transform = x * Transform3D(Basis(Vector3.UP, bend + _look * 0.6) * Basis(Vector3.RIGHT, 0.10 * sin(age * 1.3) - 0.08 + _gape * 0.12 - _tilt.x * 0.4), Vector3(-sin(bend) * 5.0, 3.6, -17.4))
+	_head.global_transform = x * Transform3D(Basis(Vector3.UP, bend + _look * 0.6) * Basis(Vector3.RIGHT, 0.10 * sin(age * 1.3) - 0.08 + _gape * 0.12 - _tilt.x * 0.4 - clampf(_sag * 0.05, -0.12, 0.12)), Vector3(-sin(bend) * 5.0, 3.6, -17.4))
 	_jaw.rotation.x = -_gape * 0.75
 	_lamp.light_energy = _gape * 5.0
 	# the tail trails behind, segment by segment, and swings when it hits

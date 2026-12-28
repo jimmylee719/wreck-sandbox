@@ -15,7 +15,7 @@ const C_PIPE := Color(0.13, 0.42, 0.78)
 
 var segs: Array = []             # 0 untouched (not even drawn), StaticBody3D, or null when gone
 var jets: Array = []             # [drops, x, direction, mist, age]
-var pools: Array = []            # {mesh, y, top, rate}
+var pools: Array = []            # {mesh, top, rate, floor, low: falls down to there, v: how fast}
 var mist: Mesh                   # soft round sprite, set by the scene
 var splashes := 0
 var _splash_live := 0
@@ -101,28 +101,34 @@ static func _tube(st: SurfaceTool, y0: float, y1: float, r: float, col: Color) -
 			st.set_normal(v[0])
 			st.add_vertex(v[0] * r + Vector3(0, v[1], 0))
 
-## A new hole at `c`. Returns loose bits of pipe. `tunnel_open`: the water can run into the subway.
-func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[RigidBody3D]:
+## A new hole at `c`. Returns loose bits of pipe. `tunnel_open`: the water can run into the subway. `slid`: no blast, the sides came in.
+func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable, slid := false) -> Array[RigidBody3D]:
 	var out: Array[RigidBody3D] = []
 	var hit := false
 	c -= global_position
-	var floor_y := c.y - r * DigTerrain.DEPTH
-	if absf(c.z - Z) < r + 9.0:      # a deeper hole: the water that stood there runs down into it
-		for i in range(pools.size() - 1, -1, -1):
-			var m: MeshInstance3D = pools[i].mesh
-			if m.position.y < c.y - 0.5 or absf(m.position.x - c.x) > r + 6.0 or absf(m.position.z - c.z) > r + 6.0:
-				continue
-			if m.position.y < Subway.FLOOR_Y + 3.0 and pools[i].mesh.mesh.size.y > 60.0:
-				if floor_y < Subway.FLOOR_Y - 1.0:
-					m.queue_free()
-					pools.remove_at(i)
-				continue
-			if floor_y < DigTerrain.LAVA:      # it boils away
-				m.queue_free()
-				pools.remove_at(i)
-				continue
-			m.position.y = floor_y + 0.2
-			pools[i].top = minf(pools[i].top, floor_y + r * 0.6)
+	var floor_y := c.y - 0.5         # the real bottom of the hole
+	while floor_y > DigTerrain.Y0 and not solid.call(global_position + Vector3(c.x, floor_y - 0.5, c.z)):
+		floor_y -= 0.5
+	for p in pools:
+		var m: MeshInstance3D = p.mesh
+		var half: Vector2 = m.mesh.size * 0.5
+		if p.top == -INF or absf(m.position.x - c.x) > half.x + r * 0.7 or absf(m.position.z - c.z) > half.y + r * 0.7:
+			continue
+		if half.y > 30.0:            # the tunnel: runs out through a hole in its floor
+			if floor_y < Subway.FLOOR_Y - 1.0:
+				p.top = -INF
+			continue
+		if not slid and m.position.y > c.y - r and m.position.y < c.y + r * 2.0:      # the blast throws some of it up
+			splash(m.global_position, clampf(r * 0.4, 1.2, 4.0))
+		if floor_y < DigTerrain.LAVA:      # it boils away
+			p.top = -INF
+			continue
+		if floor_y > p.floor - 0.4:
+			continue
+		var deep: float = maxf(m.position.y - p.floor, 0.0)
+		p.floor = floor_y            # the same water, further down
+		p.low = floor_y + clampf(deep * 0.7, 0.2, r * 0.6)
+		p.top = maxf(minf(floor_y + r * 0.62, -1.4), p.low)
 	if absf(c.z - Z) > r * 2.4:
 		return out
 	for i in range(maxi(floori((c.x - r * 2.4 + END) / SEG), 0), mini(ceili((c.x + r * 2.4 + END) / SEG), segs.size())):
@@ -170,8 +176,7 @@ func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable) -> Array[Ri
 			if absf(c.x) < r + 3.0:
 				_pool(c, Vector2(r, r) * 2.3, Subway.FLOOR_Y + 0.05, Subway.FLOOR_Y + 1.5, 0.05)
 		elif hit and floor_y > DigTerrain.LAVA:
-			var bottom := c.y - r * DigTerrain.DEPTH
-			_pool(c, Vector2(r, r) * 2.4, bottom + 0.2, minf(bottom + r * 0.62, -1.4), 0.16)
+			_pool(c, Vector2(r, r) * 2.4, floor_y + 0.1, minf(floor_y + r * 0.62, -1.4), 0.16)
 	return out
 
 ## New pipe within `r` of `c`; the water that stood in the hole is pumped out.
@@ -196,6 +201,17 @@ func mend(c: Vector3, r: float) -> bool:
 	return any
 
 func _pool(c: Vector3, size: Vector2, y: float, top: float, rate: float) -> void:
+	for p in pools:              # a hole beside one that has water in it already: the same water spreads
+		var m: MeshInstance3D = p.mesh
+		var half: Vector2 = m.mesh.size * 0.5
+		if p.top == -INF or half.y > 30.0 or size.y > 60.0 or absf(m.position.x - c.x) > half.x + size.x * 0.3 or absf(m.position.z - c.z) > half.y + size.y * 0.3:
+			continue
+		var box := Rect2(Vector2(m.position.x, m.position.z) - half, half * 2.0).merge(Rect2(Vector2(c.x, c.z) - size * 0.5, size))
+		m.mesh.size = box.size
+		m.position.x = box.get_center().x
+		m.position.z = box.get_center().y
+		p.top = maxf(p.top, top) if y > p.floor + 1.0 else p.top
+		return
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = size
@@ -204,7 +220,7 @@ func _pool(c: Vector3, size: Vector2, y: float, top: float, rate: float) -> void
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	mi.position = Vector3(c.x, y + pools.size() * 0.004 + fposmod(position.z, 7.0) * 0.001, c.z)
-	pools.append({"mesh": mi, "top": top, "rate": rate})
+	pools.append({"mesh": mi, "top": top, "rate": rate, "floor": y - 0.1, "low": INF, "v": 0.0})
 
 ## A body that dives through a water surface this tick splashes and is slowed down. Returns true if so.
 func dip(b: RigidBody3D, dt: float) -> bool:
@@ -253,11 +269,23 @@ func _process(dt: float) -> void:
 			j[k].amount_ratio = full
 			j[k].process_material.initial_velocity_max = lerpf(9.0, 15.5, full)
 			j[k].process_material.initial_velocity_min = lerpf(7.5, 12.0, full)
-	for p in pools:
+	for i in range(pools.size() - 1, -1, -1):
+		var p: Dictionary = pools[i]
 		var y: float = p.mesh.position.y
 		if p.top == -INF:
 			p.mesh.position.y = y - dt * 1.5
-			p.mesh.visible = y > -18.0
+			if y < maxf(p.floor - 0.3, DigTerrain.Y0):      # gone
+				if p.mesh.mesh.size.y > 60.0:
+					_tunnel_pool = false
+				p.mesh.queue_free()
+				pools.remove_at(i)
+		elif p.low < y:              # it falls to the new bottom of the hole
+			p.v += 9.8 * dt
+			p.mesh.position.y = maxf(y - p.v * dt, p.low)
+			if p.mesh.position.y <= p.low:
+				splash(p.mesh.global_position, clampf(p.v * 0.25, 0.6, 3.0))
+				p.v = 0.0
+				p.low = INF
 		else:
 			p.mesh.position.y = minf(y + p.rate * dt, maxf(p.top, y))
 

@@ -134,8 +134,59 @@ func _round(a: Vector3, b: Vector3) -> Vector3:
 			best = q
 	return best
 
+## Which way it can go that wants to go along `d`: straight on, round whoever stands there, or not at all. Whoever is in the
+## way and can move makes room.
+func way(u: Squad.Unit, d: Vector3, k: float) -> Vector3:
+	if u.bend_for > 0.0:
+		u.bend_for -= k
+		if repair._alone(u, u.pos + u.bend * 0.6) and _open(u, u.bend):
+			return u.bend
+		u.bend_for = 0.0
+	if repair._alone(u, u.pos + d * 0.35):
+		u.stuck = maxf(u.stuck - k * 0.5, 0.0)
+		return d
+	u.stuck += k
+	if u.stuck > 1.0 and u.give <= 0.0:
+		for o in repair.response.squad.units:
+			if o != u and o.give <= 0.0 and o.state == Squad.STAND and not o.trail.is_empty() and o.pos.distance_to(u.pos) < u.half + o.half + 3.0 and (o.pos - u.pos).dot(d) > -1.0:
+				o.give = 4.0
+				o.give_to = u.pos + d * 2.0
+	if u.stuck > 2.0:
+		for a: float in [0.7, -0.7, 1.3, -1.3, 2.0, -2.0]:
+			var q := d.rotated(Vector3.UP, a if u.id % 2 else -a)
+			if repair._alone(u, u.pos + q * 1.2) and _open(u, q):
+				u.bend = q
+				u.bend_for = 1.6
+				return q
+	return Vector3.ZERO
+
+func _open(u: Squad.Unit, q: Vector3) -> bool:
+	var p := u.pos + q * (u.half + 0.6)
+	return repair._firm(u.pos + q * 1.0) and City.building_at(p.x, p.z, 1.3) == null and not Railway.blocked(p.x, p.z, 1.2)
+
+## Out of somebody's way.
+func step_aside(u: Squad.Unit, k: float) -> void:
+	u.give -= k
+	var off := (u.pos - u.give_to) * Vector3(1, 0, 1)
+	if off.length() > u.half + 8.0:
+		u.give = 0.0
+		return
+	var d := off.normalized() if off.length() > 0.1 else u.dir
+	for a: float in [0.0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]:
+		var q := d.rotated(Vector3.UP, a)
+		if repair._alone(u, u.pos + q * 0.6) and _open(u, q):
+			if u.trail.is_empty() or u.trail[-1].distance_to(u.pos) > 2.5:
+				u.trail.append(u.pos)
+			repair.veer(u, q if q.dot(u.dir) > 0.0 else -q, k * 1.2)
+			u.pos += q * 2.6 * k
+			u.pos.y = 0.0
+			break
+	repair.response.squad._move(u)
+
 ## Goes towards `to`; `face`: which way it looks while it does (then it may go backwards). True when it is there.
 func drive(u: Squad.Unit, to: Vector3, k: float, v: float, face := Vector3.ZERO, keep := 5.0) -> bool:
+	if u.give > 0.0:             # repair.gd moves it just now
+		return false
 	var end := to
 	to = _round(Vector3(u.pos.x, 0, u.pos.z), Vector3(to.x, 0, to.z))
 	if to.distance_to(Vector3(end.x, 0, end.z)) > 0.1:
@@ -147,7 +198,7 @@ func drive(u: Squad.Unit, to: Vector3, k: float, v: float, face := Vector3.ZERO,
 		u.trail.append(u.pos)
 	if far < 0.12:
 		if face != Vector3.ZERO and u.dir.dot(face) < 0.999:
-			u.dir = Repair._turn(u.dir, face, k * 1.4)
+			repair.veer(u, face, k * 1.4)
 			repair.response.squad._move(u)
 			return false
 		return to.distance_to(Vector3(end.x, 0, end.z)) < 0.1
@@ -157,16 +208,13 @@ func drive(u: Squad.Unit, to: Vector3, k: float, v: float, face := Vector3.ZERO,
 		look = face
 	elif d.dot(u.dir) < -0.75 and far < 14.0:      # rather backwards than all the way round
 		look = -d
-	u.dir = Repair._turn(u.dir, look, k * 1.4)
+	repair.veer(u, look, k * 1.4)
 	u.dir.y = 0.0
 	var step := minf(v * k, far) * (1.0 if absf(u.dir.dot(d)) > 0.55 or face != Vector3.ZERO else 0.25)
-	if not repair._alone(u, u.pos + d * maxf(step, 0.3)):
-		u.stuck += k
-		if u.stuck < keep:
-			repair.response.squad._move(u)
-			return false
-	else:
-		u.stuck = maxf(u.stuck - k, 0.0)
+	d = way(u, d, k)
+	if d == Vector3.ZERO:
+		repair.response.squad._move(u)
+		return false
 	u.pos += d * step
 	u.pos.y = 0.0
 	repair.response.squad._move(u)
@@ -178,15 +226,18 @@ func drive(u: Squad.Unit, to: Vector3, k: float, v: float, face := Vector3.ZERO,
 func push(u: Squad.Unit, h: Array, j: Dictionary, k: float) -> void:
 	var c := Vector3(h[0].x, 0, h[0].z)
 	if not j.has("round"):
-		var near := INF          # from the end of the street it is at, not once round the block
+		var ends := []           # from the end of the street it is at, not once round the block
 		for way: Vector3 in Squad.WAYS:
 			var p: Vector3 = c + way * (h[1] * 1.15 + u.half + 7.0)
-			var far := Vector2(p.x - u.pos.x, p.z - u.pos.z).length()
-			if City.ground_kind(p) == 0 and far < near:
-				near = far
-				j.round = atan2(way.z, way.x)
-		if near == INF:
-			j.round = atan2(u.pos.z - c.z, u.pos.x - c.x)
+			if City.ground_kind(p) == 0:
+				ends.append([Vector2(p.x - u.pos.x, p.z - u.pos.z).length(), atan2(way.z, way.x)])
+		ends.sort_custom(func(x, y): return x[0] < y[0])
+		j.ends = ends.map(func(e): return e[1])
+		if ends.is_empty():
+			j.ends = [atan2(u.pos.z - c.z, u.pos.x - c.x)]
+		j.round = j.ends[0]
+		j.done = 0
+		j.late = 0.0
 		j.base = j.round
 		j.push = 0
 		j.turn = 0
@@ -197,8 +248,10 @@ func push(u: Squad.Unit, h: Array, j: Dictionary, k: float) -> void:
 		0:                       # to where the earth lies
 			j.up = move_toward(j.get("up", 1.0), 1.0, k * 2.0)
 			var spot := c + out * (edge + 5.5)
-			if not _free(u, spot) or drive(u, spot, k, WALK, -out):
-				j.push = 1 if _free(u, spot) else 3
+			j.late += k
+			if j.late > 30.0 or not _free(u, spot) or drive(u, spot, k, WALK, -out):
+				j.push = 1 if j.late <= 30.0 and _free(u, spot) else 3
+				j.late = 0.0
 				heap.visible = j.push == 1
 				heap.scale = Vector3(1, 0.3, 1)
 		1:
@@ -219,6 +272,11 @@ func push(u: Squad.Unit, h: Array, j: Dictionary, k: float) -> void:
 			j.round = j.base + (0.22 * ((j.turn + 1) / 2) * (1 if j.turn % 2 else -1) if j.turn < 5 else 0.0)
 			if j.turn >= 5:
 				j.turn = 0
+				if j.get("tips", 0) == j.done:      # somebody stands everywhere on this side: to the other one
+					j.ends.push_back(j.ends.pop_front())
+					j.base = j.ends[0]
+					j.round = j.base
+				j.done = j.get("tips", 0)
 			j.push = 0
 	u.plant.blade(j.get("up", 1.0))
 
@@ -260,7 +318,8 @@ func pave(p: Patch, roller: Squad.Unit, paver: Squad.Unit, marker: Squad.Unit, k
 		var mid := (n - 1) / 2
 		if p.painted < -900.0:
 			p.painted = p.a - 1.0
-		if marker:
+		p.way.mark_t = p.way.get("mark_t", 0.0) + k
+		if marker and marker.stuck < 25.0 and p.way.mark_t < 120.0:
 			var start := p.from + p.axis * (p.a - 2.0) + p.side * (n * WIDE * 0.5)
 			if p.way.get("mark", 0) == 0:
 				if drive(marker, start, k, WALK, p.axis):
@@ -277,9 +336,15 @@ func pave(p: Patch, roller: Squad.Unit, paver: Squad.Unit, marker: Squad.Unit, k
 
 ## One machine along one strip: to its beginning, then slowly over it. `behind`: where on it the work comes out.
 func _run(p: Patch, u: Squad.Unit, what: String, s: int, made: PackedFloat32Array, v: float, behind: float, k: float) -> bool:
-	if u == null:
+	var late: float = p.way.get(what + "_t", 0.0) + k
+	p.way[what + "_t"] = late
+	if u == null or u.stuck > 25.0 or late > 90.0:      # none, or it cannot get there: the workers do it by hand
 		made[s] = minf(made[s] + v * k * 0.7, p.hi[s] + 1.0)
-		return made[s] >= p.hi[s] + 1.0
+		if made[s] < p.hi[s] + 1.0:
+			return false
+		p.way[what] = 0
+		p.way[what + "_t"] = 0.0
+		return true
 	var begin := p.at(p.lo[s] + behind - 0.4, s)
 	var end := p.at(p.hi[s] + behind + 0.6, s)
 	if p.way.get(what, 0) == 0:
@@ -290,7 +355,8 @@ func _run(p: Patch, u: Squad.Unit, what: String, s: int, made: PackedFloat32Arra
 	else:
 		if drive(u, end, k, v, p.axis):
 			p.way[what] = 0
+			p.way[what + "_t"] = 0.0
 			made[s] = p.hi[s] + 1.0
 			return true
-		made[s] = maxf(made[s], (u.pos - p.from).dot(p.axis) - behind)
+		made[s] = clampf((u.pos - p.from).dot(p.axis) - behind, made[s], p.hi[s] + 1.0)      # going round somebody it may get past the end
 	return false

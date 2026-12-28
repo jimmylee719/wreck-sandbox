@@ -325,10 +325,13 @@ func _clear(n: Incident, pos: Vector3, d: Vector3, half: float) -> bool:
 		if Vector2(h[0].x - pos.x, h[0].z - pos.z).length() < h[1] * 1.25 + half + 4.0:
 			return false
 	for u in squad.units:
-		var p: Vector3 = u.slot.pos if u.slot.has("pos") else u.pos
-		var o := p - pos
-		if absf(o.dot(d)) < half + u.half + 1.4 and absf(o.dot(Squad.right(d))) < 3.0:
-			return false
+		var taken: Array = [u.pos] + u.trail      # where it stands, the way it will come back, and its own place
+		if u.slot.has("pos"):
+			taken.append(u.slot.pos)
+		for p: Vector3 in taken:
+			var o := p - pos
+			if absf(o.dot(d)) < half + u.half + 1.4 and absf(o.dot(Squad.right(d))) < 3.0:
+				return false
 	for k: float in [-half, 0.0, half]:
 		var q := pos + d * k
 		if not terrain.solid_at(q + Vector3(0, -1, 0)) or Metro.blocked(q.x, q.z, 1.2) or Railway.blocked(q.x, q.z, 1.2):
@@ -1112,8 +1115,8 @@ func _attend(n: Incident, dt: float) -> void:
 	var burning := fires.near(n.at, RADIUS).size()
 	if burning > 0 and n.there:
 		say(Lang.f("Fire still burning at %s", [n.name]), "burning", 40.0)
-	# nobody can get there: those who can walk come out by themselves in the end
-	if _of(n, ["fire", "ladder"]).filter(func(u): return u.state == Squad.STAND).is_empty():
+	# nobody can get there, or they search and search and cannot reach them: those who can walk come out by themselves in the end
+	if n.quiet > 90.0 or _of(n, ["fire", "ladder"]).filter(func(u): return u.state == Squad.STAND).is_empty():
 		n.hopeless += dt
 		if n.hopeless > 70.0 and n.missing > 0:
 			n.missing -= 1

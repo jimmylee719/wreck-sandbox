@@ -51,7 +51,8 @@ func setup() -> void:
 		add_child(mi)
 		e.node = mi
 		if screen:
-			_screen(b, mi)
+			if big.find(b) < 6: _tower_of_screens(b, mi)
+			else: _screen(b, mi)
 		extras.append(e)
 
 static func _along(b: City.Building) -> Vector3:
@@ -143,6 +144,72 @@ static func tank_into(st: SurfaceTool, at: Vector3) -> void:
 			MeshUtil.add_box(st, at + Vector3(0, y, 0), Vector3(2.09, 0.07, 0.88), iron, Basis(Vector3.UP, k * PI * 0.25))
 		for r in 3:
 			MeshUtil.add_box(st, at + Vector3(0, 4.12 + r * 0.26, 0), Vector3(2.1 - r * 0.62, 0.27, 0.87 - r * 0.26), Color(0.36, 0.28, 0.22), Basis(Vector3.UP, k * PI * 0.25))
+
+const ADS := ["Moo Moo Milk", "Skylark: skip the jam", "Banana Air: peel and go", "Sleepy Sloth Pillows", "Dino Donuts: roar for more", "Tonight: the big water fight", "Volcano Curry", "Socks for octopuses"]
+var boards := 0
+
+## Like the great square in New York: one screen over the other, right up the house, and round the corner as well.
+func _tower_of_screens(b: City.Building, node: Node3D) -> void:
+	for out: Vector3 in [b.out, b.out.rotated(Vector3.UP, PI * 0.5).round(), b.out.rotated(Vector3.UP, -PI * 0.5).round()]:
+		var wall := absf(out.dot(b.size())) * 0.5
+		var free := true         # only where one can see it from the street
+		for k in 3:
+			var q: Vector3 = b.pos + out * (wall + 1.5 + k * 4.5)
+			if City.building_at(q.x, q.z, 0.4) or Railway.blocked(q.x, q.z, 1.0) and k == 0: free = false
+		if out != b.out and not free:
+			continue
+		var x := _wall(b, out)
+		var side := Vector3(absf(out.z), 0, absf(out.x)).dot(b.size())
+		var w := side - 0.7
+		var y := b.storey * (3.0 if out == b.out else 4.0)
+		var top := b.size().y - 1.2
+		var first := true
+		while y < top - 3.0:
+			var h := minf(w * ([0.62, 1.15, 0.45][boards % 3] as float), top - y)
+			if top - y - h < 3.0: h = top - y
+			_board(node, x, Vector3(0, y + h * 0.5, 0.30), Vector2(w, h - 0.5), first and h > 5.0)
+			first = false
+			y += h
+	node.visibility_range_end = 0.0
+	screens += 1
+
+func _board(node: Node3D, x: Transform3D, at: Vector3, size: Vector2, says: bool) -> void:
+	var back := MeshInstance3D.new()
+	back.transform = x * Transform3D(Basis(), at)
+	var bm := BoxMesh.new()
+	bm.size = Vector3(size.x + 0.4, size.y + 0.4, 0.55)
+	back.mesh = bm
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.10, 0.11, 0.13)
+	back.material_override = dark
+	back.visibility_range_end = 900.0
+	node.add_child(back)
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = size
+	mi.mesh = q
+	var m := ShaderMaterial.new()
+	m.shader = load("res://scripts/billboard.gdshader")
+	m.set_shader_parameter("kind", float(boards))
+	m.set_shader_parameter("size", size)
+	mi.material_override = m
+	mi.position.z = 0.29
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 900.0
+	back.add_child(mi)
+	if says:
+		var l := Label3D.new()
+		l.text = Lang.t(ADS[boards % ADS.size()])
+		l.font_size = 96
+		l.outline_size = 26
+		l.pixel_size = minf(size.x * 0.88 / (l.text.length() * (100.0 if Lang.zh else 52.0)), size.y * 0.30 / 96.0)      # as large as the board allows
+		l.modulate = Color(1.0, 0.98, 0.90)
+		l.outline_modulate = Color(0.10, 0.08, 0.20)
+		l.double_sided = false
+		l.position = Vector3(0, -size.y * 0.5 + 0.35 + l.pixel_size * 60.0, 0.36)
+		l.visibility_range_end = 420.0
+		back.add_child(l)
+	boards += 1
 
 func _screen(b: City.Building, node: Node3D) -> void:
 	var x := _wall(b, b.out)

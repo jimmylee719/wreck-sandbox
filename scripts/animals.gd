@@ -89,7 +89,8 @@ static func _legs(box: Callable, h: float, x: float, z0: float, z1: float, w: fl
 	for s: float in [-1.0, 1.0]:
 		for z: float in [z0, z1]:
 			var ph := 0.0 if s * (1.0 if z == z0 else -1.0) > 0.0 else PI
-			box.call(1, ph, Vector2(h, z), Vector3(s * x, h * 0.56, z), Vector3(w, h * 0.92, w), col)
+			box.call(1, ph, Vector2(h, z), Vector3(s * x, h * 0.765, z), Vector3(w * 1.08, h * 0.51, w * 1.12), col)
+			box.call(1, ph, Vector2(h, z), Vector3(s * x, h * 0.29, z), Vector3(w * 0.94, h * 0.42, w * 0.94), col)
 			box.call(1, ph, Vector2(h, z), Vector3(s * x, h * 0.07, z), Vector3(w * 1.08, h * 0.14, w * 1.12), hoof)
 
 static func _eyes(box: Callable, joint: Vector2, c: Vector3, x: float, r: float) -> void:
@@ -462,7 +463,7 @@ func _live(b: Critter, dt: float, far: bool) -> void:
 		WALK, HOME:
 			var to := b.goal - b.pos
 			to.y = 0.0
-			if to.length() < 0.5 + b.v * 0.15:
+			if to.length() < (1.4 if b.state == HOME and not b.way.is_empty() else 0.5 + b.v * 0.15):
 				if b.way.is_empty():
 					_arrived(b)
 				else:
@@ -536,16 +537,33 @@ func _go(b: Critter, to: Vector3, v: float, dt: float) -> void:
 		var push := Vector3.ZERO
 		var room: float = KINDS[b.kind][4] * 1.5
 		for o in b.pen.here:
-			if o != b and o.state != INSIDE and o.pos.distance_squared_to(b.pos) < room * room:
+			if o != b and o.state != INSIDE and o.pos.distance_squared_to(b.pos) < room * room and not (b.state == HOME and o.state == HOME and _before(b, o)):
 				push += (b.pos - o.pos).normalized()
 		push.y = 0.0
+		push = push.limit_length(1.0)      # however many stand there, it still gets on
+		if push.dot(want) < -0.6:          # right in the way: round it
+			push += Vector3(-want.z, 0, want.x) * (1.2 if b.n % 2 else -1.2)
 		want = (want + push * 0.7).normalized() if push.length() > 0.01 else want
 	b.dir = b.dir.slerp(want, minf(dt * 4.5, 1.0)) if b.dir.dot(want) > -0.98 else b.dir.rotated(Vector3.UP, dt * 4.0)
 	b.dir.y = 0.0
 	b.dir = b.dir.normalized()
 	b.v = move_toward(b.v, v * clampf(b.dir.dot(want) + 0.3, 0.15, 1.0), dt * 6.0)
+	var was := b.pos
 	b.pos += b.dir * b.v * dt
+	if b.state == WALK and b.pen.gate != Vector3.INF:      # nobody is pushed through the fence by the others
+		var r := b.pen.rect.grow(-0.7)
+		if r.has_point(Vector2(was.x, was.z)):
+			b.pos.x = clampf(b.pos.x, r.position.x, r.end.x)
+			b.pos.z = clampf(b.pos.z, r.position.y, r.end.y)
 	b.stride += b.v * dt * 2.6 / maxf(KINDS[b.kind][2], 0.22) * 0.75
+
+## Both on the same way: who is further along goes on, the others make room.
+func _before(b: Critter, o: Critter) -> bool:
+	if b.way.size() != o.way.size():
+		return b.way.size() < o.way.size()
+	var x := b.pos.distance_squared_to(b.goal)
+	var y := o.pos.distance_squared_to(o.goal)
+	return x < y or x == y and b.n < o.n
 
 func _think(b: Critter) -> void:
 	b.fear = Vector3.INF
@@ -559,11 +577,14 @@ func _think(b: Critter) -> void:
 			b.goal = b.pen.gate - b.pen.out * 3.0
 			b.state = HOME
 		return
+	if b.pen.gate != Vector3.INF and b not in loose and not b.pen.rect.has_point(Vector2(b.pos.x, b.pos.z)):      # on the wrong side of the fence: round to the gate
+		_go_home(b)
+		return
 	var r := randf()
 	var voice: String = KINDS[b.kind][6]
 	if voice != "" and r < 0.10 and b.pos.distance_squared_to(scene.people.focus) < 6400.0:
 		scene.sfx.play(voice, b.pos, -9.0, 1.25 if b.size < 0.8 else 1.0, 5.0, 0.1)
-	if r < 0.52:
+	if r < 0.52 and (b.pen.gate == Vector3.INF or b.pos.distance_squared_to(b.pen.gate) > 36.0):      # not in the gate: others want to get through
 		b.state = STAND
 		b.time = randf_range(4.0, 13.0)
 	elif r < 0.92 or b.kind == "hen":
@@ -714,6 +735,9 @@ func _hole_under(p: Pen) -> bool:      # the works fill it first
 	return false
 
 # ---------------------------------------------------------------- bangs
+
+func near(at: Vector3, r: float) -> bool:
+	return all.any(func(b): return b.state != INSIDE and b.pos.distance_squared_to(at) < r * r)
 
 func scare(at: Vector3, r: float) -> void:
 	for b in all:

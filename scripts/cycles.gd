@@ -30,6 +30,7 @@ class Ride:
 	var v := 0.0
 	var vmax := 5.0
 	var side := 0.0              # over towards the pavement
+	var slant := 0.0             # its front wheel points this far to the right
 	var give := 0.0              # seconds it stands aside for a lorry that asked
 	var gap := INF
 	var why := ""
@@ -109,7 +110,7 @@ func _new_body(r: Ride) -> void:
 	cs.shape = bs
 	cs.position.y = 0.6
 	r.body.add_child(cs)
-	Matter.make(r.body, "bike")
+	Matter.make(r.body, "bike", 0.12)
 	r.look = MeshInstance3D.new()
 	r.look.mesh = Fleet.civil(r.kind, r.col)
 	r.look.visibility_range_end = 260.0
@@ -349,6 +350,7 @@ func _physics_process(dt: float) -> void:
 func _go(r: Ride, dt: float) -> void:
 	if r.state == PARK or r.state == AFOOT:
 		r.side = move_toward(r.side, KERB, dt * 0.8)
+		r.slant = move_toward(r.slant, 0.0, dt * 0.6)
 		_move(r, 0.2)
 		if r.state == PARK and r.side == KERB:
 			_get_off(r)
@@ -406,12 +408,16 @@ func _go(r: Ride, dt: float) -> void:
 	var over := 0.0
 	if in_street and why not in ["light", "there"] and (r.why in ["van", "unit"] and gap < 5.0 or r.side > 0.3 and _beside(r)):
 		over = PUSH              # gets off and pushes it past on the pavement
-		want = 1.3 if r.side > PUSH - 0.7 else 0.0
+		want = 1.3 if r.side > PUSH - 0.7 or r.gap > (PUSH - r.side) * 1.4 + 0.6 else 0.0
 	elif r.side > 0.05:
 		want = minf(want, 1.4)
 		if _beside(r):
 			over = r.side
-	r.side = move_toward(r.side, over, dt * 1.1)
+	if g.has("last") and gap < 6.0 and why == "there" and over == 0.0:      # in to the kerb
+		over = KERB * smoothstep(6.0, 1.0, gap)
+	var was := r.side
+	r.side = move_toward(r.side, over, dt * (minf(r.v * 0.6, 1.3) if r.v > 0.4 else (0.7 if want == 0.0 else 0.0)))
+	r.slant = lerpf(r.slant, clampf(atan2(r.side - was, maxf(r.v, 0.4) * dt), -0.5, 0.5), minf(dt * 5.0, 1.0))
 	r.v = move_toward(r.v, want, (1.6 if want > r.v else 6.0) * dt)
 	r.still = r.still + dt if r.v < 0.05 and why != "light" else 0.0
 	if r.still > 14.0 and in_street and r.along() < 0.0:
@@ -558,6 +564,9 @@ func _look(r: Ride) -> void:
 			_box(r, me, u.pos, u.dir, 1.45, u.half + 0.4, sight + 2.0, "unit" if u.v < 3.0 else "car")
 			if r.why == "" and u.v > 0.2 and _lane_hit(r, u.pos + u.dir * 3.0, u.dir, u.half + 3.0, 1.25):
 				_near(r, 3.0, "unit")      # it comes from behind and wants to stop here
+	for q in traffic.loose:
+		if absf(q.pos.x - me.x) + absf(q.pos.z - me.z) < sight + q.half + 2.0:
+			_box(r, me, q.pos, q.dir, q.wide + 0.3, q.half + 0.4, sight, "unit")
 	for p in people.list:
 		if p.pos.distance_squared_to(me) > sight * sight or not p.on_ground():
 			continue
@@ -601,7 +610,7 @@ func _place(r: Ride) -> void:
 
 func _move(r: Ride, swing: float) -> void:
 	var at := r.pos + Traffic.right(r.dir) * r.side
-	var yaw := lerp_angle(r.body.rotation.y, atan2(-r.dir.x, -r.dir.z), swing)
+	var yaw := lerp_angle(r.body.rotation.y, atan2(-r.dir.x, -r.dir.z) - r.slant, swing)
 	var lean: float = -r.path[0].turn * 0.16 if not r.path.is_empty() and r.path[0].has("turn") else 0.0
 	r.body.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, lean), at + Vector3(0, 0.02, 0))
 

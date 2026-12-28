@@ -42,7 +42,18 @@ class Unit:
 	var asked := 0               # how often it has asked a car to make room
 	var cut_off := false                 # no way home, last time it looked
 	var trail: Array[Vector3] = []       # where a digger has crawled from its place at the kerb
-	var ghost := 0.0                     # squeezes past another unit
+	var over := 0.0                      # metres it drives to the right of its way, to get round something
+	var round_ := 0.0                    # ... and where it wants to be
+	var back := 0.0                      # metres it still reverses
+	var off := [Vector3.ZERO, Vector3.ZERO]      # how far its axles are still from the way it has just been given
+	var seen := false
+	var held := 0.0                      # seconds it has waited for its turn to drive home
+	var give := 0.0                      # seconds it makes room for somebody who asked, and who that is
+	var give_to := Vector3.ZERO
+	var bend := Vector3.ZERO             # goes round somebody this way for a while
+	var bend_for := 0.0
+	var s0 := 0.0
+	var swing := 0.0                     # its front axle is this much further over than the back one
 	var load := 0
 	var age := 0.0
 	var who = null               # the car or the cyclist that stands in its way
@@ -345,6 +356,7 @@ func go_home(u: Unit) -> void:
 			var r: Land.Road = g.road
 			pts.append_array(_country([[r, 12.0, 150.0] if g.way > 0.0 else [r, r.len - 12.0, r.len - 150.0]], false))
 	u.state = HOME
+	u.held = 0.0
 	u.cut_off = pts.is_empty()
 	if pts.is_empty():           # cut off: it stays until somebody has mended the road
 		u.state = STAND
@@ -391,6 +403,23 @@ func _take(u: Unit, pts: Array) -> void:
 	u.stuck = 0.0
 	if u.horn and u.siren:
 		u.horn.playing = true
+	_join(u)
+
+## It starts from where it stands, not from where its way was drawn.
+func _join(u: Unit) -> void:
+	u.off = [Vector3.ZERO, Vector3.ZERO]
+	u.s0 = u.s
+	u.over = 0.0
+	u.swing = 0.0
+	u.round_ = 0.0
+	u.back = 0.0
+	if u.seen:
+		var q := _axles(u, u.s)
+		var o := [u.pos + u.dir * u.half * 0.5 - q[0], u.pos - u.dir * u.half * 0.5 - q[1]]
+		if o[0].length() < 9.0 and o[1].length() < 9.0:
+			for k in 2: o[k].y = 0.0
+			u.off = o
+	u.seen = true
 
 func _point(u: Unit, s: float) -> Vector3:
 	if s <= 0.0:
@@ -418,7 +447,6 @@ func make(kind: String, base: Dictionary) -> Unit:
 	u.body = RigidBody3D.new()
 	u.body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	u.body.freeze = true
-	u.body.mass = 7.0 if kind == "police" else 14.0
 	u.body.set_meta("driven", true)
 	u.body.set_meta("unit", u)
 	var size: Vector3 = Vector3(1.85, 1.2, 4.4) if kind == "police" else Vector3(2.2, 2.2, LONG[kind] - 0.2)
@@ -428,7 +456,7 @@ func make(kind: String, base: Dictionary) -> Unit:
 	cs.shape = bs
 	cs.position.y = 0.3 + size.y * 0.5
 	u.body.add_child(cs)
-	Matter.make(u.body, "car" if kind == "police" else ("armour" if kind == "tank" else "lorry"))
+	Matter.make(u.body, "car" if kind == "police" else ("armour" if kind == "tank" else "lorry"), Matter.LOAD.get(kind, 0.0))
 	var mi := MeshInstance3D.new()
 	u.body.add_child(mi)
 	if kind in Plant.KINDS:
@@ -532,10 +560,21 @@ func _drive(u: Unit, dt: float) -> void:
 		var at := City.crossing_at(u.pos + u.dir * (24.0 if u.siren else 14.0))
 		if (u.siren or at.distance_to(u.pos) < 24.0) and (at - u.pos).dot(u.dir) > -9.0 and at.distance_to(u.pos) < 52.0 and City.in_streets(u.pos.x, u.pos.z):
 			traffic.priority[at.round()] = true
+	if u.state == HOME and u.s - u.s0 < 0.4 and u.held < 25.0 and _not_yet(u):      # one after the other, not all at once into the same crossing
+		u.held += dt
+		u.v = 0.0
+		return
 	var want := minf(u.vmax, u.top[u.i])
-	if u.ghost > 0.0:
-		u.ghost -= dt
+	if u.back > 0.0:
+		_reverse(u, dt)
+		return
 	var gap := _ahead(u)
+	if u.round_ != 0.0 and u.asked == 0 and (_tick + u.id) % 20 == 0:      # past it: back to its own side when that is free
+		var was := u.over
+		u.over = 0.0
+		if _ahead(u) > u.half + 9.0:
+			u.round_ = 0.0
+		u.over = was
 	want = minf(want, sqrt(2.0 * 6.0 * maxf(gap - 0.6, 0.0)))
 	u.v = move_toward(u.v, want, (4.0 if want > u.v else 12.0) * dt)
 	if u.v < 0.1 and u.s < u.way[-1] - 0.5:
@@ -549,19 +588,24 @@ func _drive(u: Unit, dt: float) -> void:
 					halt(u)      # another one stands there: near enough
 					return
 				elif not _queueing(u) or u.asked > 25:
-					u.ghost = 4.0
+					_get_round(u)
 	elif u.v > 1.0:
 		u.stuck = 0.0
 		u.asked = 0
+	var side := Vector2(u.over, u.swing)
+	_shift(u, u.v * dt)
+	if u.v > 0.0 and _hits(u, u.s + u.v * dt):      # whatever happens, two of them never stand in one another
+		u.over = side.x
+		u.swing = side.y
+		if _hits(u, u.s + u.v * dt):      # not even straight on, without swinging out
+			u.stuck += dt
+			u.v = 0.0
+			_move(u)
+			return
 	u.s += u.v * dt
 	while u.i < u.path.size() - 2 and u.way[u.i + 1] < u.s:
 		u.i += 1
-	var a := _point(u, u.s + u.half * 0.5)
-	var b := _point(u, u.s - u.half * 0.5)
-	u.pos = (a + b) * 0.5
-	if a.distance_to(b) > 0.1:
-		u.dir = (a - b).normalized()
-	_move(u)
+	_seat(u)
 	if u.s >= u.way[-1] - 0.35 or u.s > u.way[-1] - 1.5 and u.v < 0.7:
 		u.v = 0.0
 		if u.state == HOME:
@@ -573,6 +617,109 @@ func _drive(u: Unit, dt: float) -> void:
 			if u.horn:
 				u.horn.playing = false
 			arrived.emit(u)
+
+## Somebody near here is just driving off, or is to go first.
+func _not_yet(u: Unit) -> bool:
+	for o in units:
+		if o == u or o.state != HOME or o.pos.distance_squared_to(u.pos) > 18.0 * 18.0:
+			continue
+		if o.s - o.s0 >= 0.4:
+			if o.stuck < 2.5: return true
+		elif o.id < u.id:
+			return true
+	return false
+
+## Its axles are on its way; the front one is already further over when it swings out.
+func _axles(u: Unit, s: float) -> Array:
+	var a := _point(u, s + u.half * 0.5)
+	var b := _point(u, s - u.half * 0.5)
+	var r := right((a - b).normalized()) if a.distance_to(b) > 0.1 else right(u.dir)
+	var swing := u.swing
+	var left := clampf(1.0 - (s - u.s0) * 0.09, 0.0, 1.0)      # and gets onto it bit by bit as it rolls
+	left = left * left * (3.0 - 2.0 * left)
+	return [a + r * (u.over + swing) + u.off[0] * left, b + r * (u.over - swing) + u.off[1] * left]
+
+## Over by as much as `roll` metres of driving allow: first the nose comes round, then the rest follows.
+func _shift(u: Unit, roll: float) -> void:
+	var to := u.round_ if u.way[-1] - u.s > 9.0 else 0.0
+	u.swing = move_toward(u.swing, clampf(to - u.over, -1.0, 1.0) * 0.19 * u.half, roll * 0.25)
+	u.over = move_toward(u.over, to, roll * absf(u.swing) * 2.0 / maxf(u.half, 1.0))
+
+func _seat(u: Unit) -> void:
+	var q := _axles(u, u.s)
+	u.pos = (q[0] + q[1]) * 0.5
+	if q[0].distance_to(q[1]) > 0.1:
+		u.dir = (q[0] - q[1]).normalized()
+	_move(u)
+
+## Would it stand in another one, or in the player's lorry, when it is at `s` (and does not come out of it by that)?
+func _hits(u: Unit, s: float) -> bool:
+	var q := _axles(u, s)
+	var at: Vector3 = (q[0] + q[1]) * 0.5
+	var d: Vector3 = (q[0] - q[1]).normalized()
+	var me := Vector2(WIDE - 0.05, u.half)
+	for o in units:
+		if o != u and o.pos.distance_squared_to(at) < 400.0 and _into(u, at, d, me, o.pos, o.dir, Vector2(WIDE - 0.05, o.half)):
+			return true
+	for o in traffic.loose:
+		if o.pos.distance_squared_to(at) < 400.0 and _into(u, at, d, me, o.pos, o.dir, Vector2(o.wide, o.half)):
+			return true
+	return false
+
+## Standing at `at` it would touch the other one; whoever touches already may only get away from it.
+static func _into(u: Unit, at: Vector3, d: Vector3, me: Vector2, p: Vector3, e: Vector3, it: Vector2) -> bool:
+	return Traffic._boxes(at, d, me, p, e, it) and (at.distance_to(p) < u.pos.distance_to(p) or not Traffic._boxes(u.pos, u.dir, me, p, e, it))
+
+## Something does not move out of its way: on the other side of it, or back a little and once more.
+func _get_round(u: Unit) -> void:
+	var was := u.round_
+	var best := 0.0
+	var far := 2.5
+	var sides := [-2.7, 2.2, -4.6]      # to the left first, over the middle of the road
+	if was != 0.0 and units.any(func(o): return o != u and o.state != STAND and o.dir.dot(u.dir) < -0.7 and o.pos.distance_to(u.pos) < u.half + o.half + 9.0):
+		sides.push_front(0.0)    # somebody comes the other way, round something as well: each to its own side of the road
+	for side: float in sides:
+		if side == was:
+			continue
+		var q := u.pos + right(u.dir) * (side - u.over) + u.dir * (u.half + 2.0)
+		if City.building_at(q.x, q.z, 1.2) or Railway.blocked(q.x, q.z, 1.2) or Metro.blocked(q.x, q.z, 1.2) or not terrain.solid_at(Vector3(q.x, City.height(q.x, q.z) - 1.0, q.z)):
+			continue
+		var keep := u.over
+		u.over = side
+		var g := _ahead(u)
+		u.over = keep
+		if g > far:
+			far = g
+			best = side
+			if side == 0.0:
+				u.round_ = 0.0
+				u.back = 5.0
+				return
+	u.round_ = best
+	u.back = 5.0 if u.asked % 2 == 0 or best != 0.0 else 0.0
+
+func _reverse(u: Unit, dt: float) -> void:
+	var step := 1.6 * dt
+	u.back -= step
+	u.v = 0.0
+	var side := Vector2(u.over, u.swing)
+	u.over = move_toward(u.over, u.round_, step * 0.2)
+	u.swing = move_toward(u.swing, 0.0, step * 0.2)
+	var behind := u.pos - u.dir * (u.half + 1.0)
+	if _hits(u, u.s - step):     # its nose would sweep into somebody: straight back first
+		u.over = side.x
+		u.swing = side.y
+	if u.s < 1.0 or _hits(u, u.s - step) or not terrain.solid_at(Vector3(behind.x, City.height(behind.x, behind.z) - 1.0, behind.z)) or \
+		traffic.cars.any(func(c): return not c.waiting and Traffic.seat(c).distance_to(behind) < 3.2) or people.list.any(func(p): return p.on_ground() and p.pos.distance_to(behind) < 1.6) or \
+		(traffic.cycles and traffic.cycles.rides.any(func(b): return b.out and b.pos.distance_to(behind) < 2.2)):
+		u.back = 0.0
+		u.over = side.x
+		u.swing = side.y
+		return
+	u.s -= step
+	while u.i > 0 and u.way[u.i] > u.s:
+		u.i -= 1
+	_seat(u)
 
 func _move(u: Unit) -> void:
 	var was := u.body.global_transform
@@ -600,11 +747,14 @@ func _ahead(u: Unit) -> float:
 	var line := []
 	var k := u.half * 0.6
 	while k < sight:
-		line.append([_point(u, u.s + k), k])
+		var q := _point(u, u.s + k)
+		if u.over != 0.0:
+			q += right((_point(u, u.s + k + 0.5) - q).normalized()) * u.over
+		line.append([q, k])
 		k += 1.1
 	var reach := (sight + 8.0) * (sight + 8.0)
 	for o in units:
-		if o == u or u.ghost > 0.0 or o.state == HOME and u.state == GO and u.id < o.id or o.pos.distance_squared_to(u.pos) > reach:
+		if o == u or o.state == HOME and u.state == GO and u.id < o.id or o.pos.distance_squared_to(u.pos) > reach:
 			continue
 		if absf(u.dir.dot(o.dir)) < 0.7 and u.id < o.id and o.v > 0.5:      # two at a crossing: the older one goes first
 			if (o.pos - u.pos).dot(u.dir) < 0.5 or _touch(u, line, o.pos, o.dir, o.half, WIDE) > 3.5:      # but not into it when it is there already
@@ -614,6 +764,13 @@ func _ahead(u: Unit) -> float:
 			if g < out:
 				out = g
 				u.why = "%s %d" % [o.kind, o.state]
+				u.who = null
+	for o in _lying(u, reach):
+		if (o.pos - u.pos as Vector3).dot(u.dir) > 0.5:
+			var g := _touch(u, line, o.pos, o.dir, o.half, o.wide) - 0.5
+			if g < out:
+				out = g
+				u.why = "wreck"
 				u.who = null
 	for c in traffic.cars:
 		if c.waiting or c.pos.distance_squared_to(u.pos) > reach:
@@ -681,6 +838,18 @@ func _ahead(u: Unit) -> float:
 				return 0.0
 	return out
 
+## The player's vehicles, and wrecks too heavy to be pushed aside.
+func _lying(u: Unit, reach: float) -> Array:
+	var out: Array = traffic.loose.filter(func(o): return o.pos.distance_squared_to(u.pos) < reach)
+	for b in traffic.wrecks:
+		if is_instance_valid(b) and b.mass > 0.9 and b.global_position.distance_squared_to(u.pos) < reach and absf(b.global_position.y - u.pos.y) < 2.5:
+			var s := Matter.of(b)
+			var f: Vector3 = -b.global_basis.z
+			f.y = 0.0
+			if f.length() > 0.2:
+				out.append({"body": b, "pos": Vector3(b.global_position.x, u.pos.y, b.global_position.z), "dir": f.normalized(), "half": s.long * 0.5, "wide": minf(s.thin * 0.5 + 0.2, 1.2)})
+	return out
+
 ## Behind another one that waits itself: no reason to squeeze past.
 func _queueing(u: Unit) -> bool:
 	for o in units:
@@ -728,7 +897,8 @@ func halt(u: Unit) -> void:
 		u.horn.playing = false
 	arrived.emit(u)
 
-func wreck(u: Unit, vel: Vector3) -> void:
+## `burns`: hit by something that sets it on fire, not just bumped.
+func wreck(u: Unit, vel: Vector3, burns := true) -> void:
 	units.erase(u)
 	u.state = WRECK
 	if u.horn:
@@ -745,7 +915,7 @@ func wreck(u: Unit, vel: Vector3) -> void:
 	u.body.angular_velocity += Vector3(randf_range(-1.5, 1.5), randf_range(-1, 1), randf_range(-1.5, 1.5))
 	traffic.wrecks.append(u.body)
 	traffic.watch_out(u.pos, 10.0)
-	if fires:
+	if fires and burns:
 		fires.light(u.pos + Vector3(0, 1.6, 0), 0.9, 45.0, u.body)
 	lost.emit(u)
 

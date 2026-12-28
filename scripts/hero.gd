@@ -12,9 +12,14 @@ const LEAP := 6.6
 const PULL := 15.0
 const TALL := 1.5
 const FACE := -0.135
-const FLEET := ["sedan", "police", "fire", "moto", "bicycle", "bus", "tractor", "digger", "dozer", "semi", "scooter", "ambulance", "combine", "roller"]
+const FLEET := ["sedan", "flyer", "police", "fire", "moto", "bicycle", "bus", "tractor", "digger", "dozer", "semi", "scooter", "ambulance", "combine", "roller"]
 const NAMES := {"sedan": "Car", "suv": "Jeep", "van": "Van", "post": "Mail van", "parcel": "Parcel van", "armored": "Money van", "garbage": "Dustcart", "bus": "Bus", "semi": "Big lorry", "moto": "Motorbike", "scooter": "Scooter",
-	"bicycle": "Bicycle", "ebike": "Electric bike", "fire": "Fire engine", "police": "Police car", "ambulance": "Ambulance", "tractor": "Tractor", "combine": "Combine harvester", "digger": "Digger", "dozer": "Bulldozer", "roller": "Road roller"}
+	"bicycle": "Bicycle", "ebike": "Electric bike", "fire": "Fire engine", "police": "Police car", "ambulance": "Ambulance", "tractor": "Tractor", "combine": "Combine harvester", "digger": "Digger", "dozer": "Bulldozer", "roller": "Road roller", "flyer": "Skylark flying car"}
+## Where the driver's eyes are: x to the right, y up, z backwards.
+const EYES := {"sedan": Vector3(-0.36, 1.27, -0.10), "hatch": Vector3(-0.36, 1.27, -0.10), "taxi": Vector3(-0.36, 1.27, -0.10), "sport": Vector3(-0.36, 1.10, 0.0), "pickup": Vector3(-0.38, 1.45, -0.5), "suv": Vector3(-0.40, 1.58, -0.35),
+	"van": Vector3(-0.42, 1.62, -1.45), "post": Vector3(-0.42, 1.62, -1.45), "parcel": Vector3(-0.42, 1.72, -1.5), "armored": Vector3(-0.42, 1.75, -1.6), "garbage": Vector3(-0.5, 1.85, -1.8), "bus": Vector3(-0.5, 1.75, -2.0),
+	"flyer": Vector3(-0.30, 1.16, -0.35), "semi": Vector3(-0.5, 2.05, -5.3), "fire": Vector3(-0.5, 2.05, -3.1), "police": Vector3(-0.36, 1.27, -0.10), "ambulance": Vector3(-0.45, 1.58, -2.2), "tractor": Vector3(0, 2.0, 0.5), "combine": Vector3(0, 2.6, -1.2),
+	"digger": Vector3(-0.55, 1.95, -0.5), "dozer": Vector3(0, 2.05, 0.1), "roller": Vector3(0, 1.95, 0.4), "moto": Vector3(0, 1.62, 0.05), "scooter": Vector3(0, 1.72, 0.05), "bicycle": Vector3(0, 1.74, 0.0), "ebike": Vector3(0, 1.74, 0.0)}
 enum { FEET, SWIM, TUMBLE, RISE, RIDE }
 
 var scene: Node3D
@@ -39,6 +44,13 @@ var falls := 0
 var patched := 0                 # times in hospital
 var dug := 0
 var driver: People.Person        # somebody who lent the car
+var inside := false              # seen through the windscreen
+var fov := 64.0
+var pranks: Mischief
+var _throw := 0.0
+var _fans: Array[Node3D] = []
+var _lean := Vector2.ZERO
+var _hang := 0.0                 # how high it hovers above what is below
 
 var _look: MeshInstance3D
 var _arm: Squad.Unit             # the digger's
@@ -193,13 +205,15 @@ func takes(e: InputEvent) -> bool:
 	if not on: return false
 	if e is InputEventMouseMotion:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or scene._orbiting:
-			turn(e.relative * 0.0032)
+			if state != RIDE: turn(e.relative * 0.0032)      # at the wheel one looks where one is going
 			return true
 		return false
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_LEFT:
 			if e.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			else: tool = e.pressed
+			else:
+				tool = e.pressed
+				if e.pressed and state == FEET: pranks.throw_()
 		elif e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: _far = maxf(_far * 0.9, 2.6)
 		elif e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: _far = minf(_far * 1.1, 14.0)
 		return true
@@ -208,9 +222,14 @@ func takes(e: InputEvent) -> bool:
 			JOY_BUTTON_A: jump = true
 			JOY_BUTTON_Y: use()
 			JOY_BUTTON_X: hoot()
+			JOY_BUTTON_RIGHT_STICK: look_from()
 			JOY_BUTTON_DPAD_UP: call_one()
 			JOY_BUTTON_DPAD_RIGHT: choose(1)
 			JOY_BUTTON_DPAD_LEFT: choose(-1)
+			JOY_BUTTON_DPAD_DOWN: pranks.dance()
+			JOY_BUTTON_LEFT_SHOULDER: pranks.cushion()
+			JOY_BUTTON_RIGHT_SHOULDER:
+				if state == FEET: pranks.throw_()
 		return true
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
@@ -218,6 +237,10 @@ func takes(e: InputEvent) -> bool:
 			KEY_E: use()
 			KEY_Q: hoot()
 			KEY_G: call_one()
+			KEY_C:
+				if state == RIDE: look_from()
+				else: pranks.dance()
+			KEY_F: pranks.cushion()
 			KEY_BRACKETRIGHT, KEY_X: choose(1)
 			KEY_BRACKETLEFT, KEY_Z: choose(-1)
 			KEY_ESCAPE: leave()
@@ -247,7 +270,7 @@ func _read(dt: float) -> void:
 		if l.length() > 0.2:
 			stick = l
 			run = run or l.length() > 0.9
-		if r.length() > 0.15: turn(r * dt * 2.6)
+		if r.length() > 0.15 and state != RIDE: turn(r * dt * 2.6)
 		if state == RIDE:
 			var g := Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
 			if absf(g) > 0.1: stick.y = g
@@ -277,6 +300,7 @@ func _physics_process(dt: float) -> void:
 			driver.goal = driver.pos + (driver.pos - global_position).slide(Vector3.UP).normalized() * 60.0
 	for i in range(left.size() - 1, -1, -1):
 		_rest(i)
+	_stand_there()
 
 func _walk(dt: float) -> void:
 	var level: float = scene.forces.water_at(global_position + Vector3(0, 0.5, 0))
@@ -297,6 +321,7 @@ func _walk(dt: float) -> void:
 		FEET:
 			if deep > 1.05: 
 				state = SWIM
+				if velocity.y < -4.0: pranks.did("dive")
 				scene._sea_splash(Vector3(global_position.x, level, global_position.z), clampf(-velocity.y / 9.0, 0.3, 1.6))
 				_fall = 0.0
 		SWIM:
@@ -339,9 +364,27 @@ func _walk(dt: float) -> void:
 	var go := Vector2(velocity.x, velocity.z).length()
 	_phase += go * dt * (2.7 if run else 3.6)
 	_wave = maxf(_wave - dt, 0.0)
-	_look.basis = Basis(Vector3.UP, _face) * Basis(Vector3.RIGHT, -clampf(go * 0.016, 0.0, 0.14)).scaled(Vector3.ONE * 0.88)
+	# it leans against what speeds it up or slows it down, and into the bend
+	var push := (Vector3(velocity.x, 0, velocity.z) - _was_v) / dt
+	_was_v = Vector3(velocity.x, 0, velocity.z)
+	var local := push.rotated(Vector3.UP, -_face)
+	_tip = _tip.lerp(Vector2(clampf(local.z * 0.011, -0.30, 0.22) - go * 0.008, clampf(-local.x * 0.012, -0.26, 0.26)), 1.0 - exp(-9.0 * dt))
+	_dip = lerpf(_dip, 0.0, 1.0 - exp(-9.0 * dt))
+	_look.basis = Basis(Vector3.UP, _face) * Basis.from_euler(Vector3(_tip.x, 0, _tip.y)).scaled(Vector3(1.0 + _dip * 0.35, 1.0 - _dip, 1.0 + _dip * 0.35) * 0.88)
 	_look.position = _look.position.lerp(Vector3.ZERO, minf(dt * 14.0, 1.0))
-	if _air > 0.12: _show(0.7, 0.5)
+	_throw = maxf(_throw - dt, 0.0)
+	if pranks.dancing > 0.0 and is_on_floor():
+		_phase += dt * 5.4
+		_face += sin(_time * 1.35) * dt * 3.5
+		_look.position.y = absf(sin(_phase)) * 0.10
+		_show(0.6, 0.55 + 0.4 * sin(_phase * 0.5))
+		return
+	if _throw > 0.0:
+		_show(0.3, 0.95 * sin(_throw / 0.35 * PI) + 0.15)
+		return
+	if _air > 0.12:              # knees up, arms out; stretched again before it lands
+		_phase = lerp_angle(_phase, PI * 0.5, minf(dt * 9.0, 1.0))
+		_show(0.55 + clampf(velocity.y * 0.03, -0.2, 0.2), 0.34 + clampf(-velocity.y * 0.03, 0.0, 0.3))
 	else: _show(clampf(go / RUN, 0.0, 1.0) * 1.15, 0.75 + 0.2 * sin(_time * 11.0) if _wave > 0.0 else 0.0)
 
 ## Moves; kerbs, steps and lumps up to its knees are no obstacle.
@@ -373,9 +416,18 @@ func _step(want: Vector3, dt: float) -> void:
 				velocity.z = was.z
 
 func _show(swing: float, arms: float, sit := 0.0) -> void:
-	_look.set_instance_shader_parameter("pose", Vector4(_phase, swing, arms, sit))
+	_swing = lerpf(_swing, swing, 0.22)
+	_arms = lerpf(_arms, arms, 0.25)
+	_look.set_instance_shader_parameter("pose", Vector4(_phase, _swing, _arms, sit))
+
+var _swing := 0.0
+var _arms := 0.0
+var _was_v := Vector3.ZERO
+var _tip := Vector2.ZERO
+var _dip := 0.0
 
 func _lands(v: float) -> void:
+	_dip = clampf(v * 0.028, 0.0, 0.34)      # the knees give
 	if v > 6.0: scene.fx.puff(global_position + Vector3(0, 0.1, 0), clampf(v * 0.06, 0.3, 1.2), 5)
 	if v > 30.0: _patch_up("Ouch! The doctor has put a plaster on it. Off you go")
 	elif v > 17.0: tumble(Vector3(velocity.x * 0.7, v * 0.28, velocity.z * 0.7))
@@ -506,6 +558,7 @@ func _look_about() -> void:
 func use() -> void:
 	if state == RIDE:
 		if car.tipped() and car.body.linear_velocity.length() < 3.0: car.right_it()
+		elif car.kind == "flyer" and _hang > 3.0: _tell(Lang.t("Too high to get out: Shift takes you down"), 2.5)
 		else: get_out()
 		return
 	_look_about()
@@ -564,13 +617,21 @@ func get_in(b: RigidBody3D, kind: String) -> void:
 	var seat: Vector3 = car.row[4]
 	visible = seat != Vector3.INF
 	yaw = b.global_rotation.y
-	_idle = 9.0
-	_far = clampf(Matter.of(b).long * 1.35 + 2.4, 5.0, 15.0)
+	_far = clampf(Matter.of(b).long * 1.15 + 3.0, 5.0, 15.0)
+	_eye_y = b.global_position.y
+	_lean = Vector2.ZERO
+	_fans.clear()
+	for c in b.get_children():
+		if c.name.begins_with("Fan"): _fans.append(c)
+	_cockpit(b, kind)
+	b.contact_monitor = true
+	b.max_contacts_reported = 8
 	var beam := b.get_node_or_null("Beam") as Light3D
 	if beam: beam.visible = scene.traffic.headlights
 	if _motor: _motor.queue_free()
 	_motor = null
-	if car.row[5] > 0.0: _motor = scene.sfx.make_loop("tractor_loop", b, -14.0)
+	if kind == "flyer": _motor = scene.sfx.make_loop("hover_loop", b, -13.0)
+	elif car.row[5] > 0.0: _motor = scene.sfx.make_loop("tractor_loop", b, -14.0)
 	moved_in.emit(kind)
 	_told = 9.0
 
@@ -605,6 +666,11 @@ func get_out(quick := false) -> void:
 				old.queue_free()
 	if _motor: _motor.queue_free()
 	_motor = null
+	if is_instance_valid(_dash): _dash.queue_free()
+	_dash = null
+	if is_instance_valid(_shell): _shell.visible = true
+	_shell = null
+	pitch = -0.25
 	car = null
 	_arm = null
 	_digging = -1.0
@@ -630,6 +696,28 @@ func _rest(i: int) -> void:
 		d.hand = true
 		d.tick(get_physics_process_delta_time())
 
+## The others must see what it drives and what it left standing about.
+func _stand_there() -> void:
+	var out: Array = []
+	for b in left + ([car.body] if car else []):
+		if not is_instance_valid(b) or out.any(func(o): return o.body == b): continue
+		var f: Vector3 = -b.global_basis.z
+		f.y = 0.0
+		if f.length() < 0.2: continue
+		var wide := 0.35
+		var from := INF
+		var to := -INF
+		for c in b.get_children():
+			if c is CollisionShape3D:
+				var s := Matter.size_of(c.shape)
+				wide = maxf(wide, s.x * 0.5)
+				from = minf(from, c.position.z - s.z * 0.5)
+				to = maxf(to, c.position.z + s.z * 0.5)
+		f = f.normalized()
+		var at: Vector3 = b.global_position - f * (from + to) * 0.5
+		out.append({"body": b, "pos": Vector3(at.x, City.height(at.x, at.z), at.z), "dir": f, "half": (to - from) * 0.5, "wide": wide})
+	scene.traffic.loose = out
+
 # ---------------------------------------------------------------- driving
 
 func _drive(dt: float) -> void:
@@ -642,8 +730,9 @@ func _drive(dt: float) -> void:
 	var b := car.body
 	car.gas = stick.y
 	car.steer = stick.x
-	car.hand = jump or (not _scripted() and Input.is_physical_key_pressed(KEY_SPACE)) or run and puppet
-	car.tick(dt)
+	car.hand = jump or (not _scripted() and Input.is_physical_key_pressed(KEY_SPACE)) or run and puppet and car.kind != "flyer"
+	if car.kind == "flyer": _hover(dt)
+	else: car.tick(dt)
 	var x := b.global_transform
 	velocity = Vector3.ZERO
 	global_position = x.origin
@@ -660,10 +749,51 @@ func _drive(dt: float) -> void:
 	if plant:
 		plant.roll(car.speed * dt, b.angular_velocity.y * dt * (0.5 if plant.track else 0.0))
 		_work(plant, dt)
-	if _motor: _motor.pitch_scale = clampf(car.row[5] * (0.55 + absf(car.speed) / car.row[0] * 0.9 + absf(car.gas) * 0.15), 0.3, 3.0)
+	if _motor and car.kind == "flyer": _motor.pitch_scale = clampf(0.85 + b.linear_velocity.length() * 0.018, 0.6, 1.6)
+	elif _motor: _motor.pitch_scale = clampf(car.row[5] * (0.55 + absf(car.speed) / car.row[0] * 0.9 + absf(car.gas) * 0.15), 0.3, 3.0)
 	if scene.forces.water_at(x.origin + Vector3(0, 1.0, 0)) > x.origin.y + 1.3 and Matter.of(b).wet > 3.0:      # it is going down
 		get_out(true)
 		_tell(Lang.t("The car is sinking. Swim!"), 4.0)
+
+## Four fans hold it up: it leans to where it wants to go. Space up, Shift down; by itself it stays where it is.
+func _hover(dt: float) -> void:
+	var b := car.body
+	var up := (1.0 if car.hand else 0.0) - (1.0 if run else 0.0)
+	if not _scripted():
+		for pad in Input.get_connected_joypads():
+			up += (1.0 if Input.is_joy_button_pressed(pad, JOY_BUTTON_A) else 0.0) - (1.0 if Input.is_joy_button_pressed(pad, JOY_BUTTON_B) else 0.0)
+	var p := b.global_position
+	var low: float = maxf(p.y - 60.0, scene.forces.water_at(p))
+	for at: Vector2 in [Vector2.ZERO, Vector2(-1.9, -1.7), Vector2(1.9, -1.7), Vector2(-1.9, 1.7), Vector2(1.9, 1.7)]:      # the edge of a roof counts too
+		var o := Vector3(at.x, 0, at.y).rotated(Vector3.UP, yaw_of(b))
+		var q := PhysicsRayQueryParameters3D.create(p + o + Vector3(0, 0.6, 0), p + o - Vector3(0, 60, 0))
+		q.exclude = [b.get_rid(), get_rid()]
+		var h := get_world_3d().direct_space_state.intersect_ray(q)
+		if h: low = maxf(low, h.position.y)
+	_hang = p.y - low
+	var ahead := Vector3(-sin(yaw_of(b)), 0, -cos(yaw_of(b)))
+	car.speed = b.linear_velocity.dot(ahead)
+	car.ground = 0 if _hang > 0.4 else 4
+	car.air = 0.0
+	car.angle = move_toward(car.angle, car.steer * 0.5, dt * 2.5)
+	var want := ahead * (car.gas * (30.0 if car.gas > 0.0 else 9.0) * clampf(_hang * 0.4, 0.15, 1.0))
+	want.y = up * 9.0
+	if up == 0.0 and _hang < 1.2 and car.gas != 0.0: want.y = 1.6      # off the ground when it sets out
+	if up < 0.0: want.y = -minf(9.0, 0.7 + _hang * 0.9)
+	if p.y > 170.0: want.y = minf(want.y, (170.0 - p.y))
+	var push := ((want - b.linear_velocity) * 1.7).limit_length(11.0)
+	b.apply_central_force((push + Vector3.UP * 9.8) * b.mass)
+	var here := push.rotated(Vector3.UP, -yaw_of(b))
+	_lean = _lean.lerp(Vector2(clampf(here.z * 0.045 - car.speed * 0.005, -0.38, 0.3), -car.angle * clampf(absf(car.speed) * 0.05, 0.12, 0.85)), 1.0 - exp(-4.0 * dt))
+	var to := Basis(Vector3.UP, yaw_of(b)) * Basis.from_euler(Vector3(_lean.x, 0, _lean.y))
+	var err := (to * b.global_basis.orthonormalized().inverse()).get_rotation_quaternion()
+	var turn_ := err.get_axis() * wrapf(err.get_angle(), -PI, PI) if absf(err.get_angle()) > 0.001 else Vector3.ZERO
+	b.angular_velocity = b.angular_velocity.lerp(turn_ * 6.0 + Vector3(0, -car.steer * 1.25 * (1.0 if car.gas >= 0.0 else -1.0), 0), 1.0 - exp(-9.0 * dt))
+	for f in _fans: if is_instance_valid(f): f.rotate_y(dt * (24.0 + push.length()))
+
+static func yaw_of(b: Node3D) -> float:
+	var f := -b.global_basis.z
+	return atan2(-f.x, -f.z)
 
 ## The digger digs, the dozer lowers its blade.
 func _work(plant: Plant, dt: float) -> void:
@@ -692,6 +822,7 @@ func _work(plant: Plant, dt: float) -> void:
 			scene.fx.puff(Vector3(at.x, h + 0.3, at.z), 1.1, 6)
 			scene.sfx.play("debris_fall", at, -6.0, 1.0, 0.2)
 			dug += 1
+			if City.ground_kind(at) < 2: pranks.did("hole")
 	if was < 0.95 and t >= 0.95 and dug > 0:      # tips it out at the side
 		for n in 3:
 			var c: RigidBody3D = scene.blast_fx._chunk(Vector3.ONE * randf_range(0.4, 0.7), 2, false)
@@ -704,7 +835,8 @@ func hoot() -> void:
 		return
 	var bank: String = {"fire": "siren_fire", "police": "siren_police", "ambulance": "siren_ambulance"}.get(car.kind, "car_horn")
 	if car.kind in ["bicycle", "ebike"]: scene.sfx.play("door_chime", global_position, -6.0, 1.9, 0.3)
-	else: scene.sfx.play(bank, global_position, -2.0, clampf(1.5 - car.body.mass * 0.04, 0.6, 1.3), 0.4)
+	pranks.honk()
+	if car.kind not in ["bicycle", "ebike"]: scene.sfx.play(bank, global_position, -2.0, clampf(1.5 - car.body.mass * 0.04, 0.6, 1.3), 0.4)
 
 # ---------------------------------------------------------------- a car for the asking
 
@@ -766,23 +898,30 @@ func build(kind: String) -> RigidBody3D:
 		b = scene._body(1.0, false)
 		var mi := MeshInstance3D.new()
 		mi.name = "Look"
-		if kind == "bicycle":
+		if kind == "flyer":
+			Skyway.solid(scene, b)
+			mi.free()
+			mi = null
+			Skyway.dress(b, col)
+			Matter.make(b, "car", Matter.LOAD.flyer)
+		elif kind == "bicycle":
 			scene._solid(b, Vector3(0.5, 0.9, 1.7), Vector3(0, 0.72, 0))
 			mi.mesh = Fleet.civil(kind, col, false)
-			Matter.make(b, "bike")
+			Matter.make(b, "bike", Matter.LOAD.bicycle)
 		else:
 			var long: float = Squad.LONG.get(kind, 4.2 if kind == "tractor" else 5.6)
 			var size := Vector3(1.85, 1.1, 4.4) if kind == "police" else Vector3(2.2, 2.0, long - 0.2)
 			scene._solid(b, size, Vector3(0, 0.35 + size.y * 0.5, 0))
-			Matter.make(b, "car" if kind == "police" else "lorry")
+			Matter.make(b, "car" if kind == "police" else "lorry", Matter.LOAD.get(kind, 0.0))
 			if kind in Plant.KINDS or kind in ["tractor", "combine"]:
 				var p: Plant = Plant.make(kind) if kind in Plant.KINDS else FarmMachine.build(kind, FarmMachine.GREEN if kind == "combine" else FarmMachine.RED)
 				p.name = "Plant"
 				b.add_child(p)
 			else:
 				mi.mesh = Fleet.mesh(kind)
-		b.add_child(mi)
+		if mi: b.add_child(mi)
 	b.set_meta("kind", kind)
+	b.set_meta("col", col)
 	b.set_meta("ours", true)
 	return b
 
@@ -794,13 +933,16 @@ func eye() -> Vector3:
 ## Behind the shoulder; comes nearer when something is in the way.
 func film(cam: Camera3D, dt: float) -> void:
 	_idle += dt
-	if state == RIDE and _idle > 1.2 and absf(car.speed) > 2.0:      # swings round behind the car by itself
-		var want := car.body.global_rotation.y + (PI if car.speed < -3.0 else 0.0)
-		yaw = lerp_angle(yaw, want, 1.0 - exp(-2.6 * dt))
-		pitch = lerpf(pitch, -0.24, 1.0 - exp(-1.5 * dt))
+	if state == RIDE and is_instance_valid(car.body):
+		_film_ride(cam, dt)
+		_paint_hud(dt)
+		return
+	fov = 64.0
+	if _hidden and is_instance_valid(_look): _look.visible = true
+	_hidden = false
 	var from := eye()
 	var back := Vector3(0, 0, 1).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
-	var side := Vector3(0.35, 0, 0).rotated(Vector3.UP, yaw) if state != RIDE else Vector3.ZERO
+	var side := Vector3(0.35, 0, 0).rotated(Vector3.UP, yaw)
 	var q := PhysicsRayQueryParameters3D.create(from, from + side + back * (_far + 0.3))
 	q.exclude = [get_rid()] + ([car.body.get_rid()] if car and is_instance_valid(car.body) else [])
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
@@ -812,6 +954,116 @@ func film(cam: Camera3D, dt: float) -> void:
 	_paint_hud(dt)
 
 var _near_eye := 5.0
+var _eye_y := 0.0
+var _hidden := false
+var _dash: Node3D
+var _wheel: Node3D
+var _shell: Node3D               # the bodywork: solid boxes, so it is not drawn while one sits inside
+
+## From behind, or through the windscreen.
+func look_from() -> void:
+	if state != RIDE:
+		return
+	inside = not inside
+	_near_eye = 2.0
+	_tell(Lang.t("From the driver's seat") if inside else Lang.t("From behind"), 2.0)
+
+## The road ahead is what one sees, whatever the mouse does.
+func _film_ride(cam: Camera3D, dt: float) -> void:
+	var b := car.body
+	var x := b.get_global_transform_interpolated()
+	var f := -x.basis.z
+	var flat := Vector3(f.x, 0, f.z)
+	var upright := x.basis.y.y > 0.35 and flat.length() > 0.3
+	if upright:
+		yaw = lerp_angle(yaw, atan2(-f.x, -f.z), 1.0 - exp(-(5.0 + minf(absf(car.speed), 20.0) * 0.15) * dt))
+	fov = lerpf(fov, 64.0 + clampf(absf(car.speed) - 8.0, 0.0, 24.0) * 0.45, 1.0 - exp(-2.0 * dt))
+	var sit := inside and upright
+	if is_instance_valid(_dash): _dash.visible = sit
+	if is_instance_valid(_shell): _shell.visible = not sit
+	if visible: _look.visible = not sit
+	_hidden = sit and visible
+	if sit:
+		var eye_: Vector3 = EYES.get(car.kind, Vector3(-0.36, 1.3, 0.0))
+		var up := x.basis.y.normalized().lerp(Vector3.UP, 0.55).normalized()      # one's head stays level
+		var look := f.normalized().rotated(Vector3.UP, clampf(-car.angle * 0.22, -0.14, 0.14))
+		cam.global_transform = Transform3D(Basis.looking_at(look, up), x * eye_)
+		if _wheel: _wheel.rotation.z = -car.angle * 3.4
+		return
+	var tall := clampf(Matter.of(b).middle.y * 1.5 + 0.7, 1.5, 3.2)
+	_eye_y = lerpf(_eye_y, x.origin.y, 1.0 - exp(-9.0 * dt)) if absf(_eye_y - x.origin.y) < 4.0 else x.origin.y      # bumps do not shake it
+	var from := Vector3(x.origin.x, _eye_y + tall, x.origin.z)
+	pitch = lerpf(pitch, -0.52 if car.kind in ["digger", "dozer"] else -0.24, 1.0 - exp(-3.0 * dt))
+	var back := Vector3(0, 0, 1).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
+	var q := PhysicsRayQueryParameters3D.create(from, from + back * (_far + 0.3))
+	q.exclude = [get_rid(), b.get_rid()]
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	var far := _far
+	if h and not (h.collider is RigidBody3D and h.collider.has_meta("driven")): far = clampf(from.distance_to(h.position) - 0.3, 1.5, _far)
+	_near_eye = minf(far, lerpf(_near_eye, far, 1.0 - exp(-4.0 * dt)))
+	cam.global_position = from + back * _near_eye
+	cam.look_at(from + Vector3(0, 0, -5.0).rotated(Vector3.UP, yaw))
+
+## What one sees from the seat: the dashboard, the wheel with two hands on it, the frame of the windscreen.
+func _cockpit(b: RigidBody3D, kind: String) -> void:
+	if is_instance_valid(_dash): _dash.queue_free()
+	_dash = null
+	_wheel = null
+	_shell = b.get_node_or_null("Plant" if kind == "combine" else "Look") if not kind in ["moto", "scooter", "bicycle", "ebike", "tractor", "digger", "dozer", "roller"] else null
+	if kind in ["moto", "scooter", "bicycle", "ebike"]: return
+	var e: Vector3 = EYES.get(kind, Vector3(-0.36, 1.3, 0.0))
+	_dash = Node3D.new()
+	_dash.position = e
+	_dash.visible = false
+	b.add_child(_dash)
+	var dark := Color(0.13, 0.14, 0.17)
+	var big := e.y > 1.7
+	var frame := MeshInstance3D.new()
+	frame.mesh = MeshUtil.cached("cockpit_%s" % kind, func(st: SurfaceTool):
+		var half := 0.95 if big else 0.72
+		MeshUtil.add_box(st, Vector3(-e.x, -0.52, -0.82), Vector3(half * 2.0, 0.26, 0.42), dark)
+		MeshUtil.add_box(st, Vector3(-e.x, -0.385, -0.86), Vector3(half * 2.0, 0.03, 0.46), dark.lightened(0.10))
+		MeshUtil.add_box(st, Vector3(0, -0.36, -0.80), Vector3(0.36, 0.10, 0.10), dark.darkened(0.3))      # the clocks
+		for k in 2:
+			MeshUtil.add_box(st, Vector3(-0.08 + k * 0.16, -0.35, -0.745), Vector3(0.10, 0.07, 0.01), [Color(0.35, 0.85, 0.95), Color(1.0, 0.75, 0.25)][k])
+		MeshUtil.add_box(st, Vector3(-e.x, -0.44, -0.60), Vector3(0.30, 0.17, 0.03), Color(0.20, 0.45, 0.60))      # a map
+		for s: float in [-1.0, 1.0]:
+			MeshUtil.add_box(st, Vector3(-e.x + s * half, 0.02, -0.78), Vector3(0.07, 1.0, 0.09), dark, Basis(Vector3.RIGHT, 0.25))
+		MeshUtil.add_box(st, Vector3(-e.x, 0.44, -0.62), Vector3(half * 2.0 + 0.1, 0.10, 0.20), dark)
+		MeshUtil.add_box(st, Vector3(-e.x, 0.33, -0.66), Vector3(0.26, 0.09, 0.03), Color(0.62, 0.74, 0.82)))
+	if kind in ["sedan", "hatch", "taxi", "sport", "police", "suv", "pickup", "flyer"]:      # the bonnet
+		var tint: Color = Color(1.0, 0.78, 0.10) if kind == "taxi" else (Fleet.WHITE if kind == "police" else b.get_meta("col", Color(0.3, 0.6, 0.9)))
+		var bonnet := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(1.66, 0.10, 1.25)
+		bonnet.mesh = box
+		var m := StandardMaterial3D.new()
+		m.albedo_color = tint
+		bonnet.material_override = m
+		bonnet.position = Vector3(0, 1.16 if kind == "suv" else (0.74 if kind == "flyer" else 0.93), -1.62) - e
+		bonnet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_dash.add_child(bonnet)
+	frame.material_override = MeshUtil.material()
+	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_dash.add_child(frame)
+	var tilt := Node3D.new()
+	tilt.position = Vector3(0, -0.30, -0.56)
+	tilt.rotation.x = -0.45
+	_dash.add_child(tilt)
+	var w := MeshInstance3D.new()
+	w.mesh = MeshUtil.cached("steering_wheel", func(st: SurfaceTool):
+		for k in 14:
+			var a := k / 14.0 * TAU
+			MeshUtil.add_box(st, Vector3(cos(a), sin(a), 0) * 0.18, Vector3(0.035, 0.09, 0.035), Color(0.07, 0.07, 0.08), Basis(Vector3.BACK, a))
+		MeshUtil.add_box(st, Vector3.ZERO, Vector3(0.34, 0.04, 0.02), Color(0.22, 0.23, 0.26))
+		MeshUtil.add_box(st, Vector3(0, 0, 0.01), Vector3(0.11, 0.09, 0.03), Color(0.85, 0.22, 0.18))
+		for s: float in [-1.0, 1.0]:
+			MeshUtil.add_box(st, Vector3(s * 0.175, 0.035, 0.02), Vector3(0.075, 0.10, 0.085), Color(0.95, 0.76, 0.60))
+			MeshUtil.add_box(st, Vector3(s * 0.19, -0.05, 0.12), Vector3(0.09, 0.10, 0.20), Color(1.0, 0.80, 0.16)))
+	w.material_override = MeshUtil.material()
+	w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tilt.add_child(w)
+	_wheel = w
 
 # ---------------------------------------------------------------- words on the screen
 
@@ -863,6 +1115,7 @@ func _paint_hud(dt: float) -> void:
 	elif state != RIDE and not _near.is_empty(): s = "E  " + Lang.t("Get in") + "  " + Lang.t(NAMES.get(_near.kind, "Car"))
 	_say.text = s
 	if _told <= 0.0: _help.text = ""
-	elif state == RIDE: _help.text = Lang.t("W S drive   A D steer   Space handbrake   Q horn   E get out") + ("   " + Lang.t("Left button: work") if car.kind in ["digger", "dozer"] else "")
-	else: _help.text = Lang.t("W A S D walk   Shift run   Space jump   E get in   G call a vehicle   Z X which one   P back to the sky")
-	_gauge.text = "%d km/h" % roundi(absf(car.speed) * 3.6) if state == RIDE else ""
+	elif state == RIDE and car.kind == "flyer": _help.text = Lang.t("W S fly   A D turn   Space up   Shift down   C view   E get out on the ground")
+	elif state == RIDE: _help.text = Lang.t("W S drive   A D steer   Space handbrake   Q horn   C view   E get out") + ("   " + Lang.t("Left button: work") if car.kind in ["digger", "dozer"] else "")
+	else: _help.text = Lang.t("W A S D walk   Shift run   Space jump   E get in   G call a vehicle   Z X which one   P back to the sky") + "\n" + Lang.t("Left button: water balloon   F whoopee cushion   C dance   Q hello")
+	_gauge.text = ("%d km/h" % roundi(absf(car.speed) * 3.6) + ("   %d m" % roundi(_hang) if car.kind == "flyer" else "")) if state == RIDE else ""
