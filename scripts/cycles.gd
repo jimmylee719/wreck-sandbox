@@ -329,7 +329,8 @@ func _physics_process(dt: float) -> void:
 				if g.has("hook"):      # waits on the corner to turn left: further back as well
 					g.back = move_toward(g.back, 2.0, dt * 0.8)
 					r.pos = g.p - r.dir * g.back
-				r.side = move_toward(r.side, 1.35, dt * 0.8)      # up onto the pavement
+				if not _stairs(r, 1.35):
+					r.side = move_toward(r.side, 1.35, dt * 0.8)      # up onto the pavement
 				_move(r, 0.1)
 				if r.state == RIDE:
 					continue
@@ -409,6 +410,9 @@ func _go(r: Ride, dt: float) -> void:
 	if in_street and why not in ["light", "there"] and (r.why in ["van", "unit"] and gap < 5.0 or r.side > 0.3 and _beside(r)):
 		over = PUSH              # gets off and pushes it past on the pavement
 		want = 1.3 if r.side > PUSH - 0.7 or r.gap > (PUSH - r.side) * 1.4 + 0.6 else 0.0
+		if _stairs(r, PUSH):     # no room there: waits, or turns back
+			over = r.side
+			want = 0.0
 	elif r.side > 0.05:
 		want = minf(want, 1.4)
 		if _beside(r):
@@ -444,6 +448,14 @@ func _go(r: Ride, dt: float) -> void:
 	_place(r)
 	_move(r, 0.4)
 
+## Do the stairs of a station stand on the pavement here, `side` metres over?
+func _stairs(r: Ride, side: float) -> bool:
+	for k: float in [-0.8, 0.8, 2.4]:
+		var q := r.pos + Traffic.right(r.dir) * side + r.dir * k
+		if Railway.blocked(q.x, q.z, 0.35) or Metro.blocked(q.x, q.z, 0.35):
+			return true
+	return false
+
 func _cross_over(r: Ride, dt: float) -> void:
 	var g: Dictionary = r.path[0]
 	if not g.has("p"):
@@ -458,6 +470,13 @@ func _cross_over(r: Ride, dt: float) -> void:
 			_hide(r)
 		return
 	var left: Vector3 = -Traffic.right(g.d)
+	if g.go == 0.0:              # a pillar of the railway in the middle of the street: back a little, then across
+		for k in 12:
+			var q: Vector3 = r.pos + left * (E * 2.0 * k / 11.0)
+			if Railway.blocked(q.x, q.z, 0.9):
+				r.pos -= g.d * dt
+				_move(r, 0.15)
+				return
 	if g.go == 0.0 and (_tick + int(r.vmax * 100.0)) % 10 != 0:
 		return
 	if g.go == 0.0:
@@ -517,7 +536,10 @@ func beside(c: Traffic.Car) -> bool:
 	for r in rides:
 		if r.out and r.dir.dot(c.dir) > 0.7:
 			var a := (r.pos - c.pos).dot(c.dir)
-			if a > -4.0 - r.v * 2.0 and a < 4.0 and absf((r.pos - c.pos).dot(Traffic.right(c.dir))) < 3.7 and (r.state == RIDE or a > -4.0):
+			var far := 4.0 + maxf(c.v - r.v, 0.0) * 1.8      # or stands where it is going to pull in
+			if not c.drop.is_empty():
+				far = clampf((c.drop.p - c.pos).dot(c.dir) + 4.0, 4.0, far)
+			if a > -4.0 - r.v * 2.0 and a < far and absf((r.pos - c.pos).dot(Traffic.right(c.dir))) < 3.7 and (r.state == RIDE or a > -4.0):
 				return true
 	return false
 

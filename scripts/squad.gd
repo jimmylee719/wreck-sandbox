@@ -39,6 +39,7 @@ class Unit:
 	var job = null                       # the incident it works at (Response.Incident)
 	var crew: Array = []                 # People.Person
 	var stuck := 0.0
+	var stood := 0.0             # seconds since it last rolled
 	var asked := 0               # how often it has asked a car to make room
 	var cut_off := false                 # no way home, last time it looked
 	var trail: Array[Vector3] = []       # where a digger has crawled from its place at the kerb
@@ -48,6 +49,7 @@ class Unit:
 	var off := [Vector3.ZERO, Vector3.ZERO]      # how far its axles are still from the way it has just been given
 	var seen := false
 	var held := 0.0                      # seconds it has waited for its turn to drive home
+	var gate := 0.0                      # ... and in the street, for another one to come out
 	var give := 0.0                      # seconds it makes room for somebody who asked, and who that is
 	var give_to := Vector3.ZERO
 	var bend := Vector3.ZERO             # goes round somebody this way for a while
@@ -360,6 +362,7 @@ func go_home(u: Unit) -> void:
 			pts.append_array(_country([[r, 12.0, 150.0] if g.way > 0.0 else [r, r.len - 12.0, r.len - 150.0]], false))
 	u.state = HOME
 	u.held = 0.0
+	u.gate = 0.0
 	u.cut_off = pts.is_empty()
 	if pts.is_empty():           # cut off: it stays until somebody has mended the road
 		u.state = STAND
@@ -561,8 +564,9 @@ func _drive(u: Unit, dt: float) -> void:
 	# their lights turn red for everybody else a few seconds before; the others are waved through when they get there
 	if u.siren or u.v > 0.5 or City.crossing_at(u.pos).distance_to(u.pos) < 9.0:      # also while it waits in the middle of one
 		var at := City.crossing_at(u.pos + u.dir * (24.0 if u.siren else 14.0))
-		if (u.siren or at.distance_to(u.pos) < 24.0) and (at - u.pos).dot(u.dir) > -9.0 and at.distance_to(u.pos) < 52.0 and City.in_streets(u.pos.x, u.pos.z):
-			traffic.priority[at.round()] = true
+		if (u.siren or at.distance_to(u.pos) < 24.0) and (at - u.pos).dot(u.dir) > -9.0 and at.distance_to(u.pos) < 52.0 and City.in_streets(u.pos.x, u.pos.z) and \
+			(u.siren or not _behind_cars(u, at) and _keep_out(u) == INF):
+			traffic.priority[at.round()] = u.id
 	if u.state == HOME and u.s - u.s0 < 0.4 and u.held < 25.0 and _not_yet(u):      # one after the other, not all at once into the same crossing
 		u.held += dt
 		u.v = 0.0
@@ -571,6 +575,7 @@ func _drive(u: Unit, dt: float) -> void:
 	if u.back > 0.0:
 		_reverse(u, dt)
 		return
+	u.stood = 0.0 if u.v > 1.0 else u.stood + dt
 	var gap := _ahead(u)
 	if u.round_ != 0.0 and u.asked == 0 and (_tick + u.id) % 20 == 0:      # past it: back to its own side when that is free
 		var was := u.over
@@ -578,6 +583,20 @@ func _drive(u: Unit, dt: float) -> void:
 		if _ahead(u) > u.half + 9.0:
 			u.round_ = 0.0
 		u.over = was
+	var yard := _yard(u) if u.state == HOME and u.gate < 40.0 else INF
+	if yard < gap:
+		gap = yard
+		u.why = "gate"
+		u.who = null
+		u.stuck = 0.0
+		if u.v < 0.5:
+			u.gate += dt
+	var full := INF if u.siren or u.stood > 40.0 else _keep_out(u)
+	if full < gap:
+		gap = full
+		u.why = "full"
+		u.who = null
+		u.stuck = 0.0
 	want = minf(want, sqrt(2.0 * 6.0 * maxf(gap - 0.6, 0.0)))
 	u.v = move_toward(u.v, want, (4.0 if want > u.v else 12.0) * dt)
 	if u.v < 0.1 and u.s < u.way[-1] - 0.5:
@@ -585,7 +604,10 @@ func _drive(u: Unit, dt: float) -> void:
 		u.stuck += dt
 		if u.stuck > 6.0:
 			u.stuck = 3.0
-			if not _shove(u):
+			if u.state == HOME and u.gate < 40.0 and u.way[-1] - u.s < 27.0 and _yard_busy(u):      # nose to nose in the drive: back into the street
+				u.round_ = 0.0
+				u.back = 29.0 - (u.way[-1] - u.s)
+			elif not _shove(u):
 				u.asked += 1
 				if u.state == GO and u.way[-1] - u.s < 12.0 and not u.why.begins_with("car"):
 					halt(u)      # another one stands there: near enough
@@ -620,6 +642,68 @@ func _drive(u: Unit, dt: float) -> void:
 			if u.horn:
 				u.horn.playing = false
 			arrived.emit(u)
+
+## The drive of a station is one lorry wide: whoever comes home lets the others out first, before he turns in.
+func _yard(u: Unit) -> float:
+	var left := u.way[-1] - u.s
+	if left < 27.0 or left > 60.0 or not u.base.has("out"):
+		return INF
+	return left - 27.0 if _yard_busy(u) else INF
+
+func _yard_busy(u: Unit) -> bool:
+	return u.base.has("out") and units.any(func(o): return o != u and o.state == GO and o.base.get("at", Vector3.INF) == u.base.at and o.pos.distance_to(u.base.at) < 14.0)
+
+## Nobody in the garage or in the drive, nor just turning into it.
+func gate_free(st: Dictionary) -> bool:
+	return units.all(func(o): return o.pos.distance_to(st.at) > 12.0 and not (o.state == HOME and o.base.get("at", Vector3.INF) == st.at and o.way[-1] - o.s < 27.0 and o.stood < 40.0))
+
+## Metres from its nose to the stop line of the crossing `at`.
+func _to_line(u: Unit, at: Vector3) -> float:
+	return (at - u.pos).dot(u.dir) - (Traffic.STOP_AT - 2.2) - u.half
+
+## Metres to the stop line of a crossing it cannot leave on the other side, or INF: it does not stop in the middle of one.
+func _keep_out(u: Unit) -> float:
+	if maxf(absf(u.dir.x), absf(u.dir.z)) < 0.92 or not City.in_streets(u.pos.x, u.pos.z):
+		return INF
+	var at := City.crossing_at(u.pos + u.dir * 20.0).round()
+	var l := _to_line(u, at)
+	if l < 0.3 or l > 16.0 or u.v * u.v / 12.0 > l or not City.is_crossing(at) or absf((at - u.pos).dot(right(u.dir))) > 9.0:
+		return INF
+	return INF if _way_out(u, at) else l
+
+## Is there room for it on the other side of the crossing? It does not stop in the middle of one.
+func _way_out(u: Unit, at: Vector3) -> bool:
+	var s := u.s + (at - u.pos).dot(u.dir)
+	while s < u.way[-1] and _point(u, s).distance_to(at) < Traffic.STOP_AT + 1.0:
+		s += 1.0
+	if s >= u.way[-1]:
+		return true
+	var d := (_point(u, s + 1.0) - _point(u, s)).normalized()
+	var p := _point(u, s) + d * u.half
+	for c in traffic.cars:
+		if not c.waiting and c.v < 1.0 and c.dir.dot(d) > 0.5:
+			var rel: Vector3 = Traffic.seat(c) - p
+			if absf(rel.dot(d)) < u.half + 2.8 and absf(rel.dot(right(d))) < 2.0:
+				return false
+	for o in units:
+		if o != u and o.state != STAND and o.v < 1.0 and o.dir.dot(d) > 0.5:
+			var rel := o.pos - p
+			if absf(rel.dot(d)) < u.half + o.half + 0.6 and absf(rel.dot(right(d))) < 2.0:
+				return false
+	return true
+
+## Cars wait at the line in front of it: red for everybody would hold them there, and itself behind them.
+func _behind_cars(u: Unit, at: Vector3) -> bool:
+	var r := right(u.dir)
+	var line := (at - u.pos).dot(u.dir)
+	for c in traffic.cars:
+		if c.waiting or c.dir.dot(u.dir) < 0.7 or c.at != at.round():
+			continue
+		var rel := c.pos - u.pos
+		var a := rel.dot(u.dir)
+		if a > 0.0 and a < line - 10.0 and absf(rel.dot(r)) < 3.2:
+			return true
+	return false
 
 ## Somebody near here is just driving off, or is to go first.
 func _not_yet(u: Unit) -> bool:
@@ -712,7 +796,7 @@ func _reverse(u: Unit, dt: float) -> void:
 	if _hits(u, u.s - step):     # its nose would sweep into somebody: straight back first
 		u.over = side.x
 		u.swing = side.y
-	if u.s < 1.0 or _hits(u, u.s - step) or not terrain.solid_at(Vector3(behind.x, City.height(behind.x, behind.z) - 1.0, behind.z)) or \
+	if u.s < -9.0 or City.building_at(behind.x, behind.z, 1.2) or _hits(u, u.s - step) or not terrain.solid_at(Vector3(behind.x, City.height(behind.x, behind.z) - 1.0, behind.z)) or \
 		traffic.cars.any(func(c): return not c.waiting and Traffic.seat(c).distance_to(behind) < 3.2) or people.list.any(func(p): return p.on_ground() and p.pos.distance_to(behind) < 1.6) or \
 		(traffic.cycles and traffic.cycles.rides.any(func(b): return b.out and b.pos.distance_to(behind) < 2.2)):
 		u.back = 0.0
@@ -774,7 +858,7 @@ func _ahead(u: Unit) -> float:
 			if g < out:
 				out = g
 				u.why = "wreck"
-				u.who = null
+				u.who = o.body if o is Dictionary and o.get("body") in traffic.wrecks else null
 	for c in traffic.cars:
 		if c.waiting or c.pos.distance_squared_to(u.pos) > reach:
 			continue
@@ -867,8 +951,17 @@ func _queueing(u: Unit) -> bool:
 func _shove(u: Unit) -> bool:
 	var r := right(u.dir)
 	if u.who is Traffic.Car and u.who in traffic.cars:      # round the bend perhaps, not straight ahead
+		if not u.siren and u.who.why in ["", "car"] and not u.who.path[0].has("turn") and u.who.dir.dot(u.dir) > 0.7 and traffic.light(u.who.dir, u.who.at) > 0:
+			return true          # it waits for the light, like everybody
 		u.asked += 1
+		var parked: bool = u.who.parked
 		traffic.shoo(u.who, not u.siren and u.asked < 12)
+		return not parked or u.asked < 3      # parked, and cannot get out either with a lorry beside it: back and round it
+	if u.who is RigidBody3D and u.asked >= 3:      # no way round it either: shoulders it to the kerb, bit by bit
+		var b: RigidBody3D = u.who
+		var off := (b.global_position - u.pos).dot(r)
+		Matter.push(b, (r * (1.0 if off > -0.3 else -1.0) + u.dir * 0.4).normalized(), 4.5)
+		u.asked += 1
 		return true
 	if u.who is Cycles.Ride:
 		u.asked += 1

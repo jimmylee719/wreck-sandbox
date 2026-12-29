@@ -1096,7 +1096,7 @@ func _look(c: Car, messy: bool) -> void:
 		var askew := sqrt(maxf(1.0 - same * same, 0.0))
 		if a > 0.5 and a < sight + 8.0 and absf(rel.dot(r)) < 1.0 + 1.05 * same + u.half * askew:
 			var half: float = u.half * same + 1.3 * askew
-			_near(c, a - 2.7 - half - (1.6 if u.v < 0.2 else 0.0), "closed" if u.v < 0.2 else "car")      # room to turn round behind it
+			_near(c, a - 2.7 - half - (1.6 if u.v < 0.2 else 0.0), "closed" if u.v < 0.2 and (u.state == Squad.STAND or u.stuck > 8.0) else "car")      # room to turn round behind it
 	for q in loose:
 		var rel: Vector3 = q.pos - c.pos
 		var a := rel.dot(c.dir)

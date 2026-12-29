@@ -408,7 +408,7 @@ func dispatch(n: Incident, kind: String, toward := Vector3.INF) -> Squad.Unit:
 	var u: Squad.Unit
 	if HOME.has(kind):
 		var ours := City.stations.filter(func(st): return st.kind == HOME[kind] and squad.alive(st, buildings))
-		var from := ours.filter(func(st): return squad.units.all(func(o): return o.pos.distance_to(st.at) > 12.0))
+		var from := ours.filter(func(st): return squad.gate_free(st))
 		if from.is_empty() and not ours.is_empty():
 			return null          # somebody is just coming out of the garage
 		from.sort_custom(func(a, b): return a.at.distance_to(n.at) < b.at.distance_to(n.at))
