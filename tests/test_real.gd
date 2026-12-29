@@ -38,6 +38,7 @@ func _initialize() -> void:
 	if part in [0, 4]: await engines()
 	if part in [0, 5]: await parks()
 	if part in [0, 6]: await wheel()
+	if part in [0, 7]: await slab()
 	print("%s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(fails)
 
@@ -286,3 +287,42 @@ func wheel() -> void:
 	h.get_out(true)
 	await secs(0.3)
 	check("the bodywork is back when it gets out", (b.get_node("Look") as Node3D).visible)
+
+## A flat slab drops in front of a car: the driver brakes, he does not push it down the street.
+func slab() -> void:
+	await fresh(Vector3(68, 0, 30))
+	c.response.enabled = false
+	await secs(4.0)
+	var car: Traffic.Car
+	for i in 1200:
+		await physics_frame
+		for k in c.traffic.cars:
+			if not k.waiting and not k.path[0].has("turn") and k.along() < -42.0 and k.along() > -52.0 and k.v > 6.0 and k.why == "":
+				car = k
+				break
+		if car: break
+	check("a car drives along", car != null)
+	if car == null: return
+	var b := RigidBody3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.6, 0.34, 1.3)
+	var cs := CollisionShape3D.new()
+	cs.shape = box
+	b.add_child(cs)
+	c.add_child(b)
+	Matter.make(b, "concrete", 1.07)
+	b.contact_monitor = true
+	b.max_contacts_reported = 6
+	b.global_position = car.pos + car.dir * 5.0 + Vector3(0, 0.3, 0)
+	b.linear_velocity = car.dir * 4.0
+	b.reset_physics_interpolation()
+	c.forces.watch(b)
+	await secs(0.5)
+	var from := b.global_position
+	var fast := 0.0
+	for i in 60 * 10:
+		await physics_frame
+		if i > 90: fast = maxf(fast, b.linear_velocity.length())
+	check("nobody pushes a slab down the street", from.distance_to(b.global_position) < 10.0 and fast < 3.0, "%.1f m, %.1f m/s, %.2f t" % [from.distance_to(b.global_position), fast, b.mass])
+	b.queue_free()
+	await secs(1.0)

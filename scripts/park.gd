@@ -358,6 +358,7 @@ func free_wheel(push: Vector3) -> void:
 	wheel.contact_monitor = true
 	wheel.max_contacts_reported = 12
 	wheel.continuous_cd = true
+	wheel.set_meta("own_air", true)
 	wheel.can_sleep = true
 	wheel.freeze = false
 	wheel.linear_velocity = Vector3(head * maxf(5.0, absf(push.x)), maxf(push.y, 0.0), clampf(push.z, -0.6, 0.6))

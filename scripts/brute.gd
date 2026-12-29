@@ -409,7 +409,7 @@ func _vomit(to: Vector3) -> void:
 			m.global_position = _head.global_transform * Vector3(0, -1.6, -8.0)
 			var goal := to + Vector3(randf_range(-14, 14), 0, randf_range(-14, 14))
 			var time := 2.0
-			var v := (goal - m.global_position) / time + Vector3(0, 9.0 * time, 0)
+			var v := (goal - m.global_position) / time + Vector3(0, Matter.G * 0.5 * time, 0)
 			_balls.append([m, v])
 			scene.sfx.play("rocket", m.global_position, 0.0, 0.7, 0.1))
 
@@ -418,7 +418,7 @@ func _fly_balls(dt: float) -> void:
 		var b: Array = _balls[i]
 		var m: MeshInstance3D = b[0]
 		var from := m.global_position
-		b[1] += Vector3(0, -18.0, 0) * dt
+		b[1] += Vector3(0, -Matter.G, 0) * dt
 		var to: Vector3 = from + b[1] * dt
 		m.global_position = to
 		m.rotation += Vector3(4, 3, 0) * dt

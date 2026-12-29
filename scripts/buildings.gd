@@ -292,6 +292,19 @@ func prepare(c: Vector3, r: float) -> void:
 		if not real.has(b) and not b in _queue and not site.has(b):
 			_queue.append(b)
 
+## It went off: the houses it reaches that are still only a picture, the nearest first. Whoever asks promotes them one by one,
+## as the pressure wave gets there: all at once would stop the picture.
+func missing(c: Vector3, r: float) -> Array[City.Building]:
+	var got: Array[City.Building] = []
+	for b in City.buildings_near(c, r * REACH):
+		if not site.has(b):
+			if not real.has(b): got.append(b)
+		elif struck.is_valid() and City.gap(b, c) < r * 1.6:
+			struck.call(b)
+		_queue.erase(b)
+	got.sort_custom(func(a, b): return City.gap(a, c) < City.gap(b, c))
+	return got
+
 ## It went off: whatever is still missing now.
 func ensure(c: Vector3, r: float) -> void:
 	for b in City.buildings_near(c, r * REACH):

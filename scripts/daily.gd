@@ -639,7 +639,7 @@ func _pose(p: People.Person, swing: float, arms: float, sit: float, high: float,
 	p.node.rotation = Vector3(0, lerp_angle(p.node.rotation.y, atan2(-p.dir.x, -p.dir.z), 0.12), 0)
 	p.node.scale = Vector3.ONE * p.node.scale.x
 	p.node.position = Vector3(p.pos.x, lerpf(p.node.position.y, y, 0.2), p.pos.z)
-	p.node.set_instance_shader_parameter("pose", Vector4(p.phase if phase < 0.0 else phase, p.swing, p.arms, sit))
+	p.node.set_instance_shader_parameter("pose", Vector4(p.phase if phase < 0.0 else phase, p.swing + 200.0, p.arms, sit))
 
 func _run_about(p: People.Person, s: Spot, dt: float) -> void:
 	var to := Vector3.ZERO

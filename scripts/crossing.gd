@@ -45,6 +45,7 @@ var arsenal: Arsenal
 var fires: Fires
 var response: Response
 var war: War                          # the army against beasts and swarms
+var might: Might                      # blows, throws and landings of whoever is stronger than a man
 var depths: Depths                    # what sleeps below
 var tv := false                  # looking through the camera of the news helicopter
 var _pick := false               # the next click looks into a building instead of bombing it
@@ -68,8 +69,6 @@ var shake_strength := 1.0
 var slow := false
 var _shake_t := 0.0
 var _wind := 0.0
-var _stop_id := 0
-var _stopping := false
 var _orbiting := false
 var _clicks: Array = []
 var _drops: Array = []
@@ -119,7 +118,6 @@ func _ready() -> void:
 	Engine.time_scale = 1.0
 	_parse_args()
 	_light()
-	Engine.max_physics_steps_per_frame = 2      # when it gets too much, time slows down instead of the picture stuttering
 	City.plan()
 	Highway.plan()
 	add_child(city)
@@ -168,6 +166,9 @@ func _ready() -> void:
 	forces = Forces.new()
 	add_child(forces)
 	forces.setup(self)
+	might = Might.new()
+	add_child(might)
+	might.setup(self)
 	for w in waters:
 		w.mist = blast_fx.puff_mesh
 	for r in SIZES:
@@ -1122,7 +1123,6 @@ func detonate(p: Vector3, r: float) -> void:
 	if r > 5.0:
 		sfx.play("collapse_rumble", p, 0.0, 0.85, 0.3)
 	add_trauma((0.45 + r * 0.05) * clampf(160.0 / maxf(p.distance_to(cam.global_position), 1.0), 0.15, 1.0))
-	hit_stop(0.06 + r * 0.006)
 
 ## Is there ground (or the deck of the pier) at `p`?
 func _firm(p: Vector3) -> bool:
@@ -1139,7 +1139,13 @@ func _on_carved(c: Vector3, r: float) -> void:
 	reacting += 1
 	var t0 := Time.get_ticks_usec()
 	scenery.ensure(c, r * 2.6 + 14.0)
-	buildings.ensure(c, r)
+	# first the houses, one a tick (all at once would stop the picture), and only then whoever has to do with them: people,
+	# cars and the fire brigade have to find them as they will be
+	for b in buildings.missing(c, r):
+		if not buildings.site.has(b):
+			buildings.promote(b)
+			await get_tree().physics_frame
+	t0 = Time.get_ticks_usec()
 	traffic.blast(c, r)
 	cycles.blast(c, r)
 	bank.blast(c, r)
@@ -1170,15 +1176,23 @@ func _on_carved(c: Vector3, r: float) -> void:
 	cost[0] = Time.get_ticks_usec() - t0
 	await get_tree().physics_frame
 	t0 = Time.get_ticks_usec()
-	for s: Structure in towers.duplicate():
-		if not is_instance_valid(s):
+	var since := t0
+	for tower in towers.duplicate():
+		if Time.get_ticks_usec() - since > 5000:      # enough for one tick
+			await get_tree().physics_frame
+			since = Time.get_ticks_usec()
+		if not is_instance_valid(tower):
 			continue
+		var s: Structure = tower
 		var near := s.reach(c)
 		if near > r * Buildings.REACH:
 			continue
 		if near < r * 1.7:
 			s.explode(c, 520.0 * r, r * 1.6)
 			await get_tree().physics_frame
+			since = Time.get_ticks_usec()
+			if not is_instance_valid(s):
+				continue
 		s.undermine(_firm, c, r)
 		for p in s.pieces:       # the pressure wave takes the windows
 			if p.glass and is_instance_valid(p):
@@ -1389,15 +1403,17 @@ func _clear_street() -> void:
 func add_trauma(a: float) -> void:
 	trauma = minf(1.0, trauma + a)
 
-func hit_stop(d: float) -> void:
-	_stop_id += 1
-	var id := _stop_id
-	_stopping = true
-	Engine.time_scale = 0.06
-	get_tree().create_timer(d, true, false, true).timeout.connect(func():
-		if id == _stop_id:
-			_stopping = false
-			Engine.time_scale = 0.2 if slow else 1.0)
+var _tick_from := 0              # when the first tick of this picture began
+var _ticks := 0
+var _tick_ms := 5.0              # what a tick costs
+
+## The clock of the island goes with the clock on the wall: a picture that took long is followed by as many ticks as were
+## missed. Only when the ticks alone would take longer than the time they stand for is there no catching up.
+func _keep_time() -> void:
+	if _ticks > 0:
+		_tick_ms = lerpf(_tick_ms, (Time.get_ticks_usec() - _tick_from) / 1000.0 / _ticks, 0.08)
+		_ticks = 0
+	Engine.max_physics_steps_per_frame = clampi(int(70.0 / maxf(_tick_ms, 1.0)), 2, 6)
 
 # ---------------------------------------------------------------- input, camera, HUD
 
@@ -1464,8 +1480,7 @@ func do(what: String) -> void:
 				_pick = not _pick
 		"slow":
 			slow = not slow
-			if not _stopping:
-				Engine.time_scale = 0.2 if slow else 1.0
+			Engine.time_scale = 0.2 if slow else 1.0
 		"shake":
 			shake_strength = 0.5 if shake_strength == 1.0 else (0.0 if shake_strength == 0.5 else 1.0)
 		"mute":
@@ -1539,6 +1554,9 @@ func _splashes(dt: float) -> void:
 
 func _physics_process(dt: float) -> void:
 	t += dt
+	if _ticks == 0:
+		_tick_from = Time.get_ticks_usec()
+	_ticks += 1
 	_splashes(dt)
 	_lava_tick(dt)
 	if _jet_sound:      # quieter as the pressure drops
@@ -1582,6 +1600,7 @@ func _physics_process(dt: float) -> void:
 	_asked.clear()
 
 func _process(dt: float) -> void:
+	_keep_time()
 	if t >= _quit_at:
 		get_tree().quit()
 	var real_dt := dt / maxf(Engine.time_scale, 0.0001)

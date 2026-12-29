@@ -110,7 +110,7 @@ func feet() -> void:
 	await secs(2.5)
 	check("six metres down: lands on its feet", h.falls == 0 and h.state == Hero.FEET, "%d" % h.falls)
 	h._set_down(was + Vector3(0, 13, 0))
-	await secs(1.6)
+	await secs(2.2)              # it takes 1.63 s to come down
 	var rolled := h.falls
 	await secs(5.0)
 	check("thirteen: rolls over and gets up", rolled == 1 and h.state == Hero.FEET and h.patched == 0, "%d, state %d" % [rolled, h.state])

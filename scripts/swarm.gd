@@ -1,6 +1,6 @@
 class_name Swarm
 extends Node3D
-## A thousand rats, or a thousand things from another world (C31). Each of them looks where it goes, keeps off the others and
+## A hundred rats, or a hundred things from another world (C31); more can be let loose on top of them, wave after wave. Each of them looks where it goes, keeps off the others and
 ## decides for itself: rats run along walls, in at doors and out at others; aliens go for people, climb the towers and jump down.
 ## All of them are one MultiMesh; each thinks a few times a second and moves in between.
 
@@ -8,20 +8,24 @@ enum { RATS, ALIENS }
 enum { OUT, RUN, CLIMB, ROOF, FALL, INSIDE, LEAVE, GONE }
 const CELL := 3.0
 const THINK := 12                # ticks between two thoughts
+const WAVE := 100
+const ROOM := 1000               # more than ten waves at a time do not fit into the streets
 
 signal over(s: Swarm)
 
 var scene: Node3D
 var kind := RATS
-var many := 1000
+var many := 0                    # places taken, those who have gone home too
 var at := Vector3.ZERO           # where they come from
 var name_key := ""
-var most := 1000.0
-var health := 1000.0             # how many are left
+var most := 0.0
+var health := 0.0             # how many are left
 var lead := Vector3.INF          # the piper: rats go where he goes
 var caught := 0
 var age := 0.0
 var bumped := 0                  # people knocked over
+var _from := PackedVector3Array()
+var _tough := PackedByteArray()          # bullets it takes before it has had enough
 var _pos := PackedVector3Array()
 var _dir := PackedVector3Array()
 var _up := PackedVector3Array()
@@ -31,6 +35,7 @@ var _fall := PackedFloat32Array()
 var _state := PackedByteArray()
 var _house: Array = []           # the building it is on or in
 var _goal := PackedVector3Array()
+var _after := PackedByteArray()  # 1: it runs after somebody, and does not climb the next wall on the way
 var _how := PackedByteArray()    # how it leaves: 0 home (a hole, a bubble), 1 swims
 var _mm: MultiMesh
 var _aid: MultiMesh              # bubbles for the aliens, rubber rings for the rats
@@ -42,13 +47,12 @@ var _loop: Node
 
 func start() -> void:
 	name_key = "Rats" if kind == RATS else "Alien swarm"
-	most = many
-	health = many
 	_mm = MultiMesh.new()
 	_mm.transform_format = MultiMesh.TRANSFORM_3D
 	_mm.use_custom_data = true
 	_mm.mesh = rat_mesh() if kind == RATS else alien_mesh()
-	_mm.instance_count = many
+	_mm.instance_count = ROOM
+	_mm.visible_instance_count = 0
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = _mm
 	mi.custom_aabb = AABB(Vector3(-1200, -70, -1200), Vector3(2400, 300, 2400))
@@ -59,32 +63,56 @@ func start() -> void:
 	_aid = MultiMesh.new()
 	_aid.transform_format = MultiMesh.TRANSFORM_3D
 	_aid.mesh = _ring() if kind == RATS else _bubble()
-	_aid.instance_count = many
+	_aid.instance_count = ROOM
+	_aid.visible_instance_count = 0
 	var ai := MultiMeshInstance3D.new()
 	ai.multimesh = _aid
 	ai.custom_aabb = mi.custom_aabb
 	ai.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	ai.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ai)
-	for i in many:
-		_how.append(0)
-		_aid.set_instance_transform(i, NOWHERE)
-		_pos.append(at + Vector3(0, -1.0, 0))
-		var a := randf() * TAU
-		_dir.append(Vector3(cos(a), 0, sin(a)))
-		_up.append(Vector3.UP)
-		_speed.append(randf_range(4.2, 6.2) if kind == RATS else randf_range(5.0, 7.5))
-		_time.append(i * (6.0 if kind == RATS else 4.0) / many)
-		_fall.append(0.0)
-		_state.append(OUT)
-		_house.append(null)
-		_goal.append(Vector3.INF)
-		_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * 0.001), at))
-		_mm.set_instance_custom_data(i, Color(randf() * TAU, 1, 0, 0))
 	if scene.sfx.has("rats_loop") and kind == RATS:
 		_loop = Node3D.new()
 		add_child(_loop)
 		scene.sfx.make_loop("rats_loop", _loop, -6.0)
+
+## Another wave comes out at `p`. Returns how many there was room for.
+func pour(p: Vector3, n := WAVE) -> int:
+	at = p
+	var got := 0
+	var i := 0
+	while got < n:
+		while i < many and _state[i] != GONE: i += 1
+		if i >= ROOM: break
+		if i == many:
+			many += 1
+			for l in [_from, _pos, _dir, _up, _goal]: l.append(Vector3.ZERO)
+			for l in [_speed, _time, _fall]: l.append(0.0)
+			for l in [_state, _how, _tough, _after]: l.append(0)
+			_house.append(null)
+		var a := randf() * TAU
+		_from[i] = p
+		_pos[i] = p + Vector3(0, -1.0, 0)
+		_dir[i] = Vector3(cos(a), 0, sin(a))
+		_up[i] = Vector3.UP
+		_speed[i] = randf_range(4.2, 6.2) if kind == RATS else randf_range(5.0, 7.5)
+		_time[i] = got * (3.0 if kind == RATS else 2.5) / n
+		_fall[i] = 0.0
+		_state[i] = OUT
+		_how[i] = 0
+		_after[i] = 0
+		_tough[i] = 1 if kind == RATS else 3
+		_house[i] = null
+		_goal[i] = Vector3.INF
+		_mm.set_instance_transform(i, NOWHERE)
+		_mm.set_instance_custom_data(i, Color(randf() * TAU, 1, 0, 0))
+		_aid.set_instance_transform(i, NOWHERE)
+		got += 1
+	_mm.visible_instance_count = many
+	_aid.visible_instance_count = many
+	health += got
+	most = maxf(health, most if health > got else 0.0)
+	return got
 
 const NOWHERE := Transform3D(Vector3(0.001, 0, 0), Vector3(0, 0.001, 0), Vector3(0, 0, 0.001), Vector3(0, -90, 0))
 
@@ -205,8 +233,12 @@ func hit(p: Vector3, r: float, power: float) -> void:
 	var reach := r * 1.25 if power >= 5.0 else r
 	for i in many:
 		if _state[i] < INSIDE and _state[i] != OUT and _pos[i].distance_squared_to(p) < reach * reach:
-			_send(i, (_pos[i] - p).normalized() * minf(power * 0.25, 9.0) if power >= 5.0 else Vector3.ZERO)
 			some -= 1
+			if power < 5.0 and _tough[i] > 1:
+				_tough[i] -= 1
+				_dir[i] = -_dir[i] if _state[i] == RUN else _dir[i]
+			else:
+				_send(i, (_pos[i] - p).normalized() * minf(power * 0.25, 9.0) if power >= 5.0 else Vector3.ZERO)
 			if some <= 0:
 				return
 
@@ -242,7 +274,7 @@ func _go_home(i: int, h: float) -> void:
 		_dir[i] = Vector3.ZERO
 		_pos[i].y -= 1.1 * h
 	else:
-		_fall[i] -= 16.0 * h
+		_fall[i] -= Matter.G * h
 		_pos[i] += _dir[i] * h + Vector3(0, _fall[i] * h, 0)
 		var low := _floor(_pos[i])
 		if _pos[i].y < low:
@@ -266,20 +298,21 @@ func _physics_process(dt: float) -> void:
 	if health <= 0.0 and age > 5.0 and _state.count(LEAVE) == 0:
 		queue_free()
 		return
-	var h := dt * 2.0
-	for i in range(_tick % 2, many, 2):
+	var by := 1 if health < 450.0 else 2      # a really big crowd: every other one, in turn
+	var h := dt * by
+	for i in range(_tick % by, many, by):
 		var s := _state[i]
 		if s == GONE:
 			continue
 		_time[i] -= h
-		if (_tick / 2 + i / 2) % (THINK / 2) == 0 and s >= RUN and s <= ROOF:
+		if (_tick / by + i / by) % (THINK / by) == 0 and s >= RUN and s <= ROOF:
 			_think(i)
 			s = _state[i]
 		match s:
 			OUT:
 				if _time[i] <= 0.0:
 					_state[i] = RUN
-					_pos[i] = at + _dir[i] * randf_range(0.2, 1.6)
+					_pos[i] = _from[i] + _dir[i] * randf_range(0.2, 1.6)
 					_time[i] = randf_range(2, 5)
 				continue
 			RUN, ROOF:
@@ -293,7 +326,7 @@ func _physics_process(dt: float) -> void:
 					_up[i] = Vector3.UP
 					_time[i] = randf_range(4, 14)
 			FALL:
-				_fall[i] -= 16.0 * h
+				_fall[i] -= Matter.G * h
 				_pos[i] += _dir[i] * _speed[i] * 0.6 * h + Vector3(0, _fall[i] * h, 0)
 				_land(i)
 			INSIDE:
@@ -427,9 +460,9 @@ func _think(i: int) -> void:
 		want = (lead - p).normalized() * 1.2 + _dir[i] * 0.3
 	elif _goal[i] != Vector3.INF:
 		want = _dir[i] * 0.5 + (_goal[i] - p).normalized()
-		if p.distance_squared_to(_goal[i]) < 9.0 or _time[i] < 0.0:
+		if p.distance_squared_to(_goal[i]) < (1.0 if kind == ALIENS else 9.0) or _time[i] < 0.0:
 			_goal[i] = Vector3.INF
-			_time[i] = randf_range(1.0, 5.0)
+			_time[i] = 0.0 if _after[i] else randf_range(1.0, 5.0)      # looks again at once where he has gone
 	elif _time[i] < 0.0:
 		_choose(i)
 	if shore > -8.0 and lead == Vector3.INF:
@@ -462,7 +495,7 @@ func _think(i: int) -> void:
 			side = Vector3.FORWARD
 		if r.end.y - p.z < l:
 			side = Vector3.BACK
-		if kind == ALIENS and randf() < 0.30 and b.works < Works.PIER:
+		if kind == ALIENS and randf() < (0.03 if _after[i] else 0.30) and b.works < Works.PIER:
 			_state[i] = CLIMB
 			_house[i] = b
 			_up[i] = side
@@ -482,8 +515,29 @@ func _think(i: int) -> void:
 		want = (want + side * 0.15).normalized() if want.length() > 0.1 else Vector3(side.z, 0, side.x) * (1.0 if i % 2 else -1.0)
 	_dir[i] = want
 
+## Somebody on foot not far away. Looks at a few of them only.
+func _prey(from: Vector3) -> Vector3:
+	var list: Array = scene.people.list
+	var best := Vector3.INF
+	var near := 90.0 * 90.0      # they have all run by the time it gets there
+	for n in mini(list.size(), 60):
+		var p: People.Person = list[randi() % list.size()]
+		var d := p.pos.distance_squared_to(from)
+		if d < near and p.node.visible and p.floor_y > -2.0 and p.state in [People.WALK, People.WAIT, People.LANE, People.WATCH, People.REACT, People.RUN, People.PLAY]:
+			near = d
+			best = p.pos
+	return best
+
 ## Where to next?
 func _choose(i: int) -> void:
+	_after[i] = 0
+	if kind == ALIENS and randf() < 0.6:      # after somebody: a hundred of them are not many in a whole town
+		var q := _prey(_pos[i])
+		if q != Vector3.INF:
+			_goal[i] = q
+			_time[i] = 2.0
+			_after[i] = 1
+			return
 	_time[i] = randf_range(4, 12)
 	var p := _pos[i]
 	if kind == ALIENS:
@@ -534,8 +588,12 @@ func _people() -> void:
 		if not p.node.visible or p.state in [People.FLY, People.RISE, People.HURT, People.CARRIED, People.ABOARD, People.AWAY, People.IDLE] or p.floor_y < -2.0:
 			continue
 		if _cells.has(_key(p.pos)):
-			var o: int = _cells[_key(p.pos)][0]
-			if absf(_pos[o].y - p.floor_y) > 2.0:
+			var o := -1
+			for n: int in _cells[_key(p.pos)]:      # not the one that sits on the wall above him
+				if absf(_pos[n].y - p.floor_y) < 2.0:
+					o = n
+					break
+			if o < 0:
 				continue
 			p.fear = _pos[o]
 			if kind == ALIENS and randf() < 0.30:

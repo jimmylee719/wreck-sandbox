@@ -9,6 +9,7 @@ var half := Vector3.ONE  # half extents, for distance tests
 var links: Array = []
 var released := false
 var prev_vel := Vector3.ZERO
+var behind := 1.0         # tonnes behind each square metre that meets the air (matter.gd)
 var grace := 0
 var idle := 0             # ticks it has hardly moved
 var baled := false        # drawn together with the others at the moment (structure.gd)

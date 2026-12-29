@@ -919,6 +919,7 @@ func _update_dynamic() -> void:
 		var v := p.linear_velocity
 		var dv := (v - p.prev_vel).length()
 		p.prev_vel = v
+		Matter.sail(p, v.length(), p.behind)
 		if p.grace > 0:
 			p.grace -= 1
 		elif dv > DV_MIN:
@@ -1165,7 +1166,7 @@ func _release_group(group: Array[Piece]) -> void:
 		p.freeze = false
 		p.sleeping = false
 		p.can_sleep = true
-		Matter.air(p, p.half * 2.0)      # cladding sails, slabs drop
+		p.behind = Matter.air(p, p.half * 2.0)      # cladding sails, slabs drop
 		p.contact_monitor = true
 		p.max_contacts_reported = 4
 		p.prev_vel = Vector3.ZERO

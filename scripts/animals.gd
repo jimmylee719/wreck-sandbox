@@ -81,9 +81,15 @@ static func _mesh(kind: String, f: Callable) -> ArrayMesh:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://scripts/animal.gdshader")
 	m.set_shader_parameter("hip", KINDS[kind][2])
+	m.set_shader_parameter("light", 0.0 if kind in ["elephant", "hippo"] else 1.0)
 	m.set_shader_parameter("graze", KINDS[kind][3])
 	st.set_material(m)
 	return st.commit()
+
+## How fast the legs go so that no hoof slides: animal.gdshader has the same numbers. `l`: how long the legs are.
+static func gait(v: float, l: float) -> float:
+	var go := clampf(v / 2.2, 0.0, 1.0)
+	return minf(PI * lerpf(0.68, 0.42, go) * v / maxf(l * 0.5 * pow(go, 0.4), 0.03), 26.0)
 
 static func _legs(box: Callable, h: float, x: float, z0: float, z1: float, w: float, col: Color, hoof: Color) -> void:
 	for s: float in [-1.0, 1.0]:
@@ -490,7 +496,7 @@ func _live(b: Critter, dt: float, far: bool) -> void:
 			if b.state == LOOSE and b.pen.upset <= 0.0 and b.time <= 0.0:
 				_go_home(b)
 		FLY:
-			b.vel.y -= 14.0 * dt
+			b.vel.y -= Matter.G * dt
 			b.pos += b.vel * dt
 			b.spin += dt * 7.0
 			var g := _floor(b.pos)
@@ -555,7 +561,7 @@ func _go(b: Critter, to: Vector3, v: float, dt: float) -> void:
 		if r.has_point(Vector2(was.x, was.z)):
 			b.pos.x = clampf(b.pos.x, r.position.x, r.end.x)
 			b.pos.z = clampf(b.pos.z, r.position.y, r.end.y)
-	b.stride += b.v * dt * 2.6 / maxf(KINDS[b.kind][2], 0.22) * 0.75
+	b.stride += gait(b.v, KINDS[b.kind][2] * b.size) * dt
 
 ## Both on the same way: who is further along goes on, the others make room.
 func _before(b: Critter, o: Critter) -> bool:
@@ -786,4 +792,4 @@ func _draw(b: Critter) -> void:
 		basis = basis * Basis(Vector3.RIGHT, b.spin)
 		at += Vector3(0, h, 0) - basis.y * h
 	mm.set_instance_transform(b.n, Transform3D(basis.scaled_local(Vector3.ONE * b.size), at))
-	mm.set_instance_custom_data(b.n, Color(fposmod(b.stride, TAU * 8.0), clampf(b.v / 2.2, 0.0, 1.0) if b.state != FLY else 1.0, b.head, b.lie))
+	mm.set_instance_custom_data(b.n, Color(fposmod(b.stride, TAU), clampf(b.v / 2.2, 0.0, 1.0) if b.state != FLY else 1.0, b.head, b.lie))

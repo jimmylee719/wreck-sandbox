@@ -122,7 +122,7 @@ func setup(make_body: Callable) -> void:
 	_spark_mat.spread = 65.0
 	_spark_mat.initial_velocity_min = 2.0
 	_spark_mat.initial_velocity_max = 7.5
-	_spark_mat.gravity = Vector3(0, -12, 0)
+	_spark_mat.gravity = Vector3(0, -Matter.G, 0)
 	_spark_mat.scale_min = 0.4
 	_spark_mat.scale_max = 1.0
 	_spark_mat.particle_flag_align_y = true

@@ -46,7 +46,7 @@ func _ready() -> void:
 	_splash_mat.spread = 28.0
 	_splash_mat.initial_velocity_min = 2.0
 	_splash_mat.initial_velocity_max = 5.5
-	_splash_mat.gravity = Vector3(0, -11, 0)
+	_splash_mat.gravity = Vector3(0, -Matter.G, 0)
 	_splash_mat.scale_min = 0.5
 	_splash_mat.scale_max = 1.4
 	_splash_drop = SphereMesh.new()
@@ -343,7 +343,7 @@ func _spray(dir: float, amount: int, life: float, spread: float, speed: float, s
 	pm.spread = spread
 	pm.initial_velocity_min = speed * 0.72
 	pm.initial_velocity_max = speed
-	pm.gravity = Vector3(0, -12.5, 0)
+	pm.gravity = Vector3(0, -Matter.G, 0)
 	pm.scale_min = s0
 	pm.scale_max = s1
 	var cv := Curve.new()

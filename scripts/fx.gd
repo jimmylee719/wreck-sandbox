@@ -84,7 +84,7 @@ func chips(pos: Vector3, dir: Vector3, amount := 10, speed := 6.0) -> void:
 	p.spread = 55.0
 	p.initial_velocity_min = speed * 0.4
 	p.initial_velocity_max = speed
-	p.gravity = Vector3(0, -14, 0)
+	p.gravity = Vector3(0, -Matter.G, 0)
 	p.angular_velocity_min = -720
 	p.angular_velocity_max = 720
 	p.scale_amount_min = 0.5
@@ -129,7 +129,7 @@ func _build_glass() -> void:
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	pm.direction = Vector3(0, 0.35, 1)   # emitter's +Z points out of the wall
 	pm.spread = 42.0
-	pm.gravity = Vector3(0, -14, 0)
+	pm.gravity = Vector3(0, -Matter.G, 0)
 	pm.initial_velocity_min = 2.0
 	pm.initial_velocity_max = 6.5
 	pm.angle_min = 0.0

@@ -106,7 +106,7 @@
 - **工程**（`plant.gd`、`roadworks.gd`、`assembly.gd`）：八種會動的重機。路是推土、壓碎石、一條一條鋪柏油、壓平、畫線修好的；房子由塔吊把真的零件一批批吊上去，蓋到一半被炸，會照當時的結構倒下。
 - **地底怪獸**（`depths.gd`、`beast.gd`、`brute.gd`、`worm.gd`）：有東西睡在地底深處，線索是天上一直繞圈的鳥群。挖到牠就醒，爬上地面拆大樓。軍隊（`war.gd`）會一波一波加派戰車、攻擊直升機和戰機。被打到受不了，牠會頭冒星星坐下來，然後鑽回地底，或一躍跳過屋頂跳進海裡游走；清潔隊把掉下來的甲殼運去博物館。
 - **沒有人會死**（`airlift.gd`、`parachutes.gd`）：這是給小朋友玩的遊戲，可以很誇張，但沒有死亡、見血和屍體。受傷的人送醫，治好了包著繃帶、拿著氣球走出醫院；掉進深坑的由救援直升機吊上來；掉進岩漿會被噴回地面；被打下來的飛機，機上的人會跳傘。
-- **事件**（`events.gd`、`swarm.gd`）：不破壞也能玩。放一千隻老鼠，市府會派貓，再派吹笛車把牠們引到海裡；放一千隻異形，牠們會爬牆進樓，警察和軍隊來守。老鼠最後躲回地洞或套著泳圈游走，異形坐泡泡飄回太空。還有撒鈔票、煙火、流星雨。
+- **事件**（`events.gd`、`swarm.gd`）：不破壞也能玩。放一百隻老鼠，市府會派貓，再派吹笛車把牠們引到海裡；放一百隻異形，牠們會爬牆進樓，警察和軍隊來守。兩種都可以連放好幾波。老鼠最後躲回地洞或套著泳圈游走，異形坐泡泡飄回太空。還有撒鈔票、煙火、流星雨。
 - **日常生活**（`daily.gd`）：照時間開始和結束的活動，例如早上打太極、下午踢球和盪鞦韆、餵鴿子、野餐、逛市場、坐咖啡座、遛狗；公車會靠站載客，路上有垃圾車、郵務車、計程車。
 - **街道照大城市的樣子運作**：每輛車有目的地，照距離、塞車和封路選路（`traffic.gd`）；腳踏車走綠色車道、兩段式左轉，外送員到店家取餐送到門口，快遞車靠邊送包裹（`cycles.gd`）；公車跑固定路線，站牌倒數（`buses.gd`）；銀行有警衛、提款機和運鈔車，炸開會噴鈔票，店家照時間開關門（`bank.gd`）；消防栓撞倒會噴水（`curbside.gd`）；磚樓有逃生梯，屋頂有水塔（`facades.gd`）。
 - **高速公路**（`highway.gd`）：東岸的高架路，兩頭是隧道，四條匝道接市區。車子會超車、合流、下匝道；炸斷一段就塞車，之後用吊架一節節接回來。
@@ -193,6 +193,11 @@ Godot 的 Jolt 關節讀不到受力，所以斷裂判斷是自己寫的，不�
 
 ## 物理規則：新東西只要說它是什麼做的
 
+- 重力只有一個：`Matter.G`（9.8）。空氣阻力照速度平方算（`Matter.sail`），厚重的東西掉得快，薄的飄得慢。
+- 飛得比每秒 16 公尺快的東西會整段路徑檢查（CCD），不會穿牆。
+- 遊戲速度不跟著畫面張數變：`crossing.gd` 的 `_keep_time()` 量每格物理要花多久，畫面慢的時候一張圖多算幾格。
+- 比人強的角色用 `scene.might`（`might.gd`）：`strike` 出拳、`hurl` 丟東西、`slam` 從天而降、`ray` 光束。只要給動量（噸 × 公尺／秒），輕的飛走、重的不動、牆會破，人只會被彈開再爬起來。
+
 `scripts/matter.gd` 有一張材質表（混凝土、磚、石頭、泥土、鐵皮、木頭、玻璃、布、汽車、卡車……）。做新東西時先放好碰撞盒，再寫一行 `Matter.make(body, "wood")`，其他的自己算：
 
 - 重量＝大小 × 密度（1 單位＝1 公噸），所以厚的比薄的重。
@@ -222,6 +227,7 @@ cd ~/AI_Project/wreck-sandbox
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_cycles.gd -- --part=1   # 腳踏車、外送、快遞（1）、消防栓和炸彈（2）
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_town.gd -- --part=1   # 公車、計程車、選路（1）、銀行、店家、外觀（2）
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_highway.gd -- --part=1   # 高速公路車流（1）、斷橋和修復（2）
+/Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_might.gd -- --part=1   # 落體、碰撞、不穿牆對照公式（1）、出拳、丟車、落地（2）
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_build.gd -- --part=1   # 蓋房子（1、4）、蓋到一半被炸再重蓋：鋼構（2）、鋼筋混凝土（3）
 ```
 

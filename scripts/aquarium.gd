@@ -15,7 +15,7 @@ const HOOP := 4.7
 const LIONS := Rect2(76, 380, 34, 26)
 const SHOWS := [10.5, 13.5, 16.0]           # o'clock
 const LASTS := 0.9
-const G := 14.0
+const G := Matter.G
 enum { SWIM, AIR, SEA, DRY }
 ## how many, length, speed, dives between (share of the depth)
 const FISH := {"whaleshark": [1, 7.4, 1.3, 0.45, 0.6], "shark": [3, 2.7, 1.7, 0.2, 0.8], "ray": [4, 1.7, 1.0, 0.12, 0.6], "turtle": [3, 1.3, 0.8, 0.4, 0.9],
@@ -294,7 +294,7 @@ func setup() -> void:
 		p.amount = 90
 		p.direction = Vector3.UP
 		p.spread = 60.0
-		p.gravity = Vector3(0, -12, 0)
+		p.gravity = Vector3(0, -Matter.G, 0)
 		p.initial_velocity_min = 3.0
 		p.initial_velocity_max = 8.0
 		p.scale_amount_min = 0.4

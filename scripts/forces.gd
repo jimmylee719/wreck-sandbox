@@ -7,7 +7,8 @@ signal landed(body: RigidBody3D, speed: float, momentum: float)
 
 const MANY := 220
 const HARD := 3.0                # metres per second lost in one tick: a landing
-const FAST := 55.0               # metres per second, faster than anything here falls
+const FAST := 40.0               # metres per second: whoever is that fast from one tick to the next was squeezed out between two others
+const LIMIT := 160.0
 const DENT := 110.0              # tonnes times metres per second: from here on the ground gives way
 
 class Track:
@@ -17,6 +18,7 @@ class Track:
 	var still := 0
 	var grace := 2
 	var hit := Vector3.ZERO      # how fast it came, while it is coming down
+	var met: Array = []          # what it touched in that moment: a tick later it may have bounced off
 	var block := false           # a piece of a building: structure.gd looks after its landings
 
 var scene: Node3D
@@ -43,9 +45,8 @@ func watch(b: RigidBody3D, block := false) -> void:
 	t.s = Matter.of(b)
 	t.block = block
 	t.was = b.linear_velocity
-	if not block and b.linear_damp_mode != RigidBody3D.DAMP_MODE_REPLACE:
+	if not block:
 		b.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
-		b.linear_damp = Matter.drag(t.s.behind)
 	if not block and b.mass > 0.8 and not b.contact_monitor:      # what does it hit?
 		b.contact_monitor = true
 		b.max_contacts_reported = 4
@@ -132,10 +133,18 @@ func _physics_process(dt: float) -> void:
 					_meet(t, o)
 					v = t.b.linear_velocity
 					break
-		if v.length_squared() > FAST * FAST:      # squeezed out between two others like a pip: nothing here really flies that fast
+		var speed := v.length()
+		if speed > LIMIT or speed > FAST and speed - t.was.length() > 22.0 and not t.b.has_meta("hurled"):      # like a pip
 			v = v.limit_length(14.0)
+			speed = 14.0
 			t.b.linear_velocity = v
 			_free(t.b)
+		if speed < 5.0 and t.b.has_meta("hurled"):
+			t.b.remove_meta("hurled")
+		elif speed > 14.0 and not t.block and t.b.has_meta("hurled"):
+			_through(t, v, speed)
+		if not t.block:
+			Matter.sail(t.b, speed, t.s.behind)
 		if t.b.global_position.y < City.SEA_Y + 3.0 or (_tick + i) % 4 == 0 or t.s.wet > 0.0:
 			_water(t, v, dt)
 		if t.grace > 0:
@@ -149,10 +158,24 @@ func _physics_process(dt: float) -> void:
 			if lost > HARD or (t.was - v).length() > HARD * 2.0 and lost > 1.0:
 				t.hit = t.was
 				t.grace = 4
+				t.met = t.b.get_colliding_bodies() if t.b.contact_monitor else []
 		t.was = t.b.linear_velocity
 	if _tick % 600 == 0:         # whoever was taken away without a word
 		_known.clear()
 		for t in on: _known[t.b.get_instance_id()] = true
+
+## Thrown so hard that the wall gives way: the wall breaks before it bounces off, and what that took is missing from its speed.
+func _through(t: Track, v: Vector3, speed: float) -> void:
+	var at := t.b.global_position
+	var h := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + v / speed * (t.s.long * 0.5 + speed * 0.034), 0xffffffff, [t.b.get_rid()]))
+	if not h or not h.collider is Piece or h.collider.released:
+		return
+	var p: Piece = h.collider
+	if p.structure.hit(h.position, t.b.mass * speed * 9.0, maxf(t.s.thin * 0.6, 0.8), p, v):
+		t.b.linear_velocity = v * t.b.mass / (t.b.mass + p.mass * 0.6)
+		t.was = t.b.linear_velocity
+		scene.fx.puff(h.position, 1.6, 10)
+		scene.sfx.play("debris_fall", h.position, -2.0, 0.9, 0.2, 0.08)
 
 # ---------------------------------------------------------------- two vehicles meet
 
@@ -200,6 +223,9 @@ func _meet(t: Track, o: RigidBody3D) -> void:
 	if closing >= 0.4 or b.linear_velocity.length() > t.was.length():      # its own brakes still count
 		b.linear_velocity = t.was    # as if the wall had not been there
 	if closing < 0.4:
+		if who.has("town") and b.mass > 0.3 and (who.v as Vector3).dot(-n) > 1.0:      # it has something at its bumper: nobody drives on like that
+			who.town.hit_on = b
+			who.stop.call()
 		b.linear_velocity -= n * maxf(b.linear_velocity.dot(n) - (who.v as Vector3).dot(n), 0.0)
 		return
 	var share := b.mass / (b.mass + o.mass)
@@ -223,7 +249,7 @@ func driver(o: RigidBody3D) -> Dictionary:
 	for i in scene.traffic.cars.size():
 		var c: Traffic.Car = scene.traffic.cars[i]
 		if c.body == o:
-			return {"v": c.dir * c.v, "free": func(): scene.traffic._wreck(scene.traffic.cars.find(c), Vector3.ZERO), "stop": func():
+			return {"v": c.dir * c.v, "town": c, "free": func(): scene.traffic._wreck(scene.traffic.cars.find(c), Vector3.ZERO), "stop": func():
 				c.v = 0.0
 				c.shocked = maxf(c.shocked, 1.2)
 				scene.traffic.honk.emit(c.pos)}
@@ -271,7 +297,11 @@ func _land(t: Track, v: Vector3, dv: float) -> void:
 	if row.crush > 0.0 and dv > 7.0:
 		_buckle(b, v, (dv - 7.0) * 0.03 * row.crush)
 	if blow > 4.0 and b.contact_monitor:
-		for hit in b.get_colliding_bodies():
+		var met := t.met
+		for o in b.get_colliding_bodies():
+			if not o in met: met.append(o)
+		for hit in met:
+			if not is_instance_valid(hit): continue
 			if hit is Piece:
 				hit.structure.hit(at, blow * 7.0, 0.0, hit)
 			elif hit.has_meta("building"):

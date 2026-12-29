@@ -35,6 +35,9 @@ class Person:
 	var swing := 0.0             # as it is drawn just now
 	var arms := 0.0
 	var lean := 0.0
+	var goes := false            # took a step in this tick
+	var stays := 1.0             # 1: moves its feet on the spot
+	var loose := [0.0, 0.0, 0.0, 0.0]      # arms and legs in the air (limp)
 	var phase := 0.0
 	var time := 0.0
 	var floor_y := 0.0
@@ -135,7 +138,7 @@ static func _build() -> ArrayMesh:
 	for x: float in [-1.0, 1.0]:
 		part.call(x, 0.78, 2, Vector3(x * 0.11, 0.60, 0), Vector3(0.175, 0.42, 0.195))
 		part.call(x, 0.78, 2, Vector3(x * 0.11, 0.26, 0), Vector3(0.155, 0.40, 0.175), 1.0)
-		part.call(x, 0.78, 4, Vector3(x * 0.11, 0.05, -0.04), Vector3(0.18, 0.10, 0.30), 1.0)
+		part.call(x, 0.78, 4, Vector3(x * 0.11, 0.05, -0.04), Vector3(0.18, 0.10, 0.30), 2.0)
 		part.call(x * 2.0, 1.32, 1, Vector3(x * 0.30, 1.19, 0), Vector3(0.135, 0.32, 0.165))
 		part.call(x * 2.0, 1.32, 1, Vector3(x * 0.30, 1.00, 0), Vector3(0.12, 0.13, 0.15), 1.0)
 		part.call(x * 2.0, 1.32, 0, Vector3(x * 0.30, 0.83, 0), Vector3(0.105, 0.25, 0.125), 1.0)
@@ -716,11 +719,32 @@ func _serve(p: Person, dt: float, think: bool) -> void:
 		"talk": _show(p, 0.0, 0.18 + 0.12 * sin(p.phase * 0.9))
 		_: _show(p, 0.0, 0.0)
 
+## How fast the legs go (radians a second) so that the foot on the ground does not slide: person.gdshader has the same numbers.
+static func gait(v: float, swing: float, size := 1.1) -> float:
+	var run := clampf(swing * 2.0 - 1.1, 0.0, 1.0)
+	var stands := lerpf(0.62, 0.38, run) - 0.8 * maxf(swing - 0.95, 0.0)
+	return minf(PI * stands * v / maxf(0.60 * swing * (1.0 - 0.35 * run) * size, 0.12), 16.0)
+
+## Nobody holds them: arms and legs hang on their joints and lag behind the body, the wind and the weight pull at them.
+## `l`: [leg angle, its speed, arm angle, its speed], changed here. Returns the pose.
+static func limp(l: Array, b: Basis, v: Vector3, turn: Vector3, dt: float) -> Vector4:
+	var wind := b.inverse() * v
+	var spin := b.inverse() * turn
+	var hard := clampf(v.length() / 9.0, 0.0, 1.0)
+	var legs := clampf(atan2(wind.z, maxf(wind.y, 0.0) + 5.0) * 1.1 - spin.x * 0.10, -0.9, 1.5)
+	var arms := clampf(atan2(wind.z, maxf(wind.y, 0.0) + 4.0) - spin.x * 0.12 + clampf(-wind.y * 0.17, 0.0, 2.4), -1.2, 2.7)
+	l[1] += ((legs - l[0]) * 60.0 - l[1] * 6.0) * dt
+	l[0] += l[1] * dt
+	l[3] += ((arms - l[2]) * 45.0 - l[3] * 4.5) * dt
+	l[2] += l[3] * dt
+	return Vector4(l[0], 0.05 + 0.22 * hard + minf(absf(spin.y) * 0.03, 0.2), l[2], -1.0)
+
 func _step(p: Person, v: float, dt: float, swing: float, arms: float) -> void:
 	if daily and not daily.rings.is_empty():
 		p.dir = daily.around(p, p.dir)
 	p.pos += p.dir * v * dt
-	p.phase += v * dt * lerpf(3.9, 2.9, clampf(v * 0.25 - 0.4, 0.0, 1.0))      # longer steps when it runs
+	p.phase += gait(v, p.swing, p.node.scale.x) * dt
+	p.goes = true
 	_show(p, swing, arms)
 
 func _show(p: Person, swing: float, arms: float) -> void:
@@ -734,7 +758,9 @@ func _show(p: Person, swing: float, arms: float) -> void:
 	p.lean = lerpf(p.lean, clampf(by * 0.35, -0.16, 0.16) * p.swing, 0.12)      # into the bend
 	p.node.rotation = Vector3(clampf((p.swing - swing) * 0.22, -0.16, 0.16), p.node.rotation.y + by * 0.16, p.lean)
 	p.node.scale = Vector3.ONE * s
-	p.node.set_instance_shader_parameter("pose", Vector4(p.phase, p.swing, p.arms, 0.0))
+	p.stays = move_toward(p.stays, 0.0 if p.goes else 1.0, 0.12)      # who stands lifts his feet, but puts them down where they were
+	p.goes = false
+	p.node.set_instance_shader_parameter("pose", Vector4(fposmod(p.phase, TAU * 20.0), p.swing + 4.0 * roundf(p.stays * 50.0), p.arms, 0.0))
 
 ## Looks at the ground at `at`: 0 fine, 1 no way through, 2 knocked over by something moving.
 func _ground(p: Person, at: Vector3) -> int:
@@ -884,7 +910,8 @@ func _fly(p: Person) -> void:
 	p.high = maxf(p.high, t.origin.y)
 	var b := t.basis.orthonormalized()
 	p.node.global_transform = Transform3D(b.scaled(Vector3.ONE * p.node.scale.x), t.origin - b.y * 0.85)
-	p.node.set_instance_shader_parameter("pose", Vector4(p.phase, 0.9, 0.6, 0.0))      # arms and legs flail
+	Matter.sail(p.body, p.body.linear_velocity.length(), Matter.of(p.body).behind)
+	p.node.set_instance_shader_parameter("pose", limp(p.loose, b, p.body.linear_velocity, p.body.angular_velocity, 1.0 / 60.0))
 	if t.origin.y < City.SEA_Y - 0.2 and Land.shore(t.origin.x, t.origin.z) > 6.0:
 		p.body.queue_free()
 		p.body = null

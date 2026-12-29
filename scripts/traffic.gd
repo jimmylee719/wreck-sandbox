@@ -32,6 +32,7 @@ class Car:
 	var jam := false             # the queue ahead is stuck for good, not waiting for a light
 	var nerve := randf_range(3.0, 8.0)
 	var still := 0.0             # seconds spent standing
+	var hit_on: RigidBody3D      # it has run into this, and minds it from now on, however flat it lies
 	var shocked := 0.0           # seconds the driver stays on the brake
 	var left := false            # will turn left at the crossing
 	var go := false              # and has a gap in the oncoming traffic
@@ -1039,6 +1040,8 @@ func shoo(c: Car, gently := false) -> void:
 
 func _can_turn(c: Car) -> bool:
 	var other := c.pos - right(c.dir) * LANE * 2.0
+	if is_instance_valid(c.hit_on) and c.boxed < 2 and c.hit_on.global_position.distance_to(c.pos) < 5.5:      # back first: its nose would sweep it along
+		return false
 	for k: float in [-2.0, 0.0, 2.0, 4.0]:      # not into a pillar of the railway
 		if Railway.blocked(c.pos.x - right(c.dir).x * LANE + c.dir.x * k, c.pos.z - right(c.dir).z * LANE + c.dir.z * k, 1.2):
 			return false
@@ -1109,6 +1112,13 @@ func _look(c: Car, messy: bool) -> void:
 			var a := rel.dot(c.dir)
 			if a > 1.0 and a < sight and absf(rel.dot(r)) < 1.9 and p.on_ground():
 				_near(c, a - 3.4, "people")
+	if is_instance_valid(c.hit_on):
+		var rel := c.hit_on.global_position - c.pos
+		var a := rel.dot(c.dir)
+		if a > 0.0 and a < sight and absf(rel.dot(r)) < 1.7:
+			_near(c, maxf(a - 3.8, 0.0), "rubble")
+		elif rel.length() > 30.0:
+			c.hit_on = null
 	if not messy:
 		return
 	var far := minf(sight, c.gap + 3.0)

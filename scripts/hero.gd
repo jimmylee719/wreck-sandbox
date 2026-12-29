@@ -8,8 +8,8 @@ signal moved_in(kind: String)
 
 const WALK := 3.4
 const RUN := 8.2
-const LEAP := 6.6
-const PULL := 15.0
+const LEAP := 4.7                # a good metre high
+const PULL := Matter.G           # nobody falls faster than the stone beside them
 const TALL := 1.5
 const FACE := -0.135
 const FLEET := ["sedan", "flyer", "police", "fire", "moto", "bicycle", "bus", "tractor", "digger", "dozer", "semi", "scooter", "ambulance", "combine", "roller"]
@@ -144,6 +144,7 @@ func enter() -> void:
 	_face = yaw
 	pitch = -0.25
 	_told = 14.0
+	if scene.slow: scene.do("slow")      # the space bar jumps from now on: nobody would find the way out of slow motion
 	scene.tv = false
 	scene._chase = null
 	if not _scripted(): Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -350,7 +351,7 @@ func _walk(dt: float) -> void:
 		_air = 0.0
 	else:
 		_air += dt
-		velocity.y -= PULL * dt * (1.0 if velocity.y > 0.0 else 1.25)
+		velocity.y -= PULL * dt
 	_fall = -velocity.y
 	if jump and _air < 0.12 and velocity.y < 2.0:
 		velocity.y = LEAP
@@ -362,7 +363,8 @@ func _walk(dt: float) -> void:
 		if state != FEET: return
 	if want.length() > 0.1: _face = lerp_angle(_face, atan2(-want.x, -want.z), minf(dt * 11.0, 1.0))
 	var go := Vector2(velocity.x, velocity.z).length()
-	_phase += go * dt * (2.7 if run else 3.6)
+	_phase += People.gait(go, _swing, 0.88) * dt
+	_stays = move_toward(_stays, 0.0 if go > 0.3 else 1.0, dt * 8.0)
 	_wave = maxf(_wave - dt, 0.0)
 	# it leans against what speeds it up or slows it down, and into the bend
 	var push := (Vector3(velocity.x, 0, velocity.z) - _was_v) / dt
@@ -418,9 +420,11 @@ func _step(want: Vector3, dt: float) -> void:
 func _show(swing: float, arms: float, sit := 0.0) -> void:
 	_swing = lerpf(_swing, swing, 0.22)
 	_arms = lerpf(_arms, arms, 0.25)
-	_look.set_instance_shader_parameter("pose", Vector4(_phase, _swing, _arms, sit))
+	_look.set_instance_shader_parameter("pose", Vector4(fposmod(_phase, TAU * 20.0), _swing + 4.0 * roundf(_stays * 50.0), _arms, sit))
 
 var _swing := 0.0
+var _stays := 1.0
+var _loose := [0.0, 0.0, 0.0, 0.0]
 var _arms := 0.0
 var _was_v := Vector3.ZERO
 var _tip := Vector2.ZERO
@@ -429,8 +433,8 @@ var _dip := 0.0
 func _lands(v: float) -> void:
 	_dip = clampf(v * 0.028, 0.0, 0.34)      # the knees give
 	if v > 6.0: scene.fx.puff(global_position + Vector3(0, 0.1, 0), clampf(v * 0.06, 0.3, 1.2), 5)
-	if v > 30.0: _patch_up("Ouch! The doctor has put a plaster on it. Off you go")
-	elif v > 17.0: tumble(Vector3(velocity.x * 0.7, v * 0.28, velocity.z * 0.7))
+	if v > 22.0: _patch_up("Ouch! The doctor has put a plaster on it. Off you go")
+	elif v > 12.5: tumble(Vector3(velocity.x * 0.7, v * 0.28, velocity.z * 0.7))
 
 # ---------------------------------------------------------------- bowled over
 
@@ -448,7 +452,7 @@ func _tumble(dt: float, deep: float) -> void:
 	move_and_slide()
 	if get_slide_collision_count() > 0:
 		var n := get_slide_collision(0).get_normal()
-		if v.dot(n) < -31.0:
+		if v.dot(n) < -23.0:
 			_patch_up("Ouch! The doctor has put a plaster on it. Off you go")
 			return
 		velocity = v.bounce(n) * 0.38 if v.dot(n) < -2.5 else velocity * (1.0 - minf(dt * 4.0, 1.0))
@@ -456,8 +460,7 @@ func _tumble(dt: float, deep: float) -> void:
 		if v.dot(n) < -3.5: scene.fx.puff(global_position, 0.6, 4)
 	_look.position = Vector3(0, 0.62, 0) - _look.basis.y.normalized() * 0.75
 	if _spin.length() > 0.01: _look.basis = (Basis(_spin.normalized(), _spin.length() * dt) * _look.basis.orthonormalized()).scaled(Vector3.ONE * 0.88)
-	_phase += dt * 14.0
-	_show(0.9, 0.6)
+	_look.set_instance_shader_parameter("pose", People.limp(_loose, _look.basis.orthonormalized(), velocity, _spin, dt))
 	if deep > 1.2:
 		state = SWIM
 		scene._sea_splash(global_position, 1.2)
@@ -779,9 +782,11 @@ func _hover(dt: float) -> void:
 	var want := ahead * (car.gas * (30.0 if car.gas > 0.0 else 9.0) * clampf(_hang * 0.4, 0.15, 1.0))
 	want.y = up * 9.0
 	if up == 0.0 and _hang < 1.2 and car.gas != 0.0: want.y = 1.6      # off the ground when it sets out
-	if up < 0.0: want.y = -minf(9.0, 0.7 + _hang * 0.9)
+	if up < 0.0: want.y = -minf(9.0, 0.6 + maxf(_hang, 0.0) * 0.6)      # slower and slower on the way down
 	if p.y > 170.0: want.y = minf(want.y, (170.0 - p.y))
-	var push := ((want - b.linear_velocity) * 1.7).limit_length(11.0)
+	var off := (want - b.linear_velocity) * 1.7
+	if up < 0.0: off.y *= 1.8
+	var push := off.limit_length(14.0 if up < 0.0 else 11.0)
 	b.apply_central_force((push + Vector3.UP * 9.8) * b.mass)
 	var here := push.rotated(Vector3.UP, -yaw_of(b))
 	_lean = _lean.lerp(Vector2(clampf(here.z * 0.045 - car.speed * 0.005, -0.38, 0.3), -car.angle * clampf(absf(car.speed) * 0.05, 0.12, 0.85)), 1.0 - exp(-4.0 * dt))

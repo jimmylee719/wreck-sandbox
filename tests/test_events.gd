@@ -34,7 +34,7 @@ func rats() -> void:
 	await seconds(3)
 	c.events.start(Events.RATS, Vector3(34, 0, 4))
 	var s: Swarm = c.events.swarm
-	check("a thousand of them", s.many == 1000 and is_equal_approx(s.health, 1000.0))
+	check("a hundred of them", s.many == 100 and is_equal_approx(s.health, 100.0))
 	var slow := 0
 	for i in 60 * 12:
 		await physics_frame
@@ -47,12 +47,15 @@ func rats() -> void:
 			about += 1
 			far = maxf(far, s._pos[i].distance_to(s.at))
 			wall += 1 if City.building_at(s._pos[i].x, s._pos[i].z, -0.3) != null else 0
-	check("they pour out and spread", about > 400 and far > 25.0, "%d about, up to %.0f m, worst tick %d ms" % [about, far, slow])
+	check("they pour out and spread", about > 40 and far > 25.0, "%d about, up to %.0f m, worst tick %d ms" % [about, far, slow])
 	check("none runs through a wall", wall < 8, "%d" % wall)
 	var ran: int = c.people.list.reduce(func(n, p): return n + (1 if p.state == People.RUN else 0), 0)
 	check("people run from them", ran > 3, "%d run" % ran)
+	c.events.start(Events.RATS, Vector3(-34, 0, 60))
+	c.events.start(Events.RATS, Vector3(60, 0, -34))
+	check("one wave on top of the other", c.events.rats == s and s.many >= 280 and s.health > 220.0, "%d of them" % s.health)
 	await seconds(18)
-	check("the cats are out and catch some", c.events._cat.size() == Events.CATS and s.caught > 5, "%d caught" % s.caught)
+	check("the cats are out and catch some", c.events._cat.size() == Events.CATS and s.caught > 2, "%d caught" % s.caught)
 	await seconds(18)
 	check("the piper comes", c.events._piper != null)
 	var most := s.health
@@ -67,22 +70,27 @@ func aliens() -> void:
 	c.events.start(Events.ALIENS, Vector3(0, 0, 0))
 	await seconds(12)
 	var s: Swarm = c.events.swarm
-	check("something falls and they come out of it", s != null and s._state.count(Swarm.OUT) < 900, "%d still inside" % (s._state.count(Swarm.OUT) if s else -1))
+	check("something falls and they come out of it", s != null and s._state.count(Swarm.OUT) < 60, "%d still inside" % (s._state.count(Swarm.OUT) if s else -1))
 	await seconds(8)
 	var up := 0
 	for i in s.many:
 		up += 1 if s._state[i] in [Swarm.CLIMB, Swarm.ROOF] else 0
-	check("they climb the buildings", up > 20, "%d" % up)
+	check("they climb the buildings", up > 4, "%d" % up)
+	for i in 25:                 # a hundred need longer to catch somebody than a thousand did
+		if s.bumped > 0: break
+		await seconds(1)
 	check("they knock people over", s.bumped > 0, "%d" % s.bumped)
 	await seconds(25)
 	check("the army is there", c.war.count() > 0, "%d vehicles" % c.war.count())
 	var was := s.health
 	await seconds(50)
+	var all_gone := not is_instance_valid(s)      # the last of them has gone home
+	var left := 0.0 if all_gone else s.health
 	var up2 := 0
-	for i in s.many:
+	for i in 0 if all_gone else s.many:
 		up2 += 1 if s._state[i] == Swarm.LEAVE and s._time[i] < 5.0 else 0
-	check("those who have had enough float home in a bubble", up2 > 0 or s.health < was, "%d in the air" % up2)
-	check("and gets the better of them", s.health < was - 40.0 and s.health < 950.0, "%.0f -> %.0f" % [was, s.health])
+	check("those who have had enough float home in a bubble", up2 > 0 or left < was, "%d in the air" % up2)
+	check("and gets the better of them", left < was - 4.0 and left < 95.0, "%.0f -> %.0f" % [was, left])
 
 func fun() -> void:
 	await seconds(3)

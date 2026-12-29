@@ -111,7 +111,7 @@ static func _blast_materials(r: float) -> Array:
 	pm.spread = 34.0
 	pm.initial_velocity_min = 5.0 + r
 	pm.initial_velocity_max = 13.0 + r * 2.1
-	pm.gravity = Vector3(0, -14, 0)
+	pm.gravity = Vector3(0, -Matter.G, 0)
 	pm.angle_max = 360.0
 	pm.angular_velocity_min = -500.0
 	pm.angular_velocity_max = 500.0

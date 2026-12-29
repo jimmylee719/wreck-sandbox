@@ -52,6 +52,9 @@ class Unit:
 	var give_to := Vector3.ZERO
 	var bend := Vector3.ZERO             # goes round somebody this way for a while
 	var bend_for := 0.0
+	var goal := Vector3.INF      # roadworks.gd: where it is driving to, by which corners it has been, and which is next
+	var corner := Vector3.INF
+	var been: Array[Vector3] = []
 	var s0 := 0.0
 	var swing := 0.0                     # its front axle is this much further over than the back one
 	var load := 0

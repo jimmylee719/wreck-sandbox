@@ -36,6 +36,7 @@ const LOAD := {"sedan": 1.5, "hatch": 1.2, "taxi": 1.7, "sport": 1.4, "pickup": 
 	"digger": 22.0, "dozer": 20.0, "roller": 12.0, "paver": 17.0, "marker": 3.0, "forklift": 4.5, "dumper": 19.0, "mixer": 26.0, "pump": 28.0, "flyer": 1.3}
 const WATER := 1.0
 const G := 9.8
+const QUICK := 16.0              # metres per second: more than a quarter of a metre in one tick
 const LIGHTEST := 0.04           # below that the solver gets restless
 const USUAL := 0.27              # tonnes behind each square metre that meets the blast: a car
 
@@ -61,7 +62,7 @@ static func make(b: RigidBody3D, what: String, mass := 0.0) -> Stuff:
 	_finish(b, s, real)
 	b.physics_material_override = _grips(what)
 	b.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
-	b.linear_damp = drag(s.behind)
+	b.linear_damp = 0.0
 	return s
 
 ## What a body is made of; one that nobody has told counts by its weight.
@@ -128,20 +129,41 @@ static func _grips(what: String) -> PhysicsMaterial:
 		_pm[what] = m
 	return _pm[what]
 
-## Damping that lets it fall as fast as the air allows (thicker air than ours, so that one sees it):
-## a concrete slab 110 m/s, a sheet of tin 16, a cushion 12.
-static func drag(behind: float) -> float:
-	return clampf(G / sqrt(7400.0 * maxf(behind, 0.0001)), 0.05, 2.5)
+## The fastest it can fall: there the air holds it up (thicker air than ours, so that one sees it).
+## A concrete slab 110 m/s, a sheet of tin 16, a cushion 12.
+static func top(behind: float) -> float:
+	return sqrt(7400.0 * maxf(behind, 0.0001))
 
-## A piece of a building that has come off: it keeps the weight its plan gave it.
-static func air(b: RigidBody3D, size: Vector3) -> void:
+## The air pushes back with the square of the speed: hardly at all on what is slow or heavy. Called while something flies.
+## What is fast is looked at along its whole way, or it would be through the wall between two ticks.
+static func sail(b: RigidBody3D, speed: float, behind: float) -> void:
+	if b.has_meta("own_air"):        # the big wheel looks after itself
+		return
+	var damp := minf(G * speed / (7400.0 * maxf(behind, 0.0001)), 6.0) if speed > 2.0 else 0.0
+	if absf(damp - b.linear_damp) > 0.004:
+		b.linear_damp = damp
+	if speed > QUICK:
+		look_ahead(b)
+	elif b.continuous_cd and b.has_meta("quick"):      # whoever has it switched on for good keeps it
+		b.continuous_cd = false
+		b.remove_meta("quick")
+
+## From now on until it is slow again nothing gets past it unseen.
+static func look_ahead(b: RigidBody3D) -> void:
+	if not b.continuous_cd:
+		b.continuous_cd = true
+		b.set_meta("quick", true)
+
+## A piece of a building that has come off: it keeps the weight its plan gave it. Returns the tonnes behind each square metre.
+static func air(b: RigidBody3D, size: Vector3) -> float:
 	b.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
-	b.linear_damp = drag(b.mass * 3.0 / maxf(size.x * size.y + size.y * size.z + size.z * size.x, 0.01))
+	b.linear_damp = 0.0
+	return b.mass * 3.0 / maxf(size.x * size.y + size.y * size.z + size.z * size.x, 0.01)
 
 ## Metres per second when it arrives from `height` metres up.
 static func arrives(height: float, behind: float) -> float:
-	var top := G / drag(behind)
-	return top * sqrt(1.0 - exp(-2.0 * G * maxf(height, 0.0) / (top * top)))
+	var most := top(behind)
+	return most * sqrt(1.0 - exp(-2.0 * G * maxf(height, 0.0) / (most * most)))
 
 ## How much of a push it takes up, a car being 1: a sheet of tin more than twice as much, a block of stone a third.
 static func yields(b: RigidBody3D) -> float:

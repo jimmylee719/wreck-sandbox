@@ -117,7 +117,7 @@ func _clear(a: Vector3, b: Vector3, ground := false) -> bool:
 	return true
 
 ## Where to go first when a house stands between: round by the street.
-func _round(a: Vector3, b: Vector3) -> Vector3:
+func _round(a: Vector3, b: Vector3, been: Array[Vector3] = []) -> Vector3:
 	if _clear(a, b):
 		return b
 	var x := City.crossing_at(a)
@@ -126,13 +126,35 @@ func _round(a: Vector3, b: Vector3) -> Vector3:
 	var least := INF
 	for q: Vector3 in [x, y, Vector3(x.x, 0, a.z), Vector3(a.x, 0, x.z), Vector3(y.x, 0, b.z), Vector3(b.x, 0, y.z), Vector3(a.x, 0, b.z), Vector3(b.x, 0, a.z)]:
 		var far := a.distance_to(q)
-		if far < 0.3 or not _clear(a, q):
+		if far < 0.3 or not _clear(a, q) or been.any(func(o): return o.distance_to(q) < 0.6):
 			continue
 		far += q.distance_to(b) + (0.0 if _clear(q, b) else 60.0)
 		if far < least:
 			least = far
 			best = q
 	return best
+
+## The same for somebody on the way: it goes on to the corner it has chosen, and not back to one it has been at.
+## Choosing anew at every step it would turn round for ever between two that are equally far.
+func _corner(u: Squad.Unit, a: Vector3, b: Vector3) -> Vector3:
+	if u.goal.distance_to(b) > 2.0:
+		u.been.clear()
+		u.corner = Vector3.INF
+	u.goal = b
+	if _clear(a, b):
+		u.corner = Vector3.INF
+		return b
+	if u.corner != Vector3.INF:
+		if a.distance_to(u.corner) < 0.3:
+			u.been.append(u.corner)
+			if u.been.size() > 3: u.been.pop_front()
+		elif _clear(a, u.corner):
+			return u.corner
+	u.corner = _round(a, b, u.been)
+	if u.corner == b:            # no way that it has not been: once more from the beginning
+		u.been.clear()
+		u.corner = _round(a, b)
+	return u.corner
 
 ## Which way it can go that wants to go along `d`: straight on, round whoever stands there, or not at all. Whoever is in the
 ## way and can move makes room.
@@ -188,7 +210,7 @@ func drive(u: Squad.Unit, to: Vector3, k: float, v: float, face := Vector3.ZERO,
 	if u.give > 0.0:             # repair.gd moves it just now
 		return false
 	var end := to
-	to = _round(Vector3(u.pos.x, 0, u.pos.z), Vector3(to.x, 0, to.z))
+	to = _corner(u, Vector3(u.pos.x, 0, u.pos.z), Vector3(to.x, 0, to.z))
 	if to.distance_to(Vector3(end.x, 0, end.z)) > 0.1:
 		face = Vector3.ZERO
 	var d := to - u.pos

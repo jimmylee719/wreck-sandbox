@@ -3,17 +3,19 @@ extends Node3D
 ## Things to let loose on the city without breaking anything oneself (C31). How the people cope is up to them.
 
 const LIST := [                  # name, what it does
-	["1000 rats", "They come out of the sewer. The city tries cats, then a piper."],
-	["1000 aliens", "Something falls from the sky, and it is not alone."],
+	["100 rats", "They come out of the sewer. The city tries cats, then a piper."],
+	["100 aliens", "Something falls from the sky, and it is not alone. More than one lands if you like."],
 	["Money rain", "A plane drops bank notes. Watch what people do."],
 	["Fireworks", "A big show. People stop and look up."],
 	["Meteor shower", "Burning rocks all over the district."]]
 enum { RATS, ALIENS, MONEY, SHOW, METEORS }
-const CATS := 36
+const CATS := 12
 const NOTES := 420
 
 var scene: Node3D
-var swarm: Swarm
+var rats: Swarm
+var aliens: Swarm
+var swarm: Swarm                 # the one that came last
 var _cats: MultiMesh
 var _cat: Array = []             # [where, which way, rat it is after, pause]
 var _piper: Node3D
@@ -33,26 +35,28 @@ var _t := 0.0
 func start(which: int, at: Vector3) -> void:
 	at.y = City.height(at.x, at.z)
 	match which:
-		RATS, ALIENS:
-			if is_instance_valid(swarm) and swarm.alive():
-				scene.response.say(Lang.t("One plague at a time!"), "", 0.0)
-				return
-			if which == RATS:
-				_plague(at)
-			else:
-				_landing(at)
+		RATS: _plague(at)
+		ALIENS: _landing(at)
 		MONEY: _money(at)
 		SHOW: _show(at)
 		METEORS: _meteors(at)
 
 func _begin(kind: int, at: Vector3) -> void:
-	swarm = Swarm.new()
-	swarm.scene = scene
-	swarm.kind = kind
-	swarm.at = at
-	add_child(swarm)
-	swarm.start()
-	swarm.over.connect(_over)
+	var s := rats if kind == Swarm.RATS else aliens
+	if not is_instance_valid(s) or not s.alive():
+		s = Swarm.new()
+		s.scene = scene
+		s.kind = kind
+		add_child(s)
+		s.start()
+		s.over.connect(_over)
+		if kind == Swarm.RATS: rats = s
+		else:
+			aliens = s
+			scene.war.add(s)
+	swarm = s
+	if s.pour(at) == 0:
+		scene.response.say(Lang.t("There is no room for any more of them!"), "", 0.0)
 
 func _over(s: Swarm) -> void:
 	if s.kind == Swarm.RATS:
@@ -66,8 +70,10 @@ func _over(s: Swarm) -> void:
 func _plague(at: Vector3) -> void:
 	scene.fx.puff(at + Vector3(0, 0.5, 0), 1.6, 14, true)
 	scene.sfx.play("collapse_rumble", at, -6.0, 1.4, 0.1)
+	var more := is_instance_valid(rats) and rats.alive()
 	_begin(Swarm.RATS, at)
-	scene.response.say(Lang.f("Rats! Thousands of them pour out of the sewer at %s", [Lang.place(at)]), "", 0.0)
+	if more: return
+	scene.response.say(Lang.f("Rats! A hundred of them pour out of the sewer at %s", [Lang.place(at)]), "", 0.0)
 	_cat.clear()
 	if _piper:
 		_piper.queue_free()
@@ -102,7 +108,7 @@ func _send_cats() -> void:
 		mi.custom_aabb = AABB(Vector3(-1200, -20, -1200), Vector3(2400, 60, 2400))
 		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		add_child(mi)
-	var m := City.crossing_at(swarm.middle()) + Vector3(City.BLOCK, 0, 0)
+	var m := City.crossing_at(rats.middle()) + Vector3(City.BLOCK, 0, 0)
 	for i in CATS:
 		var a := i * 2.4
 		_cat.append([m + Vector3(cos(a), 0, sin(a)) * randf_range(1, 7), Vector3.LEFT, -1, randf()])
@@ -110,20 +116,20 @@ func _send_cats() -> void:
 	scene.response.say(Lang.t("The city lets the cats out"), "", 0.0)
 
 func _hunt(dt: float) -> void:
-	var on := is_instance_valid(swarm) and swarm.kind == Swarm.RATS and swarm.alive()
+	var on := is_instance_valid(rats) and rats.alive()
 	for i in _cat.size():
 		var c: Array = _cat[i]
 		c[3] -= dt
 		var v := 0.0
 		if c[3] < 0.0 and on:
-			if c[2] < 0 or swarm._state[c[2]] != Swarm.RUN:
-				c[2] = swarm.nearest(c[0], 60.0) if (Engine.get_physics_frames() + i) % 9 == 0 else -1
+			if c[2] < 0 or rats._state[c[2]] != Swarm.RUN:
+				c[2] = rats.nearest(c[0], 60.0) if (Engine.get_physics_frames() + i) % 9 == 0 else -1
 			if c[2] >= 0:
-				var to: Vector3 = swarm._pos[c[2]] - c[0]
+				var to: Vector3 = rats._pos[c[2]] - c[0]
 				to.y = 0.0
 				if to.length() < 0.8:
-					swarm._send(c[2])      # back into its hole
-					swarm.caught += 1
+					rats._send(c[2])      # back into its hole
+					rats.caught += 1
 					c[2] = -1
 					c[3] = randf_range(0.5, 2.0)      # pleased with itself
 				else:
@@ -136,19 +142,19 @@ func _hunt(dt: float) -> void:
 			if City.building_at(q.x, q.z, 0.3) != null:
 				c[1] = c[1].rotated(Vector3.UP, 0.5 if i % 2 else -0.5)
 			else:
-				c[0] = Vector3(q.x, swarm._floor(q) if on else City.height(q.x, q.z), q.z)
+				c[0] = Vector3(q.x, rats._floor(q) if on else City.height(q.x, q.z), q.z)
 		var d: Color = _cats.get_instance_custom_data(i)
 		d.r += v * dt * 5.5
 		d.g = 1.0 if v > 0.0 else 0.0
 		_cats.set_instance_custom_data(i, d)
 		_cats.set_instance_transform(i, Transform3D(Basis.looking_at(c[1]).scaled(Vector3.ONE * 1.3), c[0]))
-	if not on and not _cat.is_empty() and not is_instance_valid(swarm):
+	if not on and not _cat.is_empty() and not is_instance_valid(rats):
 		_cat.clear()
 		_cats.visible_instance_count = 0
 
 ## A van with loudspeakers and coloured stripes; all the rats follow the tune. It drives down to the sea.
 func _send_piper() -> void:
-	var from := swarm.middle()
+	var from := rats.middle()
 	var a := City.crossing_at(from)
 	var best := Vector3.INF
 	for i in 32:                 # the nearest piece of open coast
@@ -193,7 +199,7 @@ func _send_piper() -> void:
 	scene.response.say(Lang.t("A piper offers his help: his van leads the rats to the sea for a swim"), "", 0.0)
 
 func _lead(dt: float) -> void:
-	var on := is_instance_valid(swarm) and swarm.alive()
+	var on := is_instance_valid(rats) and rats.alive()
 	_tune -= dt
 	if _tune < 0.0 and on:
 		_tune = [0.28, 0.28, 0.56, 0.28][int(_t * 3.0) % 4]
@@ -204,11 +210,11 @@ func _lead(dt: float) -> void:
 		return
 	var speed := 5.0
 	if on:                       # not faster than they can follow
-		var far := swarm.middle().distance_to(_piper.position)
+		var far := rats.middle().distance_to(_piper.position)
 		speed = 1.2 if far > 45.0 else 5.0
-		swarm.lead = _piper.position
+		rats.lead = _piper.position
 	if _way.is_empty():
-		swarm.lead = _piper.position + (_piper.position - City.crossing_at(_piper.position)).normalized() * 30.0      # into the water
+		rats.lead = _piper.position + (_piper.position - City.crossing_at(_piper.position)).normalized() * 30.0      # into the water
 		return
 	var to := _way[0] - _piper.position
 	to.y = 0.0
@@ -229,7 +235,6 @@ func _landing(at: Vector3) -> void:
 		scene.detonate(at, 6.0)
 		get_tree().create_timer(1.6, false, true).timeout.connect(func():
 			_begin(Swarm.ALIENS, at + Vector3(0, -2.0, 0))
-			scene.war.add(swarm)
 			scene.response.trouble(at, 6.0, 12.0)
 			scene.response.say(Lang.f("Creatures from space swarm through %s!", [Lang.place(at)]), "", 0.0)))
 
@@ -378,7 +383,7 @@ func _launch(dt: float) -> void:
 				p.time = 6.0
 	for i in range(_rockets.size() - 1, -1, -1):
 		var r: Array = _rockets[i]
-		r[1] += Vector3(0, -14.0, 0) * dt
+		r[1] += Vector3(0, -Matter.G, 0) * dt
 		r[0].position += r[1] * dt
 		r[2] -= dt
 		if r[2] < 0.0:
@@ -433,10 +438,10 @@ func _burst(at: Vector3, col: Color) -> void:
 
 func _physics_process(dt: float) -> void:
 	_t += dt
-	if is_instance_valid(swarm) and swarm.kind == Swarm.RATS and swarm.alive():
-		if swarm.age > 16.0 and _cat.is_empty():
+	if is_instance_valid(rats) and rats.alive():
+		if rats.age > 16.0 and _cat.is_empty():
 			_send_cats()
-		if swarm.age > 42.0 and _piper == null:
+		if rats.age > 42.0 and _piper == null:
 			_send_piper()
 	if not _cat.is_empty():
 		_hunt(dt)

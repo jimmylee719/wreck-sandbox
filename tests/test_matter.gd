@@ -31,6 +31,11 @@ func thing(on: Node, size: Vector3, what: String, at: Vector3, mass := 0.0) -> R
 	on.add_child(b)
 	return b
 
+## What forces.gd does in the city for everything that flies.
+func air(w: Node) -> void:
+	for b in w.get_children():
+		if b is RigidBody3D: Matter.sail(b, b.linear_velocity.length(), Matter.of(b).behind)
+
 func bare() -> void:
 	var w := Node3D.new()
 	root.add_child(w)
@@ -51,6 +56,7 @@ func bare() -> void:
 	check("twice as thick is twice as heavy", absf(fat.mass - slab.mass * 2.0) < 0.05 and Matter.of(fat).behind > Matter.of(slab).behind * 1.5 and Matter.yields(fat) < Matter.yields(slab), "%.1f t" % fat.mass)
 	var down := {}
 	for i in 60 * 25:
+		air(w)
 		await physics_frame
 		for b in [slab, thin, cube, pad]:
 			if not down.has(b) and b.position.y < 1.2: down[b] = i / 60.0
@@ -65,7 +71,9 @@ func bare() -> void:
 		list.append([k[0], b])
 	await physics_frame
 	for q in list: Matter.push(q[1], Vector3(0.7, 0.7, 0), 12.0)
-	for i in 60 * 6: await physics_frame
+	for i in 60 * 6:
+		air(w)
+		await physics_frame
 	for q in list: far[q[0]] = q[1].position.x + 60.0
 	check("a blast throws the light ones further", far["car"] > far["concrete"] and far["concrete"] > far["stone"], str(far))
 	var ball := thing(w, Vector3(0.6, 0.6, 0.6), "rubber", Vector3(60, 8, 0))

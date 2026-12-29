@@ -8,7 +8,7 @@ const RINGS := 17
 const GAP := 5.4                 # from ring to ring
 const DEEP := -15.0              # it travels this far below the street
 const FAST := 24.0
-const G := 15.0
+const G := Matter.G
 
 var _pos := Vector3.ZERO         # the head
 var _vel := Vector3.ZERO
