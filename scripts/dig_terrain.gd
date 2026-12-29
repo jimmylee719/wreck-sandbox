@@ -37,6 +37,8 @@ var _job := {}
 var _task := -1
 var _noise := FastNoiseLite.new()
 var _burns: Array[Vector4] = []
+var _marks: Array[Vector4] = []  # to each of them: how far the road is cracked, a number of its own, which way it is drawn out, how much
+var last_how := {}               # what kind of blast made the hole `carved` is telling about
 
 var _cover: ImageTexture
 
@@ -129,8 +131,45 @@ func busy() -> bool:
 	return _task != -1 or not _queue.is_empty()
 
 ## `quiet`: no blast, just earth that comes away (nothing reacts to it, no soot).
-func carve(center: Vector3, radius: float, quiet := false) -> void:
-	_queue.append([center, radius, quiet])
+## `how`: what made it. "shape": dish (goes off on touching the ground), funnel (goes off below it), burrow (deep down, the
+## road stays on top for a moment), gouge (comes in low), scorch (burns, hardly digs); "along": the way it was flying.
+func carve(center: Vector3, radius: float, quiet := false, how := {}) -> void:
+	if not quiet:
+		how = how.duplicate()
+		how.seed = randi() % 1000
+	_queue.append([center, radius, quiet, null, null, how])
+
+## How far a blast reaches each way round (1: as far as its radius): the ground never gives way the same on all sides.
+const ROUND := 64
+static func lobes(n: int, rough: float) -> PackedFloat32Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = n * 7919 + 17
+	var waves := []
+	for k: Array in [[1, 0.09], [2, 0.13], [3, 0.12], [5, 0.08], [8, 0.05], [13, 0.035]]:
+		waves.append([k[0], k[1] * rough * rng.randf_range(0.5, 1.2), rng.randf() * TAU])
+	var out := PackedFloat32Array()
+	for i in ROUND:
+		var v := 1.0
+		for w in waves:
+			v += w[1] * cos(i * TAU / ROUND * w[0] + w[2])
+		out.append(clampf(v, 0.62, 1.34))
+	return out
+
+static func _lobe(l: PackedFloat32Array, a: float) -> float:
+	var u := fposmod(a / TAU, 1.0) * ROUND
+	var i := int(u)
+	return lerpf(l[i % ROUND], l[(i + 1) % ROUND], u - i)
+
+## Metres from `c` to the edge of the hole that way, a metre below the street.
+func edge(c: Vector3, a: float, most: float) -> float:
+	var d := Vector3(cos(a), 0, sin(a))
+	var h := 0.5
+	while h < most:
+		var p := c + d * h
+		if solid_at(Vector3(p.x, City.height(p.x, p.z) - 1.0, p.z)):
+			break
+		h += 0.5
+	return h
 
 ## Puts the ground back as it was, up to height `level` (below the street), within `radius`. At 0 the street is whole again.
 func fill(center: Vector3, radius: float, level: float) -> void:
@@ -147,14 +186,20 @@ func slump(center: Vector3, r: float) -> void:
 
 ## The soot of old blasts is gone from here.
 func scrub(c: Vector3, r: float) -> void:
-	_burns = _burns.filter(func(b): return Vector2(b.x - c.x, b.z - c.z).length() > r)
+	for i in range(_burns.size() - 1, -1, -1):
+		if Vector2(_burns[i].x - c.x, _burns[i].z - c.z).length() <= r:
+			_burns.remove_at(i)
+			_marks.remove_at(i)
 	_show_burns()
 
 func _show_burns() -> void:
 	var b := _burns.duplicate()
 	while b.size() < 16:
 		b.append(Vector4(0, 999, 0, 1))
+	var m := _marks.duplicate()
+	m.resize(16)
 	mat.set_shader_parameter("burn", b)
+	mat.set_shader_parameter("burn_mark", m)
 
 func _process(_dt: float) -> void:
 	if _task != -1 and WorkerThreadPool.is_task_completed(_task):
@@ -184,9 +229,13 @@ func _process(_dt: float) -> void:
 				slumped.emit(Vector3(c[0].x, City.height(c[0].x, c[0].z), c[0].z), c[1])
 			if c[2]:
 				continue
-			_burns.append(Vector4(c[0].x, c[0].y, c[0].z, c[1]))
+			last_how = c[5]
+			var way: Vector3 = last_how.get("along", Vector3.ZERO)
+			_burns.append(Vector4(c[0].x, c[0].y, c[0].z, c[1] * last_how.get("soot", 1.0)))
+			_marks.append(Vector4(last_how.get("crack", 1.0), last_how.seed, atan2(way.z, way.x), last_how.get("stretch", 1.0)))
 			if _burns.size() > 16:
 				_burns.pop_front()
+				_marks.pop_front()
 			_show_burns()
 			carved.emit(c[0], c[1])
 	if _task == -1 and not _queue.is_empty():
@@ -334,7 +383,7 @@ func _work(job: Dictionary) -> void:
 		elif c.size() == 5:
 			_slide(s, c[0], c[1], c[4], dirty)
 		else:
-			_cut(s, c[0], c[1], dirty)
+			_cut(s, c[0], c[1], c[5], dirty)
 	for c: Vector2i in dirty.keys():
 		if not s.has(c):
 			s[c] = _fresh_chunk(c)
@@ -378,9 +427,19 @@ func _put_back(s: Dictionary, at: Vector3, r: float, level: float, dirty: Dictio
 					if s.has(id + Vector2i(a, b)) or _dug.has(id + Vector2i(a, b)):
 						dirty[id + Vector2i(a, b)] = true
 
-func _cut(s: Dictionary, at: Vector3, r: float, dirty: Dictionary) -> void:
+func _cut(s: Dictionary, at: Vector3, r: float, how: Dictionary, dirty: Dictionary) -> void:
 	var c := at - Vector3(0, City.height(at.x, at.z), 0)
-	var reach := r * 1.75
+	var shape: String = how.get("shape", "")
+	var plain := not how.has("seed")         # a dug hole, not a blast
+	var way: Vector3 = how.get("along", Vector3.RIGHT)
+	var ax := Vector2(way.x, way.z).normalized()
+	var stretch: float = how.get("stretch", 1.0)
+	var ring := lobes(how.get("seed", 0), 0.0 if plain else (1.0 if shape != "scorch" else 1.8))
+	if not plain and shape != "scorch":
+		_break_out(s, c, r, ring)
+	var fling := lobes(how.get("seed", 0) + 1, 4.0)      # the earth flies out in tongues
+	var off: float = how.get("seed", 0) * 13.0
+	var reach := r * 1.75 * maxf(stretch, 1.0)
 	var lim := HALF - CHUNK
 	var x0 := clampi(floori(c.x - reach), -lim, lim)
 	var x1 := clampi(ceili(c.x + reach), -lim, lim)
@@ -388,6 +447,7 @@ func _cut(s: Dictionary, at: Vector3, r: float, dirty: Dictionary) -> void:
 	var z1 := clampi(ceili(c.z + reach), -lim, lim)
 	var c0 := chunk_of(x0, z0)
 	var c1 := chunk_of(x1, z1)
+	var cave := c.y - r * 0.56               # burrow: the middle of the hollow
 	for cx in range(c0.x, c1.x + 1):
 		for cz in range(c0.y, c1.y + 1):
 			var id := Vector2i(cx, cz)
@@ -399,26 +459,67 @@ func _cut(s: Dictionary, at: Vector3, r: float, dirty: Dictionary) -> void:
 				var z := float(oz + k)
 				for i in range(maxi(x0 - ox, 0), mini(x1 - ox, CHUNK - 1) + 1):
 					var x := float(ox + i)
-					var h := Vector2(x - c.x, z - c.z).length()
+					var q := Vector2(x - c.x, z - c.z)
+					var fore := q.dot(ax)
+					if stretch != 1.0:       # drawn out along the way it flew
+						q = ax * fore / stretch + ax.orthogonal() * q.dot(ax.orthogonal()) * sqrt(stretch)
+					var h := q.length()
+					var a := q.angle()
+					var lobe := _lobe(ring, a)
 					var col := i + CHUNK * k
-					if h < r * 1.35:
+					if h < r * 1.5:
 						changed = true
 						for j in range(1, NY):
 							var y := float(j + Y0)
-							var rr := r * (1.0 if y > ROCK_Y else 0.8)
-							var dy := (y - c.y) / DEPTH
-							if absf(dy) > rr * 1.3:
-								continue
-							var ay := absf(dy)
-							# steeper than a ball: near-upright walls that show the layers, flat bottom
-							var d := pow(h * h * h + ay * ay * ay, 0.3333) - rr * (1.0 + 0.34 * _noise.get_noise_3d(x, y * 1.6, z))
+							# the slab of the road breaks in plates, earth gives way easily, clay less, rock splits in steps
+							var soft := 1.0
+							if not plain:
+								if y > -1.0:
+									soft = 1.02 + 0.22 * _noise.get_noise_3d(floorf(x / 2.0) * 9.0, off, floorf(z / 2.0) * 9.0)
+								elif y < -5.6 and y > ROCK_Y:
+									soft = 0.95
+							if y <= ROCK_Y:
+								soft = 0.8 if plain else 0.8 + 0.16 * _noise.get_noise_3d(floorf(x / 2.0) * 7.0, floorf(y / 2.5) * 6.0 + off, floorf(z / 2.0) * 7.0)
+							var rr := r * soft * lobe
+							var d := INF
+							match shape:
+								"dish", "funnel":
+									var deep := r * (0.52 if shape == "dish" else 1.0)
+									var t := (c.y - y) / deep
+									if t > 1.3 or -t * deep > r:
+										continue
+									var w := rr * (1.12 if shape == "dish" else 1.0) * pow(maxf(1.0 - t, 0.0), 0.5 if shape == "dish" else 0.72) if t > 0.0 else rr
+									d = maxf((h - w * (1.0 + 0.22 * _noise.get_noise_3d(x + off, y * 1.6, z))) * 0.8, (c.y - deep) - y)
+								"burrow":
+									if absf(y - cave) < r * 0.95:
+										var v := absf(y - cave) / 0.82
+										d = pow(h * h * h + v * v * v, 0.3333) - rr * 0.66 * (1.0 + 0.3 * _noise.get_noise_3d(x + off, y * 1.6, z))
+									if y > cave and y < c.y + r:      # and the way it came in
+										d = minf(d, h - r * 0.2 * (1.0 + 0.5 * _noise.get_noise_3d(x, y * 2.0 + off, z)))
+								"gouge":      # shallow where it comes in, deepest where it stops
+									var deep := r * 0.62 * clampf(0.62 + fore / (r * stretch) * 0.45, 0.2, 1.0)
+									var t := (c.y - y) / deep
+									if t > 1.4 or -t * deep > r * 0.8:
+										continue
+									d = maxf((h - rr * sqrt(maxf(1.0 - t, 0.0)) * (1.0 + 0.2 * _noise.get_noise_3d(x + off, y * 1.6, z)) if t > 0.0 else h - rr) * 0.8, (c.y - deep) - y)
+								"scorch":     # the asphalt burns off in patches
+									if y > c.y + 1.5 or y < c.y - 2.5:
+										continue
+									d = maxf(h - rr, c.y - 0.45 * clampf(0.6 + 1.6 * _noise.get_noise_2d(x * 1.5 + off, z * 1.5), 0.0, 1.0) - y)
+								_:
+									var ay := absf((y - c.y) / DEPTH)
+									if ay > r * 1.3:
+										continue
+									# steeper than a ball: near-upright walls that show the layers, flat bottom
+									d = pow(h * h * h + ay * ay * ay, 0.3333) - rr * (1.0 + 0.34 * _noise.get_noise_3d(x, y * 1.6, z))
 							var n := col + CHUNK * CHUNK * j
 							if d < f[n]:
 								f[n] = d
 					# soil thrown out of the hole lies around it in a few heaps
-					if c.y < 1.5 and h > r * 0.85 and h < reach:
-						var u := (h - r * 0.85) / (reach - r * 0.85)
-						var hgt := r * 0.3 * sin(PI * pow(u, 0.6)) * (_noise.get_noise_2d(x * 1.7, z * 1.7 + 50.0) - 0.02)
+					if c.y < 1.5 and shape != "scorch" and shape != "burrow" and h > r * 0.85 and h < r * 1.75:
+						var u := (h - r * 0.85) / (r * 0.9)
+						var much := 0.3 if plain else 0.3 * (_lobe(fling, a) if shape != "gouge" else clampf(0.7 + fore / r * 0.6, 0.1, 1.7))
+						var hgt := r * much * sin(PI * pow(u, 0.6)) * (_noise.get_noise_2d(x * 1.7 + off, z * 1.7 + 50.0) - 0.02)
 						if hgt > 0.2 and f[col + CHUNK * CHUNK * (-1 - Y0)] > 0.0 and City.building_at(x, z, 0.3) == null:
 							changed = true
 							for j in range(-Y0 - 6, NY):
@@ -434,9 +535,32 @@ func _cut(s: Dictionary, at: Vector3, r: float, dirty: Dictionary) -> void:
 						if (a == 0 or (x0 - ox <= 1 if a < 0 else x1 - ox >= CHUNK - 2)) and (b == 0 or (z0 - oz <= 1 if b < 0 else z1 - oz >= CHUNK - 2)):
 							dirty[e] = true
 
+## A blast takes the easy way out: where only a thin wall is left to the next hole, it goes through.
+func _break_out(s: Dictionary, c: Vector3, r: float, ring: PackedFloat32Array) -> void:
+	var seen := {}
+	var y := clampi(roundi(minf(c.y - r * 0.25, -1.0)) - Y0, 0, NY - 1)
+	for i in ROUND:
+		var a := i * TAU / ROUND
+		var from := -1.0
+		for k in range(int(r * 0.6), int(r * 1.3) + 2):
+			var x := roundi(c.x + cos(a) * k) + HALF
+			var z := roundi(c.z + sin(a) * k) + HALF
+			var id := Vector2i(x >> 4, z >> 4)
+			if not s.has(id):                # nobody has dug there: no hole to break into
+				break
+			if not seen.has(id): seen[id] = s[id]
+			var solid: bool = seen[id][(x & 15) + CHUNK * ((z & 15) + CHUNK * y)] > 0.0
+			if solid and from < 0.0:
+				from = k
+			elif not solid and from >= 0.0:
+				if k - from < r * 0.6:
+					ring[i] = maxf(ring[i], minf((k + 0.8) / r, 1.38))
+				break
+
 func _slide(s: Dictionary, at: Vector3, wide: float, r: float, dirty: Dictionary) -> void:
 	var bottom := at.y - City.height(at.x, at.z)
-	var reach := wide * 1.25 + 1.0
+	var reach := wide * 1.4 + 1.0
+	var ring := lobes(int(absf(at.x * 3.0) + absf(at.z * 7.0)), 1.0)
 	var c0 := chunk_of(maxf(at.x - reach, CHUNK - HALF), maxf(at.z - reach, CHUNK - HALF))
 	var c1 := chunk_of(minf(at.x + reach, HALF - CHUNK - 1), minf(at.z + reach, HALF - CHUNK - 1))
 	for cx in range(c0.x, c1.x + 1):
@@ -451,10 +575,11 @@ func _slide(s: Dictionary, at: Vector3, wide: float, r: float, dirty: Dictionary
 					var h := Vector2(x - at.x, z - at.z).length()
 					if h > reach:
 						continue
+					var lobe := _lobe(ring, atan2(z - at.z, x - at.x))
 					for j in range(maxi(ceili(bottom) - Y0, 1), NY):
 						var y := float(j + Y0)
 						# in ledges, not as smooth as a cone
-						var w := funnel(y, bottom, r) * (1.0 + 0.24 * _noise.get_noise_3d(x, floorf(y / 2.5) * 5.0, z))
+						var w := funnel(y, bottom, r) * lobe * (1.0 + 0.2 * _noise.get_noise_3d(x, floorf(y / 2.5) * 5.0, z))
 						var n := i + CHUNK * (k + CHUNK * j)
 						if (h - w) * 0.9 < f[n]:
 							f[n] = (h - w) * 0.9

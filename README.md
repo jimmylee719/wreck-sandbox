@@ -82,6 +82,7 @@
 - **遠近兩版**：沒被破壞的東西只是「畫出來」的，很省；炸彈落下時，附近的大樓（`buildings.gd`）、路燈、樹、紅綠燈（`scenery.gd`）才換成幾百塊能碎的真物件，沒受傷的過一陣子再換回去。會不會換是看有沒有要被破壞，和鏡頭遠近無關。
 - **太多東西同時倒的時候**，遊戲時間會變慢一點，畫面不會一格一格卡住。
 - **地面**（`dig_terrain.gd`）是 1 公尺一格的立體格子，每格記「離土壤表面多深」。爆炸挖掉一塊後，在另一條執行緒重算那附近的表面和碰撞，畫面不會停住。柏油、碎石、土、黏土、岩石由 `soil.gdshader` 依深度上色，所以挖到哪都看得到分層。
+- **每種武器炸出不同的後果**：形狀、裂縫、焦痕、對房子的力道都寫在 `Arsenal.HOW`，由 `DigTerrain._cut` 照土層挖（路面一塊塊裂、泥土容易開、岩石一階階裂），離舊坑只剩薄牆就會炸穿。新武器在 `HOW` 加一行。燃燒彈的火是真的飛出去，撞到坑壁就停；坑底的煙從洞口升上來才被風吹走。
 - **捷運**（`metro.gd`、`subway.gd`）在中間那條南北向大街底下，南下、北上各一條隧道，六班車、三座車站。車站照明挖覆蓋的做法一段一段（每段 5 公尺）蓋：底板、側牆、柱子、中間樓板、頂板。從街上的出入口下樓是穿堂層（售票機、驗票閘門、地下街 18 間店），再搭電扶梯下到島式月台（月台門、導盲磚、路線圖）。每一塊都記得自己靠什麼撐著，柱子被炸掉，上面的樓板就掉下來。隧道每 2.5 公尺一節混凝土環，炸到就碎；列車開到軌道斷掉的地方會出軌，出事約 12 秒後，後面的車會煞停。沒人看得到的車站不畫，裡面的人也不算；一打開就是滿的。
 - **地下管線**（`utilities.gd`）：每條街下面一條共同管道，瓦斯、電信、電力各走各的架子，路口兩側有人孔；南北向街道更深處有磚砌下水道。瓦斯管斷了會噴火，約 45 秒後關閥熄滅。
 - **水管**（`water_main.gd`）每條東西向街道下面一條，斷口會噴水，水積在坑裡；地鐵被炸穿後，水改流進隧道。
@@ -124,7 +125,7 @@
 | 操作 | 鍵盤滑鼠 | 手把 |
 | --- | --- | --- |
 | 走／跑 | W A S D／加 Shift | 左搖桿 |
-| 看四周／拉近拉遠（開車時鏡頭固定看前方，不受滑鼠影響） | 滑鼠／滾輪 | 右搖桿 |
+| 看四周／拉近拉遠（鏡頭平常自己跟在背後，移動滑鼠不會轉） | 按住右鍵拖曳／滾輪 | 右搖桿 |
 | 開車時切換駕駛座視角／車後視角 | C | 按下右搖桿 |
 | 跳（開車時：甩尾煞車） | 空白鍵 | A |
 | 上車、下車、把翻倒的車翻正 | E | Y |
@@ -228,6 +229,7 @@ cd ~/AI_Project/wreck-sandbox
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_town.gd -- --part=1   # 公車、計程車、選路（1）、銀行、店家、外觀（2）
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_highway.gd -- --part=1   # 高速公路車流（1）、斷橋和修復（2）
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_might.gd -- --part=1   # 落體、碰撞、不穿牆對照公式（1）、出拳、丟車、落地（2）
+/Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_blast.gd -- --part=1   # 每種武器的坑不同、火留在坑裡（1）、主角鏡頭不被滑鼠帶著晃（2）
 /Applications/Godot.app/Contents/MacOS/Godot --headless --fixed-fps 60 --path . --script res://tests/test_build.gd -- --part=1   # 蓋房子（1、4）、蓋到一半被炸再重蓋：鋼構（2）、鋼筋混凝土（3）
 ```
 

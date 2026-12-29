@@ -18,6 +18,23 @@ const NAPALM := 3.0
 const ROCKET := 6.0
 const CHARGE := 5.0
 const MAX_CHARGES := 20
+## What each of them does to the ground: see DigTerrain.carve. force: what is left of the blast for the houses.
+const HOW := {
+	SMALL: {"shape": "dish", "crack": 0.8},
+	BIG: {"shape": "funnel", "crack": 1.0},
+	BUNKER: {"shape": "burrow", "crack": 1.0, "soot": 0.45, "force": 0.8},
+	CLUSTER: {"shape": "dish", "crack": 0.6, "soot": 1.3},
+	RAID: {"shape": "funnel", "crack": 1.0, "stretch": 1.3},
+	FIRE: {"shape": "scorch", "crack": 0.0, "soot": 1.9, "force": 0.2, "stretch": 1.5},
+	MISSILE: {"shape": "gouge", "crack": 0.7, "stretch": 1.45},
+	DYNAMITE: {"shape": "", "crack": 1.0}}
+
+static func how(w: int, along := Vector3.ZERO) -> Dictionary:
+	var h: Dictionary = HOW[w].duplicate()
+	if along != Vector3.ZERO:
+		h.along = along
+	return h
+
 const OLIVE := Color(0.22, 0.26, 0.24)
 const YELLOW := Color(0.92, 0.72, 0.16)
 
@@ -44,7 +61,7 @@ func fire(w: int, at: Vector3, out: Vector3, along: Vector3) -> void:
 		RAID:
 			_raid(at, along)
 		FIRE:
-			fall(at, 1.1, NAPALM, func(): scene.burn(at, 15.0, 9), 60.0, true, firebomb_mesh())
+			fall(at, 1.1, NAPALM, func(): scene.burn(at, 13.0, 20, along), 60.0, true, firebomb_mesh(), how(FIRE, along))
 		MISSILE:
 			_missile(at, out, along)
 		DYNAMITE:
@@ -189,7 +206,7 @@ static func _shell(st: SurfaceTool, pts: Array, w: float, col: Color) -> void:
 		BlastFx._face(st, [r[0], r[i], r[i + 1]], Vector3.RIGHT, col)
 
 ## A bomb falls on `at` and goes off there; `then` is what else happens.
-func fall(at: Vector3, size: float, r: float, then := Callable(), from := 60.0, whoosh := true, mesh: Mesh = null) -> void:
+func fall(at: Vector3, size: float, r: float, then := Callable(), from := 60.0, whoosh := true, mesh: Mesh = null, kind := {}) -> void:
 	scene.buildings.prepare(at, r)      # while it falls
 	var b := MeshInstance3D.new()
 	b.mesh = mesh if mesh else bomb_mesh()
@@ -206,7 +223,7 @@ func fall(at: Vector3, size: float, r: float, then := Callable(), from := 60.0, 
 	tw.tween_callback(func():
 		falling.erase(b)
 		b.queue_free()
-		scene.detonate(at, r)
+		scene.detonate(at, r, kind)
 		if then.is_valid():
 			then.call())
 
@@ -242,7 +259,7 @@ func _cluster(at: Vector3) -> void:
 		for i in 12:
 			var a := i * 2.4
 			var p := at + Vector3(cos(a), 0, sin(a)) * (2.0 + 4.0 * sqrt(i)) + Vector3(randf_range(-1.5, 1.5), 0, randf_range(-1.5, 1.5))
-			get_tree().create_timer(0.03 + i * 0.09, false, true).timeout.connect(func(): fall(surface(p), 0.5, BOMBLET, Callable(), 28.0, false)))
+			get_tree().create_timer(0.03 + i * 0.09, false, true).timeout.connect(func(): fall(surface(p), 0.5, BOMBLET, Callable(), 28.0, false, null, how(CLUSTER))))
 
 func _raid(at: Vector3, along: Vector3) -> void:
 	var plane := MeshInstance3D.new()
@@ -261,7 +278,7 @@ func _raid(at: Vector3, along: Vector3) -> void:
 			var p := at + along * (k - 2.5) * 13.0
 			if (n.position - p).dot(along) > -V * 0.45:      # it still flies on while it falls
 				left.erase(k)
-				fall(surface(p), 1.2, STICK, Callable(), HIGH - 4.0, k == 0)
+				fall(surface(p), 1.2, STICK, Callable(), HIGH - 4.0, k == 0, null, how(RAID, along))
 		return age * V > 640.0, 0.0])
 
 func _missile(at: Vector3, out: Vector3, along: Vector3) -> void:
@@ -288,7 +305,7 @@ func _missile(at: Vector3, out: Vector3, along: Vector3) -> void:
 			scene.fx.puff(p, 0.7, 3)
 		if u >= 1.0:
 			falling.erase(n)
-			scene.detonate(at - out * 0.6, ROCKET)
+			scene.detonate(at - out * 0.6, ROCKET, how(MISSILE, side))
 			return true
 		return false, 0.0])
 
@@ -319,7 +336,7 @@ func blow() -> void:
 		get_tree().create_timer(0.05 + i * 0.16, false, true).timeout.connect(func():
 			var p: Vector3 = all[i].position
 			all[i].queue_free()
-			scene.detonate(p, CHARGE))
+			scene.detonate(p, CHARGE, how(DYNAMITE)))
 
 func _physics_process(dt: float) -> void:
 	for i in range(_flying.size() - 1, -1, -1):

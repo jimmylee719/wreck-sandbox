@@ -2,6 +2,7 @@ shader_type spatial;
 // The ground, painted by where it is: street markings on top, then asphalt, gravel, soil, clay and rock.
 // A hole cuts through the paint and shows the layers. Outside the city, maps from land.gd say what lies there.
 uniform vec4 burn[16];           // craters: xyz centre, w radius (soot)
+uniform vec4 burn_mark[16];           // to each: cracks, a number of its own, which way it is drawn out, how much
 uniform float block = 68.0;      // distance between two streets
 uniform vec2 parks[4];           // middle of each park
 uniform sampler2D power_tex : filter_nearest, repeat_disable;      // one pixel per block: has it electricity?
@@ -29,6 +30,21 @@ float vnoise(vec3 p) {
 }
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 float band(float x, float a, float b, float w) { return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
+
+// distance to the nearest crack between plates of road
+float crack(vec2 p) {
+	vec2 g = floor(p); vec2 f = fract(p);
+	float a = 9.0; float b = 9.0;
+	for (int i = -1; i <= 1; i++) {
+		for (int k = -1; k <= 1; k++) {
+			vec2 o = vec2(float(i), float(k));
+			vec3 s = vec3(g + o, 5.0);
+			float d = length(o + vec2(hash(s), hash(s + 7.0)) - f);
+			if (d < a) { b = a; a = d; } else if (d < b) { b = d; }
+		}
+	}
+	return b - a;
+}
 
 const float EDGE = 272.0;        // the outermost streets (City.EDGE)
 
@@ -278,9 +294,22 @@ void fragment() {
 		}
 	}
 	float soot = 0.0;
+	float broken = 0.0;
 	for (int i = 0; i < 16; i++) {
-		float d = distance(wpos, burn[i].xyz) / max(burn[i].w, 0.1);
-		soot = max(soot, (1.0 - smoothstep(0.55, 1.75, d + (n - 0.5) * 0.9)) * 0.62);
+		vec3 o = wpos - burn[i].xyz;
+		float r = max(burn[i].w, 0.1);
+		if (dot(o, o) > r * r * 9.0 * burn_mark[i].w) { continue; }
+		vec2 ax = vec2(cos(burn_mark[i].z), sin(burn_mark[i].z));
+		o.xz = vec2(dot(o.xz, ax) / burn_mark[i].w, dot(o.xz, vec2(-ax.y, ax.x)));
+		float d = length(o) / r;
+		// blown out in tongues, not in a ring
+		float tongue = vnoise(vec3(normalize(o.xz + vec2(0.001)) * 2.6, burn_mark[i].y)) - 0.5;
+		soot = max(soot, (1.0 - smoothstep(0.55, 1.75, d - tongue * 1.3 + (n - 0.5) * 0.9)) * 0.66);
+		broken = max(broken, burn_mark[i].x * (1.0 - smoothstep(1.0, 2.1, d - tongue * 1.1)));
+	}
+	if (broken > 0.0 && dep > -0.05 && dep < 0.06 && near < WALK && w < 0.6) {
+		float line = 1.0 - smoothstep(0.02, 0.03 + broken * 0.09 + w * 0.5, crack(wpos.xz * 0.62));
+		c = mix(c, c * 0.18, line * smoothstep(0.0, 0.25, broken));
 	}
 	ALBEDO = mix(c, c * 0.22, soot);
 	// street lamps too far away to be real lights: their light is painted on the ground

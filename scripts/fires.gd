@@ -3,6 +3,7 @@ extends Node3D
 ## Everything that burns. One mesh of flames and one of smoke, drawn once per fire; they move in the shader.
 
 const MAX := 48
+const PUFFS := 16
 const FLAME := """shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled;
 varying vec3 c;
@@ -22,12 +23,21 @@ render_mode cull_back;
 varying float dark;
 void vertex() {
 	// UV.x: which puff
+	// INSTANCE_CUSTOM.g: how deep in a hole it burns, .b: how high the ground above it is (0: open sky)
 	float p = fract(TIME * 0.13 + UV.x + INSTANCE_CUSTOM.r);
-	float s = smoothstep(0.0, 0.25, p) * (1.0 - smoothstep(0.72, 1.0, p)) * (0.7 + 1.5 * p);
-	float a = UV.x * 37.0 + INSTANCE_CUSTOM.r * 9.0;
+	float s = smoothstep(0.0, 0.25, p) * (1.0 - smoothstep(0.72, 1.0, p)) * (0.55 + 1.35 * p);
+	s *= 0.75 + 0.5 * fract(UV.x * 7.3);
+	float a = UV.x * 97.0 + INSTANCE_CUSTOM.r * 9.0;
 	VERTEX *= s;
-	VERTEX += vec3(sin(a) * 0.7 + p * p * 5.0, 1.2 + p * 11.0, cos(a) * 0.7 + p * 1.6);
-	dark = mix(0.10, 0.42, p);
+	float y = 1.2 + p * (11.0 + INSTANCE_CUSTOM.g);
+	float free = max(y - 1.2 - INSTANCE_CUSTOM.g, 0.0) / 11.0;      // the wind takes it once it is out of the hole
+	vec2 side = vec2(sin(a) * 0.7 + free * free * 5.0, cos(a) * 0.7 + free * 1.6);
+	if (INSTANCE_CUSTOM.b > 0.0 && y > INSTANCE_CUSTOM.b) {         // under a roof of earth it spreads out below it
+		side = vec2(sin(a), cos(a)) * (0.7 + min((y - INSTANCE_CUSTOM.b) * 0.35, 2.5));
+		y = INSTANCE_CUSTOM.b;
+	}
+	VERTEX += vec3(side.x, y, side.y);
+	dark = mix(0.10, 0.46, p) * (0.85 + 0.3 * fract(UV.x * 5.7));
 }
 void fragment() { ALBEDO = vec3(dark, dark * 0.98, dark * 0.96) * 0.6; ROUGHNESS = 1.0; SPECULAR = 0.0; }
 """
@@ -43,6 +53,9 @@ class Fire:
 	var seed := randf()
 	var wet := 0.0
 	var damp := 0.0                   # seconds until it can grow again
+	var pit := 0.0                    # metres up to the edge of the hole it burns in
+	var column := 1.0                 # its share of smoke: fires side by side send up one column, not one each
+	var lid := 0.0                    # metres up to the ground above it, if there is any
 
 signal lit(f: Fire)
 signal out(f: Fire)
@@ -54,6 +67,7 @@ var _smoke: MultiMesh
 var _lamps: Array[OmniLight3D] = []
 var _t := 0.0
 var night := 0.0
+var terrain: DigTerrain
 
 func _ready() -> void:
 	_flames = _many(_flame_mesh(), FLAME)
@@ -117,18 +131,34 @@ static func _flame_mesh() -> ArrayMesh:
 						st.add_vertex(q[i][0])
 	return st.commit()
 
+## Sixteen lumpy little balls; the shader sends them up one after another.
 static func _smoke_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for k in 9:
+	var g := (1.0 + sqrt(5.0)) * 0.5
+	var v := [Vector3(-1, g, 0), Vector3(1, g, 0), Vector3(-1, -g, 0), Vector3(1, -g, 0), Vector3(0, -1, g), Vector3(0, 1, g),
+		Vector3(0, -1, -g), Vector3(0, 1, -g), Vector3(g, 0, -1), Vector3(g, 0, 1), Vector3(-g, 0, -1), Vector3(-g, 0, 1)]
+	var faces := [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+		3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for k in PUFFS:
 		var turn := Basis.from_euler(Vector3(k * 0.7, k * 1.3, k * 0.4))
-		var b := BoxMesh.new()
-		b.size = Vector3(1.5, 1.3, 1.4)
-		var arr := b.get_mesh_arrays()
-		for i in arr[Mesh.ARRAY_INDEX]:
-			st.set_normal(turn * arr[Mesh.ARRAY_NORMAL][i])
-			st.set_uv(Vector2(k / 9.0, 0))
-			st.add_vertex(turn * arr[Mesh.ARRAY_VERTEX][i])
+		var own := v.map(func(p): return turn * p.normalized() * rng.randf_range(0.62, 0.86))
+		for i in range(0, 60, 3):
+			var a: Vector3 = own[faces[i]]
+			var b: Vector3 = own[faces[i + 1]]
+			var c: Vector3 = own[faces[i + 2]]
+			var n := (c - a).cross(b - a).normalized()
+			if n.dot(a) < 0.0:
+				n = -n
+				var t := b
+				b = c
+				c = t
+			for p in [a, b, c]:
+				st.set_normal(n)
+				st.set_uv(Vector2(float(k) / PUFFS, 0))
+				st.add_vertex(p)
 	return st.commit()
 
 func light(at: Vector3, most := 1.0, fuel := 90.0, body: Node3D = null, b: City.Building = null) -> Fire:
@@ -146,9 +176,29 @@ func light(at: Vector3, most := 1.0, fuel := 90.0, body: Node3D = null, b: City.
 	if body:
 		f.body = body
 		f.off = body.global_transform.affine_inverse() * at
+	_look_up(f)
 	list.append(f)
 	lit.emit(f)
 	return f
+
+## Is it down in a hole, or below ground?
+func _look_up(f: Fire) -> void:
+	f.column = 1.0
+	for o in list:
+		if o == f:
+			break
+		if o.column > 0.0 and o.at.distance_to(f.at) < 3.6:
+			f.column = 0.0
+			break
+	f.pit = maxf(City.height(f.at.x, f.at.z) - f.at.y, 0.0)
+	f.lid = 0.0
+	if f.pit < 1.0 or terrain == null:
+		f.pit = 0.0
+		return
+	for k in range(2, int(f.pit) + 1):
+		if terrain.solid_at(f.at + Vector3(0, k, 0)):
+			f.lid = maxf(k - 1.0, 1.0)
+			return
 
 ## Water: puts out what it reaches, bit by bit.
 func douse(at: Vector3, r: float, amount: float) -> void:
@@ -168,6 +218,8 @@ func _physics_process(dt: float) -> void:
 			f.at = f.body.global_transform * f.off
 		elif f.off != Vector3.ZERO:      # cleared away
 			f.fuel = 0.0
+		if (Engine.get_physics_frames() + i * 7) % 60 == 0:
+			_look_up(f)
 		var goal := f.most if f.fuel > 6.0 else f.most * maxf(f.fuel, 0.0) / 6.0
 		f.damp = maxf(f.damp - dt, 0.0)
 		if f.damp <= 0.0 or goal < f.size:
@@ -189,8 +241,9 @@ func _process(_dt: float) -> void:
 		var c := Color(f.seed, 0, 0, 0)
 		_flames.set_instance_transform(i, Transform3D(Basis(Vector3.UP, f.seed * 6.0) * Basis.from_scale(Vector3.ONE * maxf(f.size, 0.05)), f.at))
 		_flames.set_instance_custom_data(i, c)
-		_smoke.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * maxf(f.size, 0.05)), f.at))
-		_smoke.set_instance_custom_data(i, c)
+		var big := maxf(f.size * f.column, 0.01)
+		_smoke.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * big), f.at))
+		_smoke.set_instance_custom_data(i, Color(f.seed, f.pit / big, f.lid / big, 0))
 	var by := list.duplicate() if night > 0.2 else []
 	by.sort_custom(func(a, b): return a.at.distance_squared_to(focus) < b.at.distance_squared_to(focus))
 	for i in _lamps.size():

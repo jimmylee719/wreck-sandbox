@@ -93,14 +93,19 @@ func prepare(r: float) -> void:
 	if not _mats.has(r):
 		_mats[r] = _blast_materials(r)
 
-func ground_blast(pos: Vector3, r: float) -> void:
+## `deep`: metres below the street. Down there no dust rolls along the road: it all comes up through the mouth of the hole.
+func ground_blast(pos: Vector3, r: float, deep := 0.0) -> void:
 	# The settings are built once per size and kept: freeing them also broke other particles that
 	# share the same shader (the water mist collapsed into a white ball).
 	prepare(r)
 	var m: Array = _mats[r]
 	_burst(pos, _clod, int(200 + r * 45), 4.0, m[0])
 	_burst(pos, puff_mesh, 90, 4.6, m[1], 0.8)
-	_burst(pos + Vector3.UP * 0.6, puff_mesh, 130, 4.2, m[2], 0.95)
+	if deep < r * 0.5:
+		_burst(pos + Vector3.UP * 0.6, puff_mesh, 130, 4.2, m[2], 0.95)
+	else:
+		get_tree().create_timer(minf(deep / 45.0, 0.8), false, true).timeout.connect(func():
+			_burst(pos + Vector3.UP * deep * 0.8, puff_mesh, 70, 4.6, m[1], 0.7))
 
 static func _blast_materials(r: float) -> Array:
 	# clods of earth thrown high
@@ -167,12 +172,13 @@ static func _blast_materials(r: float) -> Array:
 
 ## Slabs of road tilted up around the hole, and lumps of road and earth flying out of it.
 ## `kind`: Callable(Vector3) -> int   0 road, 1 pavement, 2 lawn
-func rubble(c: Vector3, r: float, kind: Callable, solid: Callable) -> void:
+## `edge`: Callable(angle) -> metres to the edge of the hole that way
+func rubble(c: Vector3, r: float, kind: Callable, solid: Callable, edge := Callable()) -> void:
 	# broken plates left hanging around the edge
 	var n := int(TAU * r / 1.7)
 	for i in n:
 		var a := (i + randf_range(-0.25, 0.25)) / n * TAU
-		var rad := r * randf_range(0.98, 1.22)
+		var rad: float = (edge.call(a) if edge.is_valid() else r) + r * randf_range(-0.02, 0.2)
 		var p := Vector3(c.x + cos(a) * rad, 0, c.z + sin(a) * rad)
 		var k: int = kind.call(p)
 		if k == 2 or randf() < 0.12 or not solid.call(p + Vector3(0, -1, 0)):

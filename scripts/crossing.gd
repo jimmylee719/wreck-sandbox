@@ -174,6 +174,7 @@ func _ready() -> void:
 	for r in SIZES:
 		blast_fx.prepare(r)
 	fires = Fires.new()
+	fires.terrain = terrain
 	add_child(fires)
 	sfx = Sfx.new()
 	add_child(sfx)
@@ -1081,7 +1082,7 @@ func set_night(n: float) -> void:
 # ---------------------------------------------------------------- bombs
 
 func drop(at: Vector3, i: int) -> void:
-	arsenal.fall(at, 0.6 + SIZES[i] * 0.12, SIZES[i], Callable(), 60.0, true, Arsenal.buster_mesh() if i == Arsenal.BUNKER else null)
+	arsenal.fall(at, 0.6 + SIZES[i] * 0.12, SIZES[i], Callable(), 60.0, true, Arsenal.buster_mesh() if i == Arsenal.BUNKER else null, Arsenal.how(i))
 
 ## Something heavy comes down here: cars and tanks are flattened, trees and lamps go over, people are thrown aside.
 func trample(c: Vector3, r: float) -> void:
@@ -1109,20 +1110,49 @@ func trample(c: Vector3, r: float) -> void:
 				b.freeze = false
 				Matter.push(b, out + Vector3(0, 0.4, 0), 5.0)
 
-func detonate(p: Vector3, r: float) -> void:
+## `how`: what kind of blast it is (Arsenal.HOW).
+func detonate(p: Vector3, r: float, how := {}) -> void:
 	bombs += 1
 	war.blast(p, r)
 	for k in int(r * 0.9):       # it goes through the rubble that lies there and into the ground
 		if terrain.solid_at(p - Vector3(0, k + 1.0, 0)):
 			p.y -= k
 			break
-	terrain.carve(p, r)
-	fx.explosion(p + Vector3.UP * r * 0.15, r * 0.75, night, false)
-	blast_fx.ground_blast(p, r)
-	sfx.play("explosion", p, 5.0, 1.1 - r * 0.035, 0.05)
+	terrain.carve(p, r, false, how)
+	var deep := maxf(City.height(p.x, p.z) - p.y, 0.0)
+	var loud := 0.0
+	match how.get("shape", ""):
+		"scorch":                # no earth flies: a cloud of fire rolls on the way it was falling
+			var way: Vector3 = how.get("along", Vector3.ZERO)
+			var room := _room(p + Vector3(0, 1.5, 0), way, 9.0)
+			for k in 3:
+				get_tree().create_timer(k * 0.09, false, true).timeout.connect(func():
+					fx.explosion(p + way * minf(k * 3.2, maxf(room - 2.0, 0.0)) + Vector3(0, 1.2, 0), minf(3.6, _narrow(p, 5.0) * 0.8), night, false))
+			loud = -3.0
+		"burrow":                # muffled: a jet out of the small hole it made; the rest happens below
+			fx.explosion(p + Vector3.UP, r * 0.28, night, false)
+			blast_fx.ground_blast(p, r * 0.4, deep)
+			loud = -4.0
+		_:
+			fx.explosion(p + Vector3.UP * r * 0.15, r * 0.75, night, false)
+			blast_fx.ground_blast(p, r, deep)
+	sfx.play("explosion", p, 5.0 + loud, 1.1 - r * 0.035, 0.05)
 	if r > 5.0:
 		sfx.play("collapse_rumble", p, 0.0, 0.85, 0.3)
 	add_trauma((0.45 + r * 0.05) * clampf(160.0 / maxf(p.distance_to(cam.global_position), 1.0), 0.15, 1.0))
+
+## Metres of air from `p` that way.
+func _room(p: Vector3, way: Vector3, most: float) -> float:
+	var h := 0.5
+	while h < most and not terrain.solid_at(p + way * h):
+		h += 0.5
+	return h
+
+## ... on the side where there is least of it.
+func _narrow(p: Vector3, most: float) -> float:
+	for i in 8:
+		most = minf(most, _room(p + Vector3(0, 1.5, 0), Vector3(cos(i * PI / 4), 0, sin(i * PI / 4)), most))
+	return maxf(most, 1.5)
 
 ## Is there ground (or the deck of the pier) at `p`?
 func _firm(p: Vector3) -> bool:
@@ -1135,6 +1165,9 @@ func _sea_splash(p: Vector3, power: float) -> void:
 ## The hole is there: now everything on it, in it and around it reacts. Spread over a few ticks,
 ## so that a big blast does not freeze the picture.
 func _on_carved(c: Vector3, r: float) -> void:
+	var how := terrain.last_how
+	var shape: String = how.get("shape", "")
+	var force: float = how.get("force", 1.0)
 	depths.dug(c, r)
 	reacting += 1
 	var t0 := Time.get_ticks_usec()
@@ -1188,7 +1221,12 @@ func _on_carved(c: Vector3, r: float) -> void:
 		if near > r * Buildings.REACH:
 			continue
 		if near < r * 1.7:
-			s.explode(c, 520.0 * r, r * 1.6)
+			if shape == "gouge":     # a rocket spends itself straight ahead: in through the wall and on through the rooms
+				s.explode(c, 420.0 * r, r * 1.2)
+				for k in range(1, 4):
+					s.hit(c + how.along * r * 0.55 * k, 420.0 * r * (1.0 - k * 0.2), r * 0.7, null, how.along)
+			else:
+				s.explode(c, 520.0 * r * force, r * 1.6)
 			await get_tree().physics_frame
 			since = Time.get_ticks_usec()
 			if not is_instance_valid(s):
@@ -1197,7 +1235,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 		for p in s.pieces:       # the pressure wave takes the windows
 			if p.glass and is_instance_valid(p):
 				var d := p.global_position.distance_to(c) / r
-				if d < Buildings.REACH and randf() < 1.25 - d * 0.4:
+				if d < Buildings.REACH and randf() < (1.25 - d * 0.4) * force:
 					s.shatter_window(p, clampf(1.5 - d * 0.4, 0.3, 1.2))
 	cost[1] = Time.get_ticks_usec() - t0
 	await get_tree().physics_frame
@@ -1218,7 +1256,7 @@ func _on_carved(c: Vector3, r: float) -> void:
 		if b.freeze or d > r * 2.6:
 			continue
 		b.sleeping = false
-		var f := pow(maxf(0.0, 1.0 - d / (r * 2.2)), 1.3)
+		var f := pow(maxf(0.0, 1.0 - d / (r * 2.2)), 1.3) * force
 		if f > 0.0:
 			var out := Vector3(off.x, 0, off.z).normalized()
 			Matter.push(b, out * 0.7 + Vector3.UP, f * (7.0 + r * 1.2), f * 4.0)
@@ -1232,12 +1270,19 @@ func _on_carved(c: Vector3, r: float) -> void:
 	await get_tree().physics_frame
 	t0 = Time.get_ticks_usec()
 	var deep := City.height(c.x, c.z) - c.y
-	if deep > 3.5:                                        # down in a hole: stones, and a little later the sides come in
+	var rim := func(a: float) -> float: return terrain.edge(c, a, r * 1.6)
+	if shape == "scorch":
+		pass
+	elif shape == "burrow":      # the road hangs over the hollow for a moment, then it goes down
+		if deep < 3.5: blast_fx.rubble(c, r * 0.45, City.ground_kind, terrain.solid_at, func(_a): return r * 0.3)
+		for k in 45: await get_tree().physics_frame
+		_cave_in(c - Vector3(0, r * 0.45, 0), r * 0.62)
+	elif deep > 3.5:                                        # down in a hole: stones, and a little later the sides come in
 		blast_fx.grind(c, r)
 		blast_fx.stones(c, r, deep)
 		_cave_in(c, r)
 	elif c.y < r * 0.5 and Land.shore(c.x, c.z) < 2.0:    # a bomb on a roof or on the pier throws no road about
-		blast_fx.rubble(c, r, City.ground_kind, terrain.solid_at)
+		blast_fx.rubble(c, r, City.ground_kind, terrain.solid_at, rim)
 	cost[3] = Time.get_ticks_usec() - t0
 	reacting -= 1
 	if _stats:
@@ -1763,19 +1808,36 @@ func _set_alight(c: Vector3, r: float) -> void:
 			left -= 1
 			ignite(w.global_position + Vector3(0, 0.9, 0), w, 0.8)
 
-## Sets fire to what lies within `r` of `at`, in `n` places.
-func burn(at: Vector3, r: float, n: int) -> void:
+## Burning stuff is flung `r` metres around `at`, in `n` lumps, more of it the way `along`. Each one flies until it hits
+## something: walls and the sides of a hole stop it, and on a slope it runs down to the bottom.
+func burn(at: Vector3, r: float, n: int, along := Vector3.ZERO) -> void:
+	var space := get_world_3d().direct_space_state
 	for i in n:
 		var a := i * 2.4
-		var p := at + Vector3(cos(a), 0, sin(a)) * r * sqrt((i + 0.3) / n)
-		var from := at + Vector3(0, 5.0, 0)
-		var q := PhysicsRayQueryParameters3D.create(from, from + (p - from).normalized() * r * 1.6 if i % 2 == 0 else p + Vector3(0, -20, 0))
-		var hit := get_world_3d().direct_space_state.intersect_ray(q)
-		if hit:
-			ignite(hit.position, hit.collider, randf_range(0.8, 1.5))
+		var p := at + Vector3(0, 0.9, 0)
+		var v := (Vector3(cos(a), 0, sin(a)) * pow((i + 0.3) / n, 0.75) + along * randf_range(-0.2, 0.7)) * r * 0.75 + Vector3(0, randf_range(3.0, 7.0), 0)
+		var runs := 0
+		for k in 45:
+			var q := p + v * 0.1
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(p, q))
+			v.y -= Matter.G * 0.1
+			if not hit:
+				p = q
+				continue
+			var up: float = hit.normal.y
+			if up < 0.82 and runs < 14 and not (hit.collider is Piece and randf() < 0.5):      # too steep to stay there
+				runs += 1
+				p = hit.position + hit.normal * 0.25
+				v = v.slide(hit.normal) * 0.4 + Vector3(hit.normal.x, 0, hit.normal.z) * 0.6
+				continue
+			var f := ignite(hit.position, hit.collider, randf_range(0.8, 1.5))
+			if f:                # it splashes and is alight at once; where much of it runs together it burns higher
+				f.most = minf(f.most + 0.15, 2.0)
+				f.size = maxf(f.size, f.most * 0.6)
+			break
 
 ## Sets fire to one thing. Buildings burn longer than a car.
-func ignite(p: Vector3, on: Object, size: float) -> void:
+func ignite(p: Vector3, on: Object, size: float) -> Fires.Fire:
 	var b: City.Building = null
 	if on is Piece:
 		b = City.buildings[on.structure.home_seed - 1]
@@ -1784,4 +1846,4 @@ func ignite(p: Vector3, on: Object, size: float) -> void:
 		b = on.get_meta("building")
 		buildings.promote(b).set_meta("burnt", true)
 		on = null
-	fires.light(p, size, randf_range(110.0, 170.0) if b else randf_range(35.0, 60.0), on as RigidBody3D, b)
+	return fires.light(p, size, randf_range(110.0, 170.0) if b else randf_range(35.0, 60.0), on as RigidBody3D, b)

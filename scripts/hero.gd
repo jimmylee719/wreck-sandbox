@@ -147,14 +147,15 @@ func enter() -> void:
 	if scene.slow: scene.do("slow")      # the space bar jumps from now on: nobody would find the way out of slow motion
 	scene.tv = false
 	scene._chase = null
-	if not _scripted(): Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_swing_eye = 0.0
+	_looking = false
 	_hud.visible = scene.menu.visible
 	scene.menu.hero(true)
 
 func leave() -> void:
 	if not on: return
 	on = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_looking = false
 	scene.target = global_position
 	scene.yaw = yaw
 	scene.pitch = _old[1]
@@ -205,16 +206,13 @@ func takes(e: InputEvent) -> bool:
 		return true
 	if not on: return false
 	if e is InputEventMouseMotion:
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or scene._orbiting:
-			if state != RIDE: turn(e.relative * 0.0032)      # at the wheel one looks where one is going
-			return true
-		return false
+		if _looking and state != RIDE: turn(e.relative * 0.0032)      # only while the right button is held; at the wheel one looks where one is going
+		return _looking
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_LEFT:
-			if e.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			else:
-				tool = e.pressed
-				if e.pressed and state == FEET: pranks.throw_()
+			tool = e.pressed
+			if e.pressed and state == FEET: pranks.throw_()
+		elif e.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]: _looking = e.pressed
 		elif e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_UP: _far = maxf(_far * 0.9, 2.6)
 		elif e.pressed and e.button_index == MOUSE_BUTTON_WHEEL_DOWN: _far = minf(_far * 1.1, 14.0)
 		return true
@@ -935,7 +933,20 @@ func build(kind: String) -> RigidBody3D:
 func eye() -> Vector3:
 	return get_global_transform_interpolated().origin + Vector3(0, 1.35 if state != RIDE else 1.7, 0)
 
-## Behind the shoulder; comes nearer when something is in the way.
+var _looking := false            # the right button is held: the mouse looks around
+var _swing_eye := 0.0            # how fast the eye goes round
+
+## It follows by itself: comes round behind the back of whoever walks away to the side, and leaves one alone who walks towards it.
+func _follow(dt: float) -> void:
+	var go := Vector2(velocity.x, velocity.z)
+	var to := 0.0
+	if not _looking and _idle > 0.7 and state in [FEET, SWIM] and stick.length() > 0.1 and go.length() > 0.6:
+		to = sin(angle_difference(yaw, atan2(-go.x, -go.y))) * (1.25 if run else 0.95)
+		pitch = lerpf(pitch, -0.25, 1.0 - exp(-1.2 * dt))
+	_swing_eye = lerpf(_swing_eye, to, 1.0 - exp(-5.0 * dt))
+	yaw = wrapf(yaw + _swing_eye * dt, -PI, PI)
+
+## Behind the shoulder; comes nearer when a wall is in the way.
 func film(cam: Camera3D, dt: float) -> void:
 	_idle += dt
 	if state == RIDE and is_instance_valid(car.body):
@@ -943,6 +954,7 @@ func film(cam: Camera3D, dt: float) -> void:
 		_paint_hud(dt)
 		return
 	fov = 64.0
+	if not puppet: _follow(dt)
 	if _hidden and is_instance_valid(_look): _look.visible = true
 	_hidden = false
 	var from := eye()
@@ -952,8 +964,8 @@ func film(cam: Camera3D, dt: float) -> void:
 	q.exclude = [get_rid()] + ([car.body.get_rid()] if car and is_instance_valid(car.body) else [])
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
 	var far := _far
-	if h: far = clampf(from.distance_to(h.position) - 0.3, 0.6, _far)
-	_near_eye = minf(far, lerpf(_near_eye, far, 1.0 - exp(-5.0 * dt)))
+	if h and (h.collider is StaticBody3D or h.collider is Piece): far = clampf(from.distance_to(h.position) - 0.3, 0.6, _far)      # people and cars that go by do not push it about
+	_near_eye = lerpf(_near_eye, far, 1.0 - exp((-18.0 if far < _near_eye else -3.0) * dt))
 	cam.global_position = from + side + back * _near_eye
 	cam.look_at(from + side - back * 4.0)
 	_paint_hud(dt)
@@ -1122,5 +1134,5 @@ func _paint_hud(dt: float) -> void:
 	if _told <= 0.0: _help.text = ""
 	elif state == RIDE and car.kind == "flyer": _help.text = Lang.t("W S fly   A D turn   Space up   Shift down   C view   E get out on the ground")
 	elif state == RIDE: _help.text = Lang.t("W S drive   A D steer   Space handbrake   Q horn   C view   E get out") + ("   " + Lang.t("Left button: work") if car.kind in ["digger", "dozer"] else "")
-	else: _help.text = Lang.t("W A S D walk   Shift run   Space jump   E get in   G call a vehicle   Z X which one   P back to the sky") + "\n" + Lang.t("Left button: water balloon   F whoopee cushion   C dance   Q hello")
+	else: _help.text = Lang.t("W A S D walk   Shift run   Space jump   E get in   G call a vehicle   Z X which one   P back to the sky") + "\n" + Lang.t("Left button: water balloon   F whoopee cushion   C dance   Q hello") + "   " + Lang.t("Hold the right button: look around")
 	_gauge.text = ("%d km/h" % roundi(absf(car.speed) * 3.6) + ("   %d m" % roundi(_hang) if car.kind == "flyer" else "")) if state == RIDE else ""
