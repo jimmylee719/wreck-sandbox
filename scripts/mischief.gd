@@ -22,6 +22,7 @@ var score := 0.0                 # 0 .. 100
 var level := 0
 var done := {}                   # prank -> how often
 var laughs := 0
+var wet := 0                     # people soaked by the child
 var fights := 0
 var dancing := 0.0
 var _last := {}                  # prank -> when
@@ -213,6 +214,7 @@ func _burst(b: Balloon, at: Vector3, on: Object, who: People.Person) -> void:
 	scene.sfx.play("balloon_pop", at, -2.0, randf_range(0.9, 1.2), 0.04)
 	scene.sfx.play("water_splash", at, -9.0, 1.7, 0.05)
 	for p in _crowd(at, 1.7):
+		if b.ours and not (p.joke > 0.0 and p.joke_kind == "wet"): wet += 1
 		tease(p, "wet", randf_range(2.2, 3.2))
 		who = p
 	if not b.ours: return

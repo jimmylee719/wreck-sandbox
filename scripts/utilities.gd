@@ -195,6 +195,12 @@ func blast(c: Vector3, r: float, solid: Callable) -> Array[RigidBody3D]:
 					_burn(segs[n].pos + (segs[i].pos - segs[n].pos).normalized() * SEG * 0.55 + Vector3(0, -0.3, -0.6))
 	return out
 
+func lose(i: int) -> void:
+	segs[i].whole = false
+	if segs[i].body:
+		segs[i].body.queue_free()
+		segs[i].body = null
+
 ## New ducts and sewers within `r` of `c`, and the gas is turned off for as long as it takes.
 func mend(c: Vector3, r: float) -> void:
 	for i in near(c, r):

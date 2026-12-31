@@ -257,6 +257,7 @@ func setup() -> void:
 	_show_ground()
 	if scene.sfx.has("tractor_loop"):
 		_hum = AudioStreamPlayer3D.new()
+		_hum.bus = &"World"
 		_hum.stream = scene.sfx.clip("tractor_loop")
 		if _hum.stream is AudioStreamOggVorbis:
 			_hum.stream.loop = true

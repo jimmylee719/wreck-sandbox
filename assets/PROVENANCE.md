@@ -90,3 +90,13 @@
 | tractor_loop.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A farm tractor diesel engine chugging steadily at constant speed, close, continuous, no other sounds. |
 | balloon_pop.ogg、boing.ogg、sparkle.ogg | earshot（本機程式合成，不用模型） | 本專案自有 | 水球破掉、彈簧、調皮成就的叮噹聲 |
 | raspberry.ogg、hover_loop.ogg | 自己寫的 Python 波形合成 | 本專案自有 | 放屁坐墊、飛天車的電動嗡鳴 |
+
+## 音樂（assets/music/）
+
+全部在本機生成，沒有使用第三方錄音。結尾淡入開頭做成無縫循環，-18 LUFS。
+
+| 檔案 | 模型／工具 | 授權 | 提示詞 |
+|---|---|---|---|
+| sandbox_loop.ogg | ACE-Step 1.5 turbo（本機，AI 工作室 gen-music-best.py，seed 4101） | MIT（模型）；輸出為本專案自有 | playful lo-fi city groove, warm electric piano, soft marimba, round bass, light drums with shaker, 96 BPM, G major, instrumental |
+| action_loop.ogg | ACE-Step 1.5 turbo（本機，AI 工作室 gen-music-best.py，seed 4202） | MIT（模型）；輸出為本專案自有 | playful action music, driving drums, staccato low strings, brass stabs, tuba, xylophone runs, 132 BPM, D minor, instrumental |
+| menu.ogg | ACE-Step 1.5 turbo（本機，AI 工作室 gen-music-best.py，seed 4302） | MIT（模型）；輸出為本專案自有 | gentle title music, soft marimba and electric piano, brushed drums, upright bass, 84 BPM, G major, instrumental |

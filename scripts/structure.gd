@@ -587,6 +587,7 @@ func shatter_window(p: Piece, power := 1.0) -> void:
 	if not p.glass or not is_instance_valid(p):
 		return
 	p.glass = false
+	p.had_glass = true
 	windows_broken += 1
 	_unpack()
 	_shattered.append(p)
@@ -651,6 +652,7 @@ func _make_piece(kind: int, level: int, pos: Vector3, size: Vector3, mesh: Mesh)
 	p.add_child(mi)
 	p.position = pos
 	add_child(p)
+	p.number = pieces.size()
 	pieces.append(p)
 	return p
 
@@ -706,6 +708,35 @@ func strip(away: Dictionary) -> void:
 		p.queue_free()
 	set_meta("half", true)
 	set_physics_process(true)
+	_dirty = true
+
+## As it stood when the city was saved: only the pieces in `left`, without the panes of `bare_`.
+func resume(left: PackedInt32Array, bare_: PackedInt32Array, broken: int) -> void:
+	var keep := {}
+	for i in left:
+		keep[i] = true
+	var away := {}
+	for p in pieces:
+		p.had_glass = p.had_glass or p.glass
+		if not keep.has(p.number):
+			away[p] = true
+	unbale()
+	_unpack()
+	if not away.is_empty():
+		for p: Piece in away:
+			p.visible = false
+		strip(away)
+		remove_meta("half")
+	var open_ := {}
+	for i in bare_:
+		open_[i] = true
+	for p in pieces:
+		if open_.has(p.number) and p.glass:
+			p.glass = false
+			windows_broken += 1
+			_shattered.append(p)
+			_set_window_mesh(p, true)
+	broken_count = maxi(broken, 1 if not away.is_empty() else 0)
 	_dirty = true
 
 # ---------------------------------------------------------------- damage API

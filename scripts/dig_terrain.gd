@@ -201,6 +201,25 @@ func _show_burns() -> void:
 	mat.set_shader_parameter("burn", b)
 	mat.set_shader_parameter("burn_mark", m)
 
+## All the holes at once, as they were when the city was saved.
+func restore(holes: Dictionary, soot: Array) -> void:
+	store = holes.duplicate()
+	var all := store.keys()
+	var made := []
+	made.resize(all.size())
+	if not all.is_empty():
+		var task := WorkerThreadPool.add_group_task(func(n: int): made[n] = mesh_chunk(store, all[n]), all.size())
+		WorkerThreadPool.wait_for_group_task_completion(task)
+	var regions := {}
+	for n in all.size():
+		regions[Vector2i(all[n].x / REGION, all[n].y / REGION)] = true
+		_apply(all[n], made[n])
+	for r in regions:
+		_draw_region(r)
+	_burns.assign(soot[0])
+	_marks.assign(soot[1])
+	_show_burns()
+
 func _process(_dt: float) -> void:
 	if _task != -1 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)

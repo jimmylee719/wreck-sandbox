@@ -336,6 +336,21 @@ func work(k: float) -> void:
 			skin_level = maxi(skin_level, l.level)
 		i += 1
 
+## The first `n` lifts were done before the city was saved.
+func skip(n: int) -> void:
+	i = mini(n, lifts.size())
+	for q in i:
+		var l := lifts[q]
+		for k in l.pieces.size():
+			l.pieces[k].transform = l.home[k]
+			s.put(l.pieces[k])
+			_away.erase(l.pieces[k])
+		if l.pieces[0].role == Works.SKIN:
+			skin_level = maxi(skin_level, l.level)
+		else:
+			high = maxf(high, l.level * b.storey)
+	_climb(minf(high, b.floors * b.storey), 100.0)
+
 ## Hanging from the hook: flat things on top of each other, tall ones side by side.
 func _in_bundle(p: Piece, n: int, many: int, home: Transform3D) -> Transform3D:
 	var o := _hook.global_position + Vector3(0, -0.6, 0)

@@ -1035,6 +1035,21 @@ func blast(c: Vector3, r: float, solid: Callable) -> void:
 		if is_instance_valid(b):
 			_push(b, c, r * 1.8, 6.0)
 
+## What was missing of the line: pillars, pieces of the track, stairs. The trains wait until it is mended.
+func resume(d: Array) -> void:
+	for k in 2:
+		var list: Array = [pillars, segs][k]
+		for i in d[k]:
+			_gone(list[i].body)
+			list[i].body = null
+			broken = true
+	for i in d[2]:
+		if stations[i].stair:
+			stations[i].stair.queue_free()
+			stations[i].stair = null
+	if broken:
+		_settle()
+
 ## Is a piece of the line missing within `r` of `c`?
 func hurt_near(c: Vector3, r: float) -> bool:
 	for o in pillars:

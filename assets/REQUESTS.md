@@ -21,8 +21,8 @@
 ## 音樂
 | 狀態 | 檔名 | 用途 | 規格 | 風格 |
 |---|---|---|---|---|
-| ⬜ | music/sandbox_loop.ogg | 遊戲中背景音樂 | 90–120 s、可無縫循環、-18 LUFS | 輕快 lo-fi／chiptune，跟頻道 devlog 同調（ACE-Step，`gen-music-best.py`） |
-| ⬜ | music/menu.ogg | 標題畫面 | 60 s 循環 | 同上、較安靜 |
+| ✅ | music/sandbox_loop.ogg | 遊戲中背景音樂 | 90–120 s、可無縫循環、-18 LUFS | 輕快 lo-fi／chiptune，跟頻道 devlog 同調（ACE-Step，`gen-music-best.py`） |
+| ✅ | music/menu.ogg | 標題畫面 | 60 s 循環 | 同上、較安靜 |
 
 ## 貼圖／美術
 | 狀態 | 檔名 | 用途 | 規格 | 風格 |

@@ -5,6 +5,7 @@ extends CanvasLayer
 
 signal chosen(weapon: int)
 signal pressed(what: String)
+signal locked(weapon: int)
 
 const NAVY := Color(0.07, 0.10, 0.17, 0.80)
 const EDGE := Color(0.30, 0.38, 0.52, 0.55)
@@ -13,8 +14,8 @@ const PALE := Color(0.95, 0.96, 0.98)
 const DIM := Color(0.70, 0.76, 0.85)
 const RED := Color(0.93, 0.25, 0.20)
 const LEVELS := ["All quiet", "Accident", "Emergency", "Major disaster", "Army called in", "State of emergency"]
-const BUTTONS := [["hero", "P", "Play as the kid"], ["day", "N", "Day / night"], ["clock", "T", "Clock"], ["slow", "␣", "Slow motion"], ["below", "V", "Under the street"], ["inside", "B", "Look inside"],
-	["tv", "C", "News camera"], ["scene", "G", "Go to the scene"], ["shake", "K", "Shake"], ["mute", "M", "Sound"], ["reset", "R", "Start over"]]
+const BUTTONS := [["pause", "Esc", "Menu"], ["hero", "P", "Play as the kid"], ["day", "N", "Day / night"], ["clock", "T", "Clock"], ["slow", "␣", "Slow motion"], ["below", "V", "Under the street"], ["inside", "B", "Look inside"],
+	["tv", "C", "News camera"], ["scene", "G", "Go to the scene"], ["photo", "O", "Photo"], ["replay", "L", "Replay"], ["shake", "K", "Shake"], ["mute", "M", "Sound"], ["reset", "R", "Start over"]]
 
 class Sign extends Control:      # the small sign on a button on the left
 	var what := ""
@@ -37,6 +38,16 @@ class Sign extends Control:      # the small sign on a button on the left
 					for k in 8:
 						var v := Vector2.from_angle(k * TAU / 8)
 						draw_line(o + v * 7.0, o + v * 9.8, c, 2.0, true)
+			"photo":
+				draw_rect(Rect2(o + Vector2(-9.5, -5.5), Vector2(19, 13)), c, false, 2.0, true)
+				draw_rect(Rect2(o + Vector2(-3.5, -8.5), Vector2(7, 3)), c, true)
+				draw_arc(o + Vector2(0, 1), 3.8, 0, TAU, 18, c, 2.0, true)
+			"replay":
+				draw_arc(o, 8.0, -2.4, 2.4, 22, c, 2.0, true)
+				draw_colored_polygon(PackedVector2Array([o + Vector2(-9.6, -8.4), o + Vector2(-2.4, -8.0), o + Vector2(-7.2, -1.8)]), c)
+				draw_colored_polygon(PackedVector2Array([o + Vector2(-2.4, -4), o + Vector2(4.4, 0), o + Vector2(-2.4, 4)]), c)
+			"pause":
+				for k in 3: draw_line(o + Vector2(-7.5, -5.5 + k * 5.5), o + Vector2(7.5, -5.5 + k * 5.5), c, 2.4, true)
 			"clock":
 				draw_arc(o, 8.2, 0, TAU, 28, c, 2.0, true)
 				draw_line(o, o + Vector2(0, -5.2), c, 2.0, true)
@@ -174,7 +185,7 @@ var _arms: Control
 func hero(on: bool) -> void:
 	_arms.visible = not on
 	for t: String in _tool:      # what does nothing down there
-		_tool[t].visible = not on or t in ["hero", "day", "clock", "shake", "mute"]
+		_tool[t].visible = not on or t in ["pause", "photo", "replay", "hero", "day", "clock", "shake", "mute"]
 
 func _build_weapons() -> void:
 	var col := VBoxContainer.new()
@@ -245,6 +256,9 @@ func _card(title: String, i: int, id: int, shot: String) -> Button:
 	b.custom_minimum_size = Vector2(128, 116)
 	b.clip_contents = true
 	b.pressed.connect(func():
+		if id < EVENT and not Arsenal.ours(id):
+			locked.emit(id)
+			return
 		choose(id)
 		chosen.emit(id))
 	b.mouse_entered.connect(func():
@@ -287,7 +301,19 @@ func _card(title: String, i: int, id: int, shot: String) -> Button:
 	if not Lang.zh:
 		name.add_theme_font_size_override("font_size", 15)
 	b.add_child(name)
-	b.add_child(_chip(str(i + 1), Vector2(6, 6)))
+	b.add_child(_chip(str((i + 1) % 10), Vector2(6, 6)))
+	if id < EVENT and not Arsenal.ours(id):      # still to be won
+		pic.modulate = Color(0.25, 0.28, 0.36)
+		var need := 0
+		for p in Missions.PRIZES:
+			if p[1] == Arsenal.PRIZE[id]: need = p[0]
+		var l := _label(26, GOLD)
+		l.text = "★ %d" % need
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		l.offset_bottom = -24
+		b.add_child(l)
 	b.set_meta("id", id)
 	_cards.append(b)
 	return b
@@ -322,9 +348,21 @@ func turn() -> void:
 ## Number key `n` on the page that is open.
 func pick(n: int) -> void:
 	if weapon < EVENT:
-		choose(n)
+		if n < Arsenal.LIST.size() and not Arsenal.ours(n): locked.emit(n)
+		elif n < Arsenal.LIST.size(): choose(n)
 	elif n < Events.LIST.size():
 		choose(EVENT + n)
+
+## The next one on this page (gamepad).
+func step(k: int) -> void:
+	var first := EVENT if weapon >= EVENT else 0
+	var many: int = Events.LIST.size() if weapon >= EVENT else Arsenal.LIST.size()
+	var i := weapon - first
+	for _try in many:
+		i = posmod(i + k, many)
+		if first > 0 or Arsenal.ours(i): break
+	choose(first + i)
+	chosen.emit(weapon)
 
 func _say_hint() -> void:
 	var i := _hover if _hover >= 0 else weapon
@@ -503,6 +541,21 @@ func _build_news() -> void:
 	_headline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_headline.clip_text = true
 	row.add_child(_headline)
+
+var _cross: Control
+## A cross in the middle of the picture: a gamepad has no pointer.
+func aim(on: bool) -> void:
+	if _cross == null:
+		if not on: return
+		_cross = Control.new()
+		_cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_cross.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		_cross.draw.connect(func():
+			for q in [[8.0, Color(0, 0, 0, 0.45)], [4.0, Color.WHITE]]:
+				_cross.draw_arc(Vector2.ZERO, 17.0, 0, TAU, 32, q[1], q[0], true)
+				for k in 4: _cross.draw_line(Vector2.from_angle(k * PI * 0.5) * 10.0, Vector2.from_angle(k * PI * 0.5) * 26.0, q[1], q[0], true))
+		_root.add_child(_cross)
+	_cross.visible = on
 
 func headline(text: String) -> void:
 	_headline.text = text

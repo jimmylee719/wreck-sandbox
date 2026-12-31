@@ -181,6 +181,26 @@ func report(c: Vector3, r: float, hole := true) -> Incident:
 	best.hopeless = 0.0
 	return best
 
+## The works were still busy there when the city was saved: everybody has been brought out, now it is mended.
+func resume(q: Array) -> void:
+	if not enabled:
+		return
+	var n := Incident.new()
+	n.at = q[0]
+	n.r = q[1]
+	n.holes = q[2]
+	n.name = q[3]
+	n.outside = q[4]
+	n.buildings = q[5].map(func(i): return City.buildings[int(i) - 1])
+	n.age = 30.0
+	n.quiet = 30.0
+	n.there = true
+	n.phase = REPAIR
+	list.append(n)
+	_close(n)
+	for m in n.mouths:
+		_barrier(m)
+
 ## The sides of a deep hole slid in: it is wider now, the works have to fill all of it.
 func widen(c: Vector3, r: float) -> void:
 	for n in list:

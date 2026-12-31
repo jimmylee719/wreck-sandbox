@@ -37,8 +37,14 @@ func lines() -> void:
 	var off := []
 	var signed := []             # later than the board said, or earlier
 	var lost := 0
+	var errand := [0, 0]         # looks at the armoured van, and how often it had something to do
 	for i in 60 * 170:
 		await physics_frame
+		if i % 60 == 0:
+			for k in t.cars:
+				if k.kind == "armored":
+					errand[0] += 1
+					errand[1] += int(k.waiting or not k.goal.is_empty() or not k.drop.is_empty())
 		for k in t.cars:
 			if k.waiting: continue
 			if k.kind == "bus":
@@ -67,7 +73,7 @@ func lines() -> void:
 	check("the board at the stop is about right", off.size() > 5 and off[off.size() / 2] < 25.0, "median %.0f s off, %d buses" % [off[off.size() / 2] if off else -1.0, off.size()])
 	check("taxis pick people up and set them down", t.fares + t.dropped > 0, "%d in, %d out" % [t.fares, t.dropped])
 	check("cars get where they want to go", t.arrived > 25, "%d" % t.arrived)
-	check("the armoured van fetches the takings or is on its way", t.cars.any(func(k): return k.kind == "armored" and (k.waiting or not k.goal.is_empty() or not k.drop.is_empty())) , "%d sacks" % c.cycles.takings)
+	check("the armoured van fetches the takings or is on its way", errand[0] > 60 and errand[1] > errand[0] * 0.6, "%d of %d looks, %d sacks" % [errand[1], errand[0], c.cycles.takings])
 	check("no standstill", t.cars.filter(func(k): return not k.waiting and not k.parked and k.still > 45.0).size() < 3, "%d" % t.cars.filter(func(k): return not k.waiting and k.still > 45.0).size())
 
 func money() -> void:

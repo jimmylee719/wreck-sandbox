@@ -916,6 +916,17 @@ func _shatter(g: Group, p: Part, c: Vector3, r: float, out: Array[RigidBody3D]) 
 	p.body.queue_free()
 	p.body = null
 
+## [station, bay, what is missing in it]
+func resume(list: Array) -> void:
+	for q: Array in list:
+		var g := halls[q[0]].groups[q[1]]
+		_split(g)
+		for i in q[2]:
+			_open(g, g.parts[i])
+			g.parts[i].body.queue_free()
+			g.parts[i].body = null
+	refresh()
+
 ## Whatever has lost what it rested on comes down, and then what rested on that.
 func _settle(h: Hall, c: Vector3) -> void:
 	var again := true

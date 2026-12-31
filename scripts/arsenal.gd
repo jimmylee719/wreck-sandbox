@@ -10,8 +10,11 @@ const LIST := [                  # name, what it does
 	["Air raid", "A bomber drops a row of six along the way you look."],
 	["Fire bomb", "Little damage, a lot of fire."],
 	["Missile", "Flies in low and hits the wall you point at."],
-	["Dynamite", "Place as many as you like, then press F."]]
-enum { SMALL, BIG, BUNKER, CLUSTER, RAID, FIRE, MISSILE, DYNAMITE }
+	["Dynamite", "Place as many as you like, then press F."],
+	["Confetti bomb", "Breaks nothing. Everybody dances."],
+	["Giant rubber duck", "Falls, bounces, squeaks. Floats too."]]
+enum { SMALL, BIG, BUNKER, CLUSTER, RAID, FIRE, MISSILE, DYNAMITE, CONFETTI, DUCK }
+const PRIZE := {CONFETTI: "confetti", DUCK: "duck"}      # these have to be won (missions.gd)
 const BOMBLET := 2.6
 const STICK := 5.5               # one bomb of an air raid
 const NAPALM := 3.0
@@ -29,6 +32,10 @@ const HOW := {
 	MISSILE: {"shape": "gouge", "crack": 0.7, "stretch": 1.45},
 	DYNAMITE: {"shape": "", "crack": 1.0}}
 
+## Has it been won yet?
+static func ours(w: int) -> bool:
+	return not PRIZE.has(w) or Missions.open(PRIZE[w])
+
 static func how(w: int, along := Vector3.ZERO) -> Dictionary:
 	var h: Dictionary = HOW[w].duplicate()
 	if along != Vector3.ZERO:
@@ -39,6 +46,7 @@ const OLIVE := Color(0.22, 0.26, 0.24)
 const YELLOW := Color(0.92, 0.72, 0.16)
 
 signal placed(n: int)            # so many charges wait for F
+signal fired(w: int)
 
 var scene: Node3D
 var falling: Array[Node3D] = []  # bombs in the air: the army may shoot at them
@@ -53,6 +61,7 @@ func setup() -> void:
 ## `out`: which way the surface faces that was pointed at. `along`: the way the player looks.
 func fire(w: int, at: Vector3, out: Vector3, along: Vector3) -> void:
 	along = Vector3(along.x, 0, along.z).normalized()
+	fired.emit(w)
 	match w:
 		SMALL, BIG, BUNKER:
 			scene.drop(at, w)
@@ -66,6 +75,10 @@ func fire(w: int, at: Vector3, out: Vector3, along: Vector3) -> void:
 			_missile(at, out, along)
 		DYNAMITE:
 			_charge(at, out)
+		CONFETTI:
+			scene.toys.confetti(at)
+		DUCK:
+			scene.toys.duck(at)
 
 ## A body turned on a lathe: `pts` are [along Z, radius, colour of the band up to the next one].
 static func lathe(st: SurfaceTool, pts: Array, sides := 12) -> void:

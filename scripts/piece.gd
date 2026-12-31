@@ -19,6 +19,8 @@ var home := false          # a wall whose window is lit at night
 var rank := 0.0            # its light is on while more than this share of the building's windows is lit
 var lit := true
 var glass := false      # wall with an unbroken window pane
+var had_glass := false
+var number := 0        # its place in the list when the building was put together: the same every time
 var along_x := false
 var part: Works.Part   # its drawing in the plan (none: the plain concrete building of structure.gd)
 var role := 0          # what it does (Works.POST...)

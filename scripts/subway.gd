@@ -382,6 +382,17 @@ func blast(c: Vector3, r: float) -> Array[RigidBody3D]:
 				k.apply_impulse(dir.normalized() * k.mass * 6.0 * (1.0 - d / (r + 7.0)), Vector3(0, -0.6, randf_range(-3, 3)))
 	return out
 
+func resume(gone: Array) -> void:
+	for q: Vector2i in gone:
+		_open_up(_ring_z(q.x), _ring_z(q.x))
+		if rings[q.x][q.y]:
+			rings[q.x][q.y].queue_free()
+			rings[q.x][q.y] = null
+		breached = true
+	for m in _modules:
+		if m != null and gone.any(func(q): return absf(m.position.z - _ring_z(q.x)) < 110.0):
+			m.get_child(0).visible = true
+
 func _shatter(b: RigidBody3D, part: int, c: Vector3, r: float) -> Array[RigidBody3D]:
 	var size := _part_box(part).size
 	var out: Array[RigidBody3D] = []

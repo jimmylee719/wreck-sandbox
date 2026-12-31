@@ -7,6 +7,7 @@ const WHITE := Color(0.94, 0.95, 0.95)
 const RED := Color(0.80, 0.14, 0.11)
 const ARMY := Color(0.36, 0.42, 0.26)
 const ORANGE := Color(0.95, 0.60, 0.13)
+const PLANKS := Color(0.62, 0.46, 0.30)
 
 static func _box(st: SurfaceTool, c: Vector3, s: Vector3, col: Color, b := Basis.IDENTITY) -> void:
 	MeshUtil.add_box(st, c, s, col, b)
@@ -93,6 +94,16 @@ static func mesh(kind: String) -> ArrayMesh:
 				_box(st, Vector3(0, 1.0, 0.0), Vector3(2.24, 0.3, 5.5), Color(0.14, 0.42, 0.72) if kind == "press" else Color(0.30, 0.32, 0.36))
 				_wheels(st, [-1.9, 1.6], 0.42)
 				_lamps(st, -2.85, 2.85, 0.85)
+			"flatbed":           # a lorry with nothing but a deck: carries girders (missions.gd)
+				_cab(st, -3.9, -2.1, 2.55, Color(0.16, 0.50, 0.78))
+				_box(st, Vector3(0, 0.8, 0.9), Vector3(1.7, 0.35, 5.9), Color(0.25, 0.26, 0.28))
+				_box(st, Vector3(0, 1.12, 0.95), Vector3(2.3, 0.18, 5.9), PLANKS)
+				_box(st, Vector3(0, 1.75, -1.9), Vector3(2.3, 1.2, 0.12), Color(0.16, 0.50, 0.78))
+				for x: float in [-1.12, 1.12]:
+					for k in 4:
+						_box(st, Vector3(x, 1.42, -1.2 + k * 1.5), Vector3(0.09, 0.5, 0.09), Color(0.75, 0.77, 0.80))
+				_wheels(st, [-2.8, 1.6, 2.9], 0.55)
+				_lamps(st, -3.95, 3.9)
 			"dumper":
 				_cab(st, -3.7, -1.9, 2.55, ORANGE)
 				_box(st, Vector3(0, 0.8, 0.8), Vector3(1.7, 0.35, 5.6), Color(0.25, 0.26, 0.28))

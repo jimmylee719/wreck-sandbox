@@ -14,7 +14,16 @@ var _pool: Array[AudioStreamPlayer3D] = []
 var _started := {}          # player -> start time (for voice stealing)
 var _last := {}             # bank -> last play time (real seconds)
 
+## Two sliders in the settings: what the world sounds like, and the music.
+static func buses() -> void:
+	for n in ["World", "Music"]:
+		if AudioServer.get_bus_index(n) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, n)
+			AudioServer.set_bus_send(AudioServer.bus_count - 1, &"Master")
+
 func _ready() -> void:
+	buses()
 	# master limiter: many hits at once must never clip
 	if AudioServer.get_bus_effect_count(0) == 0:
 		var lim := AudioEffectHardLimiter.new()
@@ -32,6 +41,7 @@ func _ready() -> void:
 		_banks[bank].append(stream)
 	for i in VOICES:
 		var p := AudioStreamPlayer3D.new()
+		p.bus = &"World"
 		p.unit_size = 28.0
 		p.max_db = 4.0
 		p.max_distance = 400.0
@@ -88,6 +98,7 @@ func make_loop(bank: String, parent: Node, volume_db: float) -> Node:
 	var p: Node
 	if parent is Node3D:
 		var p3 := AudioStreamPlayer3D.new()
+		p3.bus = &"World"
 		p3.unit_size = 20.0
 		p3.max_distance = 300.0
 		p3.stream = stream
@@ -95,6 +106,7 @@ func make_loop(bank: String, parent: Node, volume_db: float) -> Node:
 		p = p3
 	else:
 		var p2 := AudioStreamPlayer.new()
+		p2.bus = &"World"
 		p2.stream = stream
 		p2.volume_db = volume_db
 		p = p2

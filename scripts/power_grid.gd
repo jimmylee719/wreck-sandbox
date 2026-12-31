@@ -257,6 +257,11 @@ func refresh() -> void:
 			l.flicker = randf_range(0.35, 0.9)
 			went_dark.emit(l.pos, l.name)
 
+func lose(i: int) -> void:
+	segs[i].whole = false
+	if segs[i].node:
+		segs[i].node.queue_free()
+
 ## New cable is laid within `r` of `c`, and a new transformer set where one was flattened.
 func mend(c: Vector3, r: float) -> void:
 	for s in segs:

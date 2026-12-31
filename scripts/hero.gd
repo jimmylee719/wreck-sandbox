@@ -14,11 +14,11 @@ const TALL := 1.5
 const FACE := -0.135
 const FLEET := ["sedan", "flyer", "police", "fire", "moto", "bicycle", "bus", "tractor", "digger", "dozer", "semi", "scooter", "ambulance", "combine", "roller"]
 const NAMES := {"sedan": "Car", "suv": "Jeep", "van": "Van", "post": "Mail van", "parcel": "Parcel van", "armored": "Money van", "garbage": "Dustcart", "bus": "Bus", "semi": "Big lorry", "moto": "Motorbike", "scooter": "Scooter",
-	"bicycle": "Bicycle", "ebike": "Electric bike", "fire": "Fire engine", "police": "Police car", "ambulance": "Ambulance", "tractor": "Tractor", "combine": "Combine harvester", "digger": "Digger", "dozer": "Bulldozer", "roller": "Road roller", "flyer": "Skylark flying car"}
+	"bicycle": "Bicycle", "ebike": "Electric bike", "fire": "Fire engine", "police": "Police car", "ambulance": "Ambulance", "tractor": "Tractor", "combine": "Combine harvester", "digger": "Digger", "dozer": "Bulldozer", "roller": "Road roller", "flatbed": "Flatbed lorry", "flyer": "Skylark flying car"}
 ## Where the driver's eyes are: x to the right, y up, z backwards.
 const EYES := {"sedan": Vector3(-0.36, 1.27, -0.10), "hatch": Vector3(-0.36, 1.27, -0.10), "taxi": Vector3(-0.36, 1.27, -0.10), "sport": Vector3(-0.36, 1.10, 0.0), "pickup": Vector3(-0.38, 1.45, -0.5), "suv": Vector3(-0.40, 1.58, -0.35),
 	"van": Vector3(-0.42, 1.62, -1.45), "post": Vector3(-0.42, 1.62, -1.45), "parcel": Vector3(-0.42, 1.72, -1.5), "armored": Vector3(-0.42, 1.75, -1.6), "garbage": Vector3(-0.5, 1.85, -1.8), "bus": Vector3(-0.5, 1.75, -2.0),
-	"flyer": Vector3(-0.30, 1.16, -0.35), "semi": Vector3(-0.5, 2.05, -5.3), "fire": Vector3(-0.5, 2.05, -3.1), "police": Vector3(-0.36, 1.27, -0.10), "ambulance": Vector3(-0.45, 1.58, -2.2), "tractor": Vector3(0, 2.0, 0.5), "combine": Vector3(0, 2.6, -1.2),
+	"flyer": Vector3(-0.30, 1.16, -0.35), "semi": Vector3(-0.5, 2.05, -5.3), "flatbed": Vector3(-0.5, 2.0, -3.2), "fire": Vector3(-0.5, 2.05, -3.1), "police": Vector3(-0.36, 1.27, -0.10), "ambulance": Vector3(-0.45, 1.58, -2.2), "tractor": Vector3(0, 2.0, 0.5), "combine": Vector3(0, 2.6, -1.2),
 	"digger": Vector3(-0.55, 1.95, -0.5), "dozer": Vector3(0, 2.05, 0.1), "roller": Vector3(0, 1.95, 0.4), "moto": Vector3(0, 1.62, 0.05), "scooter": Vector3(0, 1.72, 0.05), "bicycle": Vector3(0, 1.74, 0.0), "ebike": Vector3(0, 1.74, 0.0)}
 enum { FEET, SWIM, TUMBLE, RISE, RIDE }
 
@@ -91,27 +91,7 @@ func setup(s: Node3D) -> void:
 	_look.mesh = scene.people._mesh
 	_look.scale = Vector3.ONE * 0.88
 	add_child(_look)
-	_look.set_instance_shader_parameter("shirt", Color(1.0, 0.80, 0.16))
-	_look.set_instance_shader_parameter("trousers", Color(0.16, 0.36, 0.78))
-	_look.set_instance_shader_parameter("skin", Color(0.95, 0.76, 0.60))
-	_look.set_instance_shader_parameter("hair", Color(0.30, 0.17, 0.09))
-	var kit := MeshInstance3D.new()      # a cap with its peak, a satchel
-	kit.mesh = MeshUtil.cached("hero_kit", func(st: SurfaceTool):
-		var red := Color(0.92, 0.20, 0.18)
-		var top: float = scene.people._mesh.get_aabb().end.y
-		MeshUtil.add_box(st, Vector3(0, top + 0.02, 0.0), Vector3(0.36, 0.14, 0.36), red)
-		MeshUtil.add_box(st, Vector3(0, top - 0.03, -0.27), Vector3(0.34, 0.04, 0.22), red.darkened(0.15))
-		MeshUtil.add_box(st, Vector3(0, top + 0.10, 0.0), Vector3(0.07, 0.04, 0.07), Color.WHITE)
-		MeshUtil.add_box(st, Vector3(0, 1.10, 0.24), Vector3(0.38, 0.44, 0.20), Color(0.13, 0.66, 0.60))
-		MeshUtil.add_box(st, Vector3(0, 1.02, 0.36), Vector3(0.26, 0.20, 0.06), Color(0.10, 0.52, 0.48))
-		for x: float in [-0.08, 0.08]:      # eyes and a smile
-			MeshUtil.add_box(st, Vector3(x, top - 0.15, FACE - 0.005), Vector3(0.05, 0.07, 0.02), Color(0.10, 0.10, 0.14))
-			MeshUtil.add_box(st, Vector3(x * 0.9, top - 0.255, FACE - 0.005), Vector3(0.035, 0.025, 0.02), Color(0.62, 0.20, 0.18))
-		MeshUtil.add_box(st, Vector3(0, top - 0.272, FACE - 0.005), Vector3(0.12, 0.025, 0.02), Color(0.62, 0.20, 0.18))
-		for x: float in [-0.13, 0.13]:
-			MeshUtil.add_box(st, Vector3(x, 1.12, -0.13), Vector3(0.06, 0.42, 0.03), Color(0.10, 0.52, 0.48)))
-	kit.material_override = MeshUtil.material()
-	_look.add_child(kit)
+	dress(Profile.wear)
 	var two: Array = scene.people.hire(2)
 	ghost = two[0]
 	driver = two[1]
@@ -121,6 +101,83 @@ func setup(s: Node3D) -> void:
 	process_mode = Node.PROCESS_MODE_INHERIT
 	set_physics_process(false)
 	_build_hud()
+
+# ---------------------------------------------------------------- clothes (D02)
+
+const WEAR := {                  # shirt, trousers
+	"cap": [Color(1.0, 0.80, 0.16), Color(0.16, 0.36, 0.78)], "builder": [Color(1.0, 0.48, 0.10), Color(0.22, 0.30, 0.46)], "raincoat": [Color(1.0, 0.84, 0.14), Color(1.0, 0.84, 0.14)],
+	"astronaut": [Color(0.94, 0.95, 0.97), Color(0.90, 0.91, 0.94)], "cape": [Color(0.20, 0.36, 0.86), Color(0.16, 0.24, 0.58)], "gold": [Color(1.0, 0.80, 0.24), Color(0.92, 0.66, 0.14)]}
+var _kit: MeshInstance3D
+
+func dress(what: String) -> void:
+	if not WEAR.has(what) or not Missions.open(what): what = "cap"
+	_look.set_instance_shader_parameter("shirt", WEAR[what][0])
+	_look.set_instance_shader_parameter("trousers", WEAR[what][1])
+	_look.set_instance_shader_parameter("skin", Color(0.95, 0.76, 0.60))
+	_look.set_instance_shader_parameter("hair", Color(0.30, 0.17, 0.09))
+	if _kit == null:
+		_kit = MeshInstance3D.new()
+		_kit.material_override = MeshUtil.material()
+		_look.add_child(_kit)
+	var top: float = scene.people._mesh.get_aabb().end.y
+	_kit.mesh = MeshUtil.cached("hero_%s" % what, func(st: SurfaceTool): _sew(st, what, top))
+
+static func _sew(st: SurfaceTool, what: String, top: float) -> void:
+	for x: float in [-0.08, 0.08]:      # eyes and a smile
+		MeshUtil.add_box(st, Vector3(x, top - 0.15, FACE - 0.005), Vector3(0.05, 0.07, 0.02), Color(0.10, 0.10, 0.14))
+		MeshUtil.add_box(st, Vector3(x * 0.9, top - 0.255, FACE - 0.005), Vector3(0.035, 0.025, 0.02), Color(0.62, 0.20, 0.18))
+	MeshUtil.add_box(st, Vector3(0, top - 0.272, FACE - 0.005), Vector3(0.12, 0.025, 0.02), Color(0.62, 0.20, 0.18))
+	match what:
+		"cap", "gold":           # a cap with its peak, a satchel
+			var red := Color(0.92, 0.20, 0.18) if what == "cap" else Color(1.0, 0.82, 0.26)
+			var bag := Color(0.13, 0.66, 0.60) if what == "cap" else Color(0.95, 0.70, 0.16)
+			MeshUtil.add_box(st, Vector3(0, top + 0.02, 0.0), Vector3(0.36, 0.14, 0.36), red)
+			MeshUtil.add_box(st, Vector3(0, top - 0.03, -0.27), Vector3(0.34, 0.04, 0.22), red.darkened(0.15))
+			MeshUtil.add_box(st, Vector3(0, top + 0.10, 0.0), Vector3(0.07, 0.04, 0.07), Color.WHITE)
+			if what == "gold":
+				for k in 5: Beast.spike(st, Vector3(cos(k * TAU / 5) * 0.15, top + 0.08, sin(k * TAU / 5) * 0.15), Vector3(cos(k * TAU / 5) * 0.19, top + 0.27, sin(k * TAU / 5) * 0.19), 0.07, red, 4)
+			MeshUtil.add_box(st, Vector3(0, 1.10, 0.24), Vector3(0.38, 0.44, 0.20), bag)
+			MeshUtil.add_box(st, Vector3(0, 1.02, 0.36), Vector3(0.26, 0.20, 0.06), bag.darkened(0.2))
+			for x: float in [-0.13, 0.13]: MeshUtil.add_box(st, Vector3(x, 1.12, -0.13), Vector3(0.06, 0.42, 0.03), bag.darkened(0.2))
+		"builder":
+			var hat := Color(1.0, 0.86, 0.12)
+			var shine := Color(0.88, 0.95, 0.80)
+			MeshUtil.add_box(st, Vector3(0, top + 0.04, 0.0), Vector3(0.40, 0.18, 0.42), hat)
+			MeshUtil.add_box(st, Vector3(0, top - 0.04, -0.04), Vector3(0.46, 0.04, 0.54), hat)
+			MeshUtil.add_box(st, Vector3(0, top + 0.14, 0.0), Vector3(0.10, 0.05, 0.40), hat.lightened(0.2))
+			for z: float in [-0.135, 0.135]:
+				MeshUtil.add_box(st, Vector3(0, 1.00, z), Vector3(0.42, 0.06, 0.02), shine)
+				for x: float in [-0.12, 0.12]: MeshUtil.add_box(st, Vector3(x, 1.15, z), Vector3(0.05, 0.36, 0.02), shine)
+			MeshUtil.add_box(st, Vector3(0, 0.84, 0), Vector3(0.44, 0.08, 0.29), Color(0.42, 0.26, 0.14))
+			MeshUtil.add_box(st, Vector3(0.25, 0.76, 0), Vector3(0.07, 0.24, 0.07), Color(0.75, 0.77, 0.80))
+		"raincoat":
+			var y := Color(1.0, 0.86, 0.18)
+			MeshUtil.add_box(st, Vector3(0, top + 0.03, 0.03), Vector3(0.42, 0.14, 0.42), y)
+			MeshUtil.add_box(st, Vector3(0, top - 0.16, 0.20), Vector3(0.42, 0.34, 0.08), y)
+			for x: float in [-0.20, 0.20]:
+				MeshUtil.add_box(st, Vector3(x, top - 0.14, 0.06), Vector3(0.05, 0.36, 0.30), y)
+				MeshUtil.add_box(st, Vector3(x * 0.55, top + 0.06, -0.19), Vector3(0.07, 0.09, 0.03), Color(0.08, 0.08, 0.10))
+			MeshUtil.add_box(st, Vector3(0, top - 0.02, -0.28), Vector3(0.22, 0.05, 0.20), Color(1.0, 0.48, 0.12))
+			MeshUtil.add_box(st, Vector3(0, 0.86, 0), Vector3(0.50, 0.14, 0.36), y.darkened(0.06))
+			for k in 3: MeshUtil.add_box(st, Vector3(0, 0.98 + k * 0.13, -0.14), Vector3(0.05, 0.05, 0.02), Color(0.20, 0.35, 0.60))
+		"astronaut":
+			var w := Color(0.95, 0.96, 0.98)
+			MeshUtil.add_box(st, Vector3(0, top + 0.08, 0.0), Vector3(0.52, 0.10, 0.52), w)
+			MeshUtil.add_box(st, Vector3(0, top - 0.14, 0.24), Vector3(0.52, 0.44, 0.06), w)
+			MeshUtil.add_box(st, Vector3(0, top - 0.36, 0.0), Vector3(0.52, 0.07, 0.52), Color(0.60, 0.64, 0.72))
+			for x: float in [-0.24, 0.24]:
+				MeshUtil.add_box(st, Vector3(x, top - 0.14, 0.02), Vector3(0.05, 0.42, 0.48), w)
+				MeshUtil.add_box(st, Vector3(x * 0.5, 1.12, 0.26), Vector3(0.17, 0.52, 0.22), Color(0.70, 0.74, 0.82))
+			MeshUtil.add_box(st, Vector3(0, 1.10, -0.145), Vector3(0.24, 0.16, 0.05), Color(0.26, 0.32, 0.44))
+			MeshUtil.add_box(st, Vector3(-0.05, 1.12, -0.175), Vector3(0.05, 0.05, 0.02), Color(0.95, 0.25, 0.20))
+			MeshUtil.add_box(st, Vector3(0.05, 1.12, -0.175), Vector3(0.05, 0.05, 0.02), Color(0.25, 0.85, 0.40))
+		"cape":
+			var red := Color(0.90, 0.16, 0.20)
+			MeshUtil.add_box(st, Vector3(0, top - 0.15, FACE + 0.012), Vector3(0.31, 0.10, 0.03), red)      # a mask round the eyes
+			MeshUtil.add_box(st, Vector3(0, 1.34, 0.12), Vector3(0.42, 0.08, 0.10), red)
+			for k in 4: MeshUtil.add_box(st, Vector3(0, 1.20 - k * 0.21, 0.19 + k * 0.045), Vector3(0.42 + k * 0.05, 0.24, 0.04), red.darkened(0.04 * (k % 2)), Basis(Vector3.RIGHT, -0.2))
+			Beast.spike(st, Vector3(0, 1.10, -0.13), Vector3(0, 1.10, -0.17), 0.26, Color(1.0, 0.84, 0.20), 5)
+			MeshUtil.add_box(st, Vector3(0, 0.86, 0), Vector3(0.42, 0.07, 0.27), Color(1.0, 0.84, 0.20))
 
 # ---------------------------------------------------------------- the child or the hand from the sky
 
@@ -242,8 +299,7 @@ func takes(e: InputEvent) -> bool:
 			KEY_F: pranks.cushion()
 			KEY_BRACKETRIGHT, KEY_X: choose(1)
 			KEY_BRACKETLEFT, KEY_Z: choose(-1)
-			KEY_ESCAPE: leave()
-			KEY_N, KEY_T, KEY_K, KEY_M: return false
+			KEY_ESCAPE, KEY_N, KEY_T, KEY_K, KEY_M, KEY_O, KEY_L: return false
 			KEY_H:
 				_hud.visible = not _hud.visible
 				return false
@@ -598,6 +654,7 @@ func _thanks(b: RigidBody3D) -> void:
 	driver.node.reset_physics_interpolation()
 
 func get_in(b: RigidBody3D, kind: String) -> void:
+	left.erase(b)                # it is not standing about any more
 	b.remove_meta("driven")
 	b.set_meta("kind", kind)
 	b.set_meta("ours", true)
@@ -848,11 +905,11 @@ func choose(k: int) -> void:
 	_tell("G  " + Lang.t(NAMES[FLEET[pick]]), 3.0)
 
 ## The chosen vehicle drops down in front of the child.
-func call_one() -> RigidBody3D:
+func call_one(what := "") -> RigidBody3D:
 	if state == RIDE: get_out(true)
 	if state != FEET: return null
 	var ahead := Vector3(-sin(yaw), 0, -cos(yaw))
-	var kind: String = FLEET[pick]
+	var kind: String = what if what != "" else FLEET[pick]
 	var b := build(kind)
 	var long := Matter.of(b).long
 	var wide := 0.8              # it stands side on: its door is in front of the child
@@ -920,6 +977,7 @@ func build(kind: String) -> RigidBody3D:
 				var p: Plant = Plant.make(kind) if kind in Plant.KINDS else FarmMachine.build(kind, FarmMachine.GREEN if kind == "combine" else FarmMachine.RED)
 				p.name = "Plant"
 				b.add_child(p)
+				if kind == "digger" and Missions.open("golddigger"): _gild(p)
 			else:
 				mi.mesh = Fleet.mesh(kind)
 		if mi: b.add_child(mi)
@@ -927,6 +985,16 @@ func build(kind: String) -> RigidBody3D:
 	b.set_meta("col", col)
 	b.set_meta("ours", true)
 	return b
+
+static func _gild(n: Node) -> void:
+	var gold := StandardMaterial3D.new()
+	gold.vertex_color_use_as_albedo = true
+	gold.albedo_color = Color(1.0, 0.86, 0.42)
+	gold.metallic = 0.55
+	gold.roughness = 0.3
+	gold.emission_enabled = true
+	gold.emission = Color(0.35, 0.24, 0.02)
+	for m in n.find_children("*", "MeshInstance3D", true, false): m.material_override = gold
 
 # ---------------------------------------------------------------- the eye
 

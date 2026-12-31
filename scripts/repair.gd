@@ -629,6 +629,15 @@ func _start(b: City.Building) -> bool:
 	sites.append(s)
 	return true
 
+## [building, how many lifts are done]: the crane goes on where it was.
+func resume(q: Array) -> void:
+	var b := City.buildings[int(q[0]) - 1]
+	scene.buildings.promote(b).set_meta("half", true)
+	if not _start(b):
+		return
+	var a := sites.back().asm as Assembly
+	a.skip(int(q[1]))
+
 func _build(s: Site, k: float) -> void:
 	s.time += k
 	if not s.new:

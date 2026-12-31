@@ -13,8 +13,9 @@ class Item:
 	var index := 0
 	var group := Vector3i.ZERO
 	var body: RigidBody3D
+	var gone := false            # torn down and cleared away
 	func standing() -> bool:
-		return body == null or (is_instance_valid(body) and body.freeze)
+		return not gone and (body == null or (is_instance_valid(body) and body.freeze))
 
 var items: Array[Item] = []
 var make: Callable               # (item) -> RigidBody3D with its shapes, without a picture
@@ -99,7 +100,7 @@ func near(c: Vector3, r: float) -> Array[Item]:
 ## Makes everything within `r` of `c` real.
 func ensure(c: Vector3, r: float) -> void:
 	for i in near(c, r):
-		if i.body == null:
+		if i.body == null and not i.gone:
 			var b: RigidBody3D = make.call(i)
 			b.position = i.at
 			b.rotation.y = i.yaw
@@ -113,6 +114,11 @@ func ensure(c: Vector3, r: float) -> void:
 			out.append(i)
 			_draw(i, false)
 
+## It was already down when the city was saved.
+func take_away(i: Item) -> void:
+	i.gone = true
+	_draw(i, false)
+
 ## New lamps, lights and trees where the old ones were torn down.
 func mend(c: Vector3, r: float) -> int:
 	var n := 0
@@ -122,6 +128,7 @@ func mend(c: Vector3, r: float) -> int:
 		if is_instance_valid(i.body):
 			i.body.queue_free()
 		i.body = null
+		i.gone = false
 		out.erase(i)
 		_draw(i, true)
 		n += 1

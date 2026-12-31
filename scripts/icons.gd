@@ -22,6 +22,8 @@ static func scene_of(what: String) -> Array:
 		"w5": return [[Arsenal.firebomb_mesh(), Vector3(0, 1.2, 0.2), Vector3(52, 28, 0), 0.95], [_flames(), Vector3(0, -0.1, -0.1), Vector3.ZERO, 1.25, true]]
 		"w6": return [[Arsenal.missile_mesh(), Vector3(0, 1.3, 0), Vector3(16, 58, 0), 0.92, true], [_smoke(), Vector3(-1.35, 0.72, -0.9), Vector3.ZERO, 0.9]]
 		"w7": return [[Arsenal.dynamite_mesh(), Vector3(0, 0.75, 0), Vector3(18, 32, 0), 2.0]]
+		"w8": return [[Toys.ball_mesh(), Vector3(0, 1.15, 0), Vector3(60, 20, 0), 1.0]] + range(16).map(func(k): return [MeshUtil.box_mesh(Vector3(0.30, 0.04, 0.18), Toys.PAPER[k % 6]), Vector3(cos(k * 2.4) * (1.35 + 0.12 * (k % 5)), 0.25 + (k % 7) * 0.33, sin(k * 2.4) * 0.8 - 0.2), Vector3(k * 40, k * 70, k * 25), 1.0])
+		"w9": return [[Toys.duck_mesh(), Vector3(0, 1.05, 0), Vector3(0, 215, 0), 0.52]]
 		"e0": return range(5).map(func(k): return [Swarm.rat_mesh(), Vector3([0.0, -0.95, 0.95, -0.4, 0.75][k], [0.25, 0.45, 0.42, 1.0, 1.05][k], [0.9, 0.2, 0.0, -0.9, -1.0][k]), Vector3(0, [205, 170, 225, 190, 215][k], 0), [2.0, 1.7, 1.7, 1.4, 1.4][k]]) + [ground.call(Color(0.30, 0.32, 0.37))]
 		"e1": return [[Swarm.alien_mesh(), Vector3(0.05, 0.1, 0.4), Vector3(0, 212, 0), 1.35], [Swarm.alien_mesh(), Vector3(-1.1, 0.5, -1.2), Vector3(0, 170, 0), 0.95], [Swarm.alien_mesh(), Vector3(1.25, 0.5, -1.1), Vector3(0, 230, 0), 0.95], ground.call(Color(0.20, 0.24, 0.36))]
 		"e2": return [[_money(), Vector3(0, 0, 0), Vector3(0, 28, 0), 1.0]]

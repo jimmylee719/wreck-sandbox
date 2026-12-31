@@ -89,6 +89,13 @@ var bank: Bank
 var facades: Facades
 var highway: Highway
 var buses: Buses
+var toys: Toys
+var missions: Missions
+var front: Front
+var music: Music
+var recorder: Recorder
+var opening: Opening
+var pad := false                 # the last thing the player touched was a gamepad
 var _seed := 0                    # where the beasts sleep: 0 somewhere else every time
 var _wakes: Array = []
 var _alone := false              # nobody comes to help (for tests of the destruction itself)
@@ -116,7 +123,17 @@ var _lavas: Array[OmniLight3D] = []
 
 func _ready() -> void:
 	Engine.time_scale = 1.0
+	Saves.begin()
+	Sfx.buses()
+	get_tree().auto_accept_quit = false
 	_parse_args()
+	var saved := Saves.pending
+	Saves.pending = {}
+	if not saved.is_empty():
+		Saves.before(self, saved)
+	Missions.before(self)
+	if _seed == 0:
+		_seed = randi_range(1, 1 << 30)
 	_light()
 	City.plan()
 	Highway.plan()
@@ -318,6 +335,7 @@ func _ready() -> void:
 	sfx.make_loop("city_street", self, -20.0)
 	for tr in railway.trains:
 		var rs := AudioStreamPlayer3D.new()
+		rs.bus = &"World"
 		rs.stream = sfx.clip("train_pass")
 		rs.unit_size = 22.0
 		rs.pitch_scale = 1.18
@@ -373,6 +391,7 @@ func _ready() -> void:
 			_jet_sound.position = p)
 	for tr in metro.trains:
 		var ps := AudioStreamPlayer3D.new()
+		ps.bus = &"World"
 		ps.stream = sfx.clip("train_pass")
 		ps.unit_size = 24.0
 		tr.cars[1].add_child(ps)
@@ -423,11 +442,47 @@ func _ready() -> void:
 	events = Events.new()
 	events.scene = self
 	add_child(events)
+	toys = Toys.new()
+	toys.scene = self
+	add_child(toys)
 	_build_menu()
+	missions = Missions.new()
+	add_child(missions)
+	missions.setup(self)
+	front = Front.new()
+	add_child(front)
+	front.setup(self)
+	recorder = Recorder.new()
+	add_child(recorder)
+	recorder.setup(self)
+	music = Music.new()
+	add_child(music)
+	music.setup(self)
+	menu.locked.connect(func(i: int):
+		sfx.play("boing", cam.global_position, -8.0, 1.3)
+		front.toast(Lang.f("%s: win stars in the missions first", [Lang.t(Arsenal.LIST[i][0])])))
+	if not saved.is_empty():
+		Saves.put(self, saved)
 	if _open_at < Vector3.INF:
 		look_into(City.nearest(_open_at))
 	if _peel > 0:
 		look_below(_peel)
+	if Saves.on and missions.on.is_empty():
+		if not Profile.seen_opening:
+			opening = Opening.new()
+			add_child(opening)
+			opening.begin(self)
+		elif not Saves.straight:
+			front.show_title()
+	Saves.straight = false
+
+## Houses the crane is busy with: [building, lifts done].
+func repair_sites() -> Array:
+	var out := []
+	for s in response.repair.sites:
+		if s.new and s.asm:
+			out.append([s.b.seed, s.asm.i])
+	return out
 
 func _parse_args() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -1465,12 +1520,19 @@ func _keep_time() -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if _quit_at < INF:           # a scripted run: nobody is playing, stray clicks do not count
 		return
+	if e is InputEventJoypadButton or e is InputEventJoypadMotion and absf(e.axis_value) > 0.5: pad = true
+	elif e is InputEventMouse and (not e is InputEventMouseMotion or e.relative.length() > 2.0) or e is InputEventKey: pad = false
+	if e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_START:
+		escape()
+		return
 	if hero.takes(e):
 		return
+	if e is InputEventJoypadButton and e.pressed:
+		_pad_button(e.button_index)
 	if e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
-				menu.pick(e.physical_keycode - KEY_1)
+			KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9:
+				menu.pick(posmod(e.physical_keycode - KEY_1, 10))
 				weapon = menu.weapon
 			KEY_TAB:
 				menu.turn()
@@ -1480,7 +1542,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_H:
 				menu.visible = not menu.visible
 			KEY_ESCAPE:
-				get_tree().quit()
+				escape()
 			_:
 				if KEYS.has(e.physical_keycode):
 					do(KEYS[e.physical_keycode])
@@ -1497,15 +1559,65 @@ func _unhandled_input(e: InputEvent) -> void:
 		yaw -= e.relative.x * 0.005
 		pitch = clampf(pitch - e.relative.y * 0.004, deg_to_rad(-85), deg_to_rad(-8))
 
-const KEYS := {KEY_R: "reset", KEY_N: "day", KEY_T: "clock", KEY_V: "below", KEY_SPACE: "slow", KEY_K: "shake", KEY_M: "mute", KEY_F: "blow", KEY_C: "tv", KEY_G: "scene"}
+func escape() -> void:
+	if is_instance_valid(opening) and not opening.is_queued_for_deletion(): opening.skip()
+	else: front.pause()
+
+func _pad_button(b: JoyButton) -> void:
+	match b:
+		JOY_BUTTON_A: _clicks.append(get_viewport().get_visible_rect().size * 0.5)
+		JOY_BUTTON_B: _asked.append(get_viewport().get_visible_rect().size * 0.5)
+		JOY_BUTTON_X: do("blow")
+		JOY_BUTTON_Y:
+			menu.turn()
+			weapon = menu.weapon
+		JOY_BUTTON_RIGHT_SHOULDER: menu.step(1)
+		JOY_BUTTON_LEFT_SHOULDER: menu.step(-1)
+		JOY_BUTTON_DPAD_UP: do("scene")
+		JOY_BUTTON_DPAD_DOWN: do("below")
+		JOY_BUTTON_DPAD_LEFT: do("slow")
+		JOY_BUTTON_DPAD_RIGHT: do("day")
+		JOY_BUTTON_RIGHT_STICK: do("clock")
+		JOY_BUTTON_LEFT_STICK: do("tv")
+
+## The sticks move the eye of the hand in the sky; the triggers bring it nearer and take it away. What the stick wants to go.
+func _sticks(real_dt: float) -> Vector2:
+	if hero.on or front.busy() or _quit_at < INF: return Vector2.ZERO
+	var go := Vector2.ZERO
+	for i in Input.get_connected_joypads():
+		var l := Vector2(Input.get_joy_axis(i, JOY_AXIS_LEFT_X), Input.get_joy_axis(i, JOY_AXIS_LEFT_Y))
+		var r := Vector2(Input.get_joy_axis(i, JOY_AXIS_RIGHT_X), Input.get_joy_axis(i, JOY_AXIS_RIGHT_Y))
+		var z := Input.get_joy_axis(i, JOY_AXIS_TRIGGER_LEFT) - Input.get_joy_axis(i, JOY_AXIS_TRIGGER_RIGHT)
+		if l.length() > 0.18: go = l
+		if r.length() > 0.18:
+			yaw -= r.x * real_dt * 1.8
+			pitch = clampf(pitch - r.y * real_dt * 1.2, deg_to_rad(-85), deg_to_rad(-8))
+		if absf(z) > 0.1: dist = clampf(dist * (1.0 + z * real_dt * 1.3), 10.0, 1300.0)
+	return go
+
+const KEYS := {KEY_ESCAPE: "pause", KEY_O: "photo", KEY_L: "replay", KEY_R: "reset", KEY_N: "day", KEY_T: "clock", KEY_V: "below", KEY_SPACE: "slow", KEY_K: "shake", KEY_M: "mute", KEY_F: "blow", KEY_C: "tv", KEY_G: "scene"}
 
 ## A button of the menu, or its key.
 func do(what: String) -> void:
 	match what:
+		"pause":
+			escape()
+		"photo":
+			if not front.busy(): front.push(Share.page.bind(front, Share.CAMERA))
+		"replay":
+			if not front.busy() and recorder.on: front.push(Share.page.bind(front, Share.REPLAY))
 		"hero":
 			hero.toggle()
 		"reset":
 			Engine.time_scale = 1.0
+			get_tree().paused = false
+			Saves.straight = true
+			if not missions.on.is_empty():
+				Missions.wanted = missions.on.id
+			elif Saves.on:       # the old city can be fetched back
+				keep_now()
+				Saves.copy(Saves.AUTO, Saves.LAST)
+				Saves.forget(Saves.AUTO)
 			get_tree().reload_current_scene()
 		"day":
 			if city.night() < 0.5:
@@ -1527,7 +1639,8 @@ func do(what: String) -> void:
 			slow = not slow
 			Engine.time_scale = 0.2 if slow else 1.0
 		"shake":
-			shake_strength = 0.5 if shake_strength == 1.0 else (0.0 if shake_strength == 0.5 else 1.0)
+			shake_strength = 0.5 if shake_strength > 0.5 else (0.0 if shake_strength > 0.0 else 1.0)
+			Profile.settings.shake = shake_strength
 		"mute":
 			sfx.set_muted(not sfx.muted)
 		"blow":
@@ -1657,7 +1770,9 @@ func _process(dt: float) -> void:
 		set_night(move_toward(night, _night_to, real_dt / 3.0))
 	yaw += (_key(KEY_LEFT) - _key(KEY_RIGHT)) * real_dt * 1.2
 	pitch = clampf(pitch + (_key(KEY_DOWN) - _key(KEY_UP)) * real_dt * 0.8, deg_to_rad(-85), deg_to_rad(-8))
-	var move := Vector3(_key(KEY_D) - _key(KEY_A), 0, _key(KEY_S) - _key(KEY_W)).rotated(Vector3.UP, yaw)
+	var push := _sticks(real_dt)
+	var move := Vector3(_key(KEY_D) - _key(KEY_A) + push.x, 0, _key(KEY_S) - _key(KEY_W) + push.y).rotated(Vector3.UP, yaw)
+	menu.aim(pad and not hero.on and not front.busy())
 	if t >= _follow:
 		_follow = INF
 		do("scene")
@@ -1714,6 +1829,7 @@ func _process(dt: float) -> void:
 		cam.rotate_object_local(Vector3.FORWARD, sin(_shake_t * 1.1) * shk * 0.03)
 	fires.focus = target
 	fires.night = night
+	_keep(real_dt)
 	_acc -= real_dt
 	if _acc <= 0.0:
 		_acc = 0.2
@@ -1739,6 +1855,39 @@ func _process(dt: float) -> void:
 		if t >= s[0] and s.size() == 2:
 			s.append(true)
 			get_viewport().get_texture().get_image().save_png(s[1])
+
+# ---------------------------------------------------------------- the city is kept (D01)
+
+const KEEP_EVERY := 45.0
+var _keep_in := KEEP_EVERY
+
+## Nothing is on its way that would be cut in half: no bomb in the air, no blast half worked out, no earth sliding.
+func quiet() -> bool:
+	return reacting == 0 and not terrain.busy() and arsenal.falling.is_empty()
+
+func _keep(real_dt: float) -> void:
+	if not Saves.on or not missions.on.is_empty():      # the city of a mission is only borrowed
+		return
+	_keep_in -= real_dt
+	if _keep_in <= 0.0 and quiet() and Saves.idle():
+		_keep_in = KEEP_EVERY
+		Saves.write(Saves.AUTO, Saves.take(self))
+
+func keep_now() -> void:
+	if Saves.on and is_node_ready() and missions.on.is_empty():
+		Saves.write(Saves.AUTO, Saves.take(self), true)
+		_keep_in = KEEP_EVERY
+
+func leave() -> void:
+	keep_now()
+	Saves.settle()
+	get_tree().quit()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		leave()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:      # a phone puts the game away: it may never come back
+		keep_now()
 
 func _exit_tree() -> void:
 	if _stats and _slowest.size() > 0:

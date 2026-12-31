@@ -53,6 +53,12 @@ class Building:
 	var works := 0               # how it is built: Works.RC...
 	var turn := 0                # quarter turns: its front is at -Z, then +X... (only for the ones with a plan)
 	var door_at := Vector2i(-1, 0)      # face and half bay of the door (as in structure.gd)
+	var lot := Vector2i.ZERO     # which plot of the town it stands on, whatever is built there (builder.gd)
+	var lot_works := 0           # and what stands there before anybody changes it
+	var lot_floors := 0
+	var lot_bay := 3.0
+	var lot_storey := 3.0
+	var gone := false            # trees grow there now
 	func size() -> Vector3:
 		return Vector3(bays.x * bay + 0.5, floors * storey, bays.y * bay + 0.5)
 	## Bays along the street and away from it.
@@ -67,6 +73,9 @@ class Building:
 		return Rect2(pos.x - s.x * 0.5 - margin, pos.z - s.z * 0.5 - margin, s.x + margin * 2.0, s.z + margin * 2.0)
 
 static var buildings: Array[Building] = []
+static var town_lots: Array[Building] = []      # all the plots, those with trees on them too
+static var edits := {}           # lot -> [construction or -1 for trees, storeys, paint or -1, 0]: what a player has made of it
+static var _stale := false
 static var in_town_count := 0        # the first so many are in the city, the others outside (outskirts.gd)
 static var by_block := {}        # Vector2i -> Array[Building]
 static var street_trees: Array[Vector3] = []
@@ -155,9 +164,23 @@ static func gap(b: Building, c: Vector3) -> float:
 
 # ---------------------------------------------------------------- the plan
 
+## The town as this player has built it. Takes effect with the next plan().
+static func use(e: Dictionary) -> void:
+	if e != edits:
+		edits = e.duplicate(true)
+		_stale = true
+
 static func plan() -> void:
-	if not buildings.is_empty():
+	if not buildings.is_empty() and not _stale:
 		return
+	_stale = false
+	buildings = []
+	by_block = {}
+	street_trees = []
+	park_trees = []
+	palms = []
+	lamps = []
+	banks = []
 	Land.plan()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
@@ -189,6 +212,7 @@ static func plan() -> void:
 			else:
 				_fill_block(bx, bz, rng)
 	_zone()
+	_edit()
 	_streets()
 	_shore(rng)
 	park_trees = park_trees.filter(func(p): return building_at(p.x, p.z, 2.2) == null)
@@ -232,7 +256,7 @@ static func _stations() -> void:
 		for i in range(MIDDLE.size() + LANDMARKS.size(), buildings.size()):
 			var b := buildings[i]
 			var d := Vector2(b.pos.x, b.pos.z).distance_to(h[1])
-			if d > score or b.out == Vector3.ZERO or b.works not in [Works.RC, Works.STEEL, Works.PRECAST] or stations.any(func(s): return s.b == b):
+			if d > score or edits.has(b.lot) or b.out == Vector3.ZERO or b.works not in [Works.RC, Works.STEEL, Works.PRECAST] or stations.any(func(s): return s.b == b):
 				continue
 			var g := _garage(b)
 			var road := g + b.out * 10.0
@@ -362,6 +386,50 @@ static func _zone() -> void:
 			if b.bay != 3.0:
 				b.bay = 3.0
 			b.storey = 3.0 if b.works == Works.DECK else 3.2
+
+static func _edit() -> void:
+	for b in buildings:
+		b.lot = Vector2i(roundi(b.pos.x * 10.0), roundi(b.pos.z * 10.0))
+		b.lot_works = b.works
+		b.lot_floors = b.floors
+		b.lot_bay = b.bay
+		b.lot_storey = b.storey
+	town_lots = buildings.duplicate()
+	if edits.is_empty():
+		return
+	for i in range(MIDDLE.size() + LANDMARKS.size(), buildings.size()):
+		var b := buildings[i]
+		if not edits.has(b.lot):
+			continue
+		var e: Array = edits[b.lot]
+		if e[0] == -1:
+			b.gone = true
+			for k in 4:
+				park_trees.append(b.pos + Vector3((k % 2 - 0.5) * b.size().x * 0.5, 0, (k / 2 - 0.5) * b.size().z * 0.5))
+			continue
+		if not e[0] in Builder.ways(b):
+			continue
+		var roof := b.roof
+		var fits: Array = Builder.storeys(b, e[0])
+		if e[0] != b.works:
+			_construct(b, e[0])
+			if e[0] == Works.RC:
+				b.roof = roof
+		if e[0] in [Works.DECK, Works.BRICK]:
+			b.bay = 3.0
+			b.storey = 3.0 if e[0] == Works.DECK else 3.2
+		b.floors = e[1] if e[1] in fits else fits[-1]
+		if e[2] >= 0:
+			b.wall = PAINT[e[2]][0]
+			b.stripe = PAINT[e[2]][1]
+	buildings.assign(buildings.filter(func(b): return not b.gone))
+	by_block = {}
+	for i in buildings.size():   # its number is its place in the list
+		var b := buildings[i]
+		b.seed = i + 1
+		if not by_block.has(b.block):
+			by_block[b.block] = []
+		by_block[b.block].append(b)
 
 static func _add(b: Building, rng: RandomNumberGenerator) -> void:
 	b.block = block_of(b.pos.x, b.pos.z)

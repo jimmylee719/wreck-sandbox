@@ -66,6 +66,7 @@ var mended := 0
 var _tick := 0
 var _gantry: MeshInstance3D
 var _busy: Span
+var hold := false                # nothing is put back by itself: somebody has to bring the pieces (missions.gd)
 
 # ---------------------------------------------------------------- where it runs (before the city is built)
 
@@ -661,6 +662,21 @@ func blast(at: Vector3, r: float) -> void:
 		elif d < 90.0:
 			v.pause = randf_range(0.5, 1.6)
 
+func every_span() -> Array:
+	var all: Array = spans.duplicate()
+	for q in ramps:
+		all.append_array(q.spans)
+	return all
+
+func resume(gone: PackedInt32Array) -> void:
+	var all := every_span()
+	for i in gone:
+		all[i].broken = 0.1
+		all[i].node.visible = false
+		if all[i].solid:
+			all[i].solid.queue_free()
+			all[i].solid = null
+
 ## Something huge rolls along x at `p`: whatever stands within `far` before or behind it goes. True: something went.
 func mow(by: RigidBody3D, far: float, half: float) -> bool:
 	var p := by.position
@@ -727,18 +743,31 @@ func _mend(dt: float) -> void:
 	for s: Span in all:
 		if s.broken > 0.0:
 			s.broken += dt
-	if _busy:
+	if _busy or hold:
 		return
 	for s: Span in all:
 		if s.broken > 75.0:
 			var foot := s.foot if s.foot != Vector3.ZERO else (s.a + s.b) * 0.5
 			if s.broken < 240.0 and foot.y > -0.5 and not scene.terrain.solid_at(Vector3(foot.x, City.height(foot.x, foot.z) - 0.8, foot.z)):
 				continue
-			_busy = s
-			s.rising = 0.0
-			s.node.visible = true
-			_gantry.visible = s.wide > 8.0
-			_gantry.transform = _frame(s)
+			_raise(s)
+			return
+
+func _raise(s: Span) -> void:
+	_busy = s
+	s.rising = 0.0
+	s.node.visible = true
+	_gantry.visible = s.wide > 8.0
+	_gantry.transform = _frame(s)
+
+## A girder has come: the next gap is closed with it.
+func raise_next() -> void:
+	for s: Span in every_span():
+		if s.broken > 0.0 and s != _busy:
+			if _busy:            # the frame is still busy with the last one: that one is done now
+				_busy.rising = 7.5
+				_lift(0.01)
+			_raise(s)
 			return
 
 func _lift(dt: float) -> void:

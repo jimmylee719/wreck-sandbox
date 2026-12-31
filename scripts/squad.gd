@@ -8,7 +8,7 @@ const WIDE := 1.1                # half the width of a unit
 const KERB := 5.0                # a parked unit's middle, from the middle of the street: two wheels on the pavement, so that cars get past
 const SIDE := 1.35               # a moving one's: between the middle of the road and the cars that have moved over
 const SIDE_LINE := 2.05          # ... where the pillars of the railway stand in the middle
-const LONG := {"fire": 8.0, "ladder": 9.0, "ambulance": 5.8, "police": 4.5, "truck": 7.0, "flak": 6.6, "press": 5.6, "dumper": 7.4, "digger": 6.0, "van": 5.6, "dozer": 6.2, "roller": 4.8, "paver": 6.4, "marker": 4.0, "forklift": 3.6, "mixer": 8.6, "pump": 9.6}
+const LONG := {"fire": 8.0, "ladder": 9.0, "ambulance": 5.8, "police": 4.5, "truck": 7.0, "flak": 6.6, "press": 5.6, "dumper": 7.4, "flatbed": 7.9, "digger": 6.0, "van": 5.6, "dozer": 6.2, "roller": 4.8, "paver": 6.4, "marker": 4.0, "forklift": 3.6, "mixer": 8.6, "pump": 9.6}
 const SPEED := {"fire": 17.0, "ladder": 16.0, "ambulance": 18.0, "police": 19.0, "truck": 15.0, "flak": 13.0, "press": 14.0, "dumper": 13.0, "digger": 12.0, "van": 12.0, "dozer": 11.0, "roller": 10.0, "paver": 10.0, "marker": 11.0, "forklift": 10.0, "mixer": 13.0, "pump": 13.0}
 const SIREN := {"fire": "siren_fire", "ladder": "siren_fire", "ambulance": "siren_ambulance", "police": "siren_police"}
 enum { GO, STAND, HOME, WRECK }
@@ -612,6 +612,10 @@ func _drive(u: Unit, dt: float) -> void:
 				if u.state == GO and u.way[-1] - u.s < 12.0 and not u.why.begins_with("car"):
 					halt(u)      # another one stands there: near enough
 					return
+				elif u.state == HOME and u.asked % 7 == 6:      # wedged in between others who go home too: they all give it room
+					for o in units:
+						if o != u and o.state == HOME and o.pos.distance_to(u.pos) < u.half + o.half + 3.0:
+							o.back = 8.0
 				elif not _queueing(u) or u.asked > 25:
 					_get_round(u)
 	elif u.v > 1.0:

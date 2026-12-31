@@ -8,7 +8,7 @@ const KINDS := {
 	"sedan": [31.0, 9.0, 0.60, 1.25, Vector3.INF, 1.5], "suv": [28.0, 8.0, 0.58, 1.2, Vector3.INF, 1.35], "van": [25.0, 7.0, 0.56, 1.1, Vector3.INF, 1.2], "post": [24.0, 7.0, 0.56, 1.1, Vector3.INF, 1.2],
 	"parcel": [23.0, 6.5, 0.55, 1.1, Vector3.INF, 1.1], "armored": [24.0, 6.5, 0.50, 1.1, Vector3.INF, 1.0], "garbage": [18.0, 5.5, 0.52, 1.0, Vector3.INF, 0.9], "bus": [21.0, 6.0, 0.55, 1.0, Vector3.INF, 0.85], "semi": [23.0, 5.5, 0.60, 1.0, Vector3.INF, 0.75],
 	"moto": [33.0, 12.0, 0.50, 1.35, Vector3(0, 0.88, 0.30), 1.9], "scooter": [18.0, 8.0, 0.60, 1.2, Vector3(0, 0.96, 0.26), 2.2], "bicycle": [11.0, 6.0, 0.65, 1.2, Vector3(0, 0.98, 0.22), 0.0], "ebike": [14.0, 7.0, 0.62, 1.2, Vector3(0, 0.98, 0.22), 0.0],
-	"fire": [25.0, 7.5, 0.55, 1.1, Vector3.INF, 0.9], "police": [35.0, 11.0, 0.60, 1.3, Vector3.INF, 1.6], "ambulance": [28.0, 8.5, 0.56, 1.15, Vector3.INF, 1.2],
+	"flatbed": [24.0, 7.5, 0.60, 1.15, Vector3.INF, 0.8], "fire": [25.0, 7.5, 0.55, 1.1, Vector3.INF, 0.9], "police": [35.0, 11.0, 0.60, 1.3, Vector3.INF, 1.6], "ambulance": [28.0, 8.5, 0.56, 1.15, Vector3.INF, 1.2],
 	"flyer": [30.0, 9.0, 0.6, 1.0, Vector3.INF, 0.0], "tractor": [12.0, 5.0, 0.75, 1.1, Vector3.INF, 0.95], "combine": [8.0, 3.5, 0.70, 1.1, Vector3.INF, 0.75],
 	"digger": [6.5, 4.5, 1.0, 1.3, Vector3.INF, 0.7], "dozer": [7.0, 5.0, 1.0, 1.5, Vector3.INF, 0.65], "roller": [6.0, 3.5, 0.6, 1.2, Vector3.INF, 0.7]}
 const SAG := 0.10                # how far the springs give when it stands

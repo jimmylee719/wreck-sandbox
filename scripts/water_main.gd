@@ -179,6 +179,23 @@ func blast(c: Vector3, r: float, tunnel_open: bool, solid: Callable, slid := fal
 			_pool(c, Vector2(r, r) * 2.4, floor_y + 0.1, minf(floor_y + r * 0.62, -1.4), 0.16)
 	return out
 
+## [torn pieces, the water that stood in the holes, has it run into the tunnel]
+func resume(d: Array) -> void:
+	for i in d[0]:
+		if segs[i] is Node:
+			segs[i].queue_free()
+		segs[i] = null
+	for q: Array in d[1]:
+		_pool(q[0], q[1], q[0].y, q[2], q[3])
+		var p: Dictionary = pools.back()
+		p.mesh.position = q[0]
+		p.mesh.mesh.size = q[1]
+		p.top = q[2]
+		p.floor = q[4]
+		p.low = q[5]
+	_tunnel_pool = d[2]
+	_refresh_jets()
+
 ## New pipe within `r` of `c`; the water that stood in the hole is pumped out.
 func mend(c: Vector3, r: float) -> bool:
 	c -= global_position

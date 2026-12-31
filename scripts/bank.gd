@@ -36,7 +36,7 @@ static func choose() -> void:
 		for i in range(City.MIDDLE.size() + City.LANDMARKS.size(), City.buildings.size()):
 			var b := City.buildings[i]
 			var d := Vector2(b.pos.x, b.pos.z).distance_to(near)
-			if d > score or b.out == Vector3.ZERO or b.works not in [Works.RC, Works.STEEL, Works.PRECAST] or b in City.banks or City.stations.any(func(s): return s.b == b) or _face(b) < 8.5:
+			if d > score or City.edits.has(b.lot) or b.out == Vector3.ZERO or b.works not in [Works.RC, Works.STEEL, Works.PRECAST] or b in City.banks or City.stations.any(func(s): return s.b == b) or _face(b) < 8.5:
 				continue
 			if City.street_trees.any(func(t): return absf((t - b.door).dot(_along(b))) < 5.0 and (t - b.door).dot(b.out) > 0.0 and (t - b.door).dot(b.out) < 1.9):
 				continue
