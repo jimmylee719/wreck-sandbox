@@ -54,12 +54,16 @@ func park() -> void:
 	look(HERE)
 	c.city.hour = 6.6
 	c.city.speed = 0.0
-	await seconds(30)
+	await seconds(20)
+	var market := 0                         # people come and go: look for forty seconds, not at one moment
+	for i in 40:
+		await seconds(1)
+		market += 1 if doing("sell") + doing("buy") > 0 else 0
 	var calm := 0
 	var h := {}
 	for w in ["taichi", "sit", "eat", "sell", "buy", "ball", "tag", "swing", "feed", "dance"]:
 		h[w] = doing(w)
-	check("early: exercise and the market", h.taichi > 0 and h.sell + h.buy > 0 and h.dance == 0, "%s" % [h])
+	check("early: exercise and the market", h.taichi > 0 and market > 12 and h.dance == 0, "somebody at the stalls %d of 40 s %s" % [market, h])
 	c.city.hour = 16.5
 	await seconds(45)
 	for w in h:

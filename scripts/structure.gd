@@ -856,6 +856,7 @@ func _break(l: Link) -> void:
 func _physics_process(dt: float) -> void:
 	_update_dynamic()
 	_update_groups(dt)
+	_look_under()
 	_rest(dt)
 	if _damper:
 		_swing_damper(dt)
@@ -945,6 +946,9 @@ func _update_dynamic() -> void:
 			p.visible = false
 			p.collision_layer = 0
 			p.collision_mask = 0
+			for l: Link in p.links:      # or the rest of its group would hang from it
+				if not l.broken:
+					_break(l)
 			i -= by
 			continue
 		var v := p.linear_velocity
@@ -1149,6 +1153,10 @@ func _storey_rule() -> bool:
 			return true
 	return false
 
+## Scaffolding, a tower crane and cladding hang on to the building, they do not hold it up.
+static func _light(p: Piece) -> bool:
+	return p.part != null and (p.skin or p.part.apart)
+
 func _connectivity() -> void:
 	var supported := {}
 	var queue: Array[Piece] = []
@@ -1166,7 +1174,7 @@ func _connectivity() -> void:
 			if l.broken:
 				continue
 			var o: Piece = l.other(p)
-			if o and not o.released and not supported.has(o):
+			if o and not o.released and not supported.has(o) and (_light(o) or not _light(p)):
 				supported[o] = true
 				queue.append(o)
 	var seen := {}
@@ -1183,7 +1191,9 @@ func _connectivity() -> void:
 				if l.broken:
 					continue
 				var o: Piece = l.other(q)
-				if o and not o.released and not seen.has(o):
+				if o and supported.has(o):
+					_break(l)
+				elif o and not o.released and not seen.has(o):
 					seen[o] = true
 					group.append(o)
 		_release_group(group)
@@ -1309,6 +1319,139 @@ func _settle(g: Group) -> void:
 			l.joint = null
 		p.freeze = true
 		p.set_meta("settled", true)
+
+# What has come to rest is fixed in place. The heap it lies on may still move on, be carted away or blown up:
+# so all rubble is looked at again and again, a few blocks per tick, and what has nothing under it falls on.
+const LOOKS := 24                # blocks per tick in the whole town
+const AGAIN := 90                # ticks between two rounds while something still moves, and when all lies still
+const SELDOM := 600
+static var _line: Array = []     # the buildings that want to look, one after the other; those still falling go first
+static var _looks := 0
+static var _looks_tick := -1
+var _round: Array = []           # the blocks of this round that still have to be looked at
+var _round_all := {}             # Piece -> those it touches
+var _round_held := {}
+var _round_wait := 0
+
+static func _bottom(p: Piece) -> float:
+	var b := p.global_basis
+	return p.global_position.y - absf(b.x.y) * p.half.x - absf(b.y.y) * p.half.y - absf(b.z.y) * p.half.z
+
+func _look_under() -> void:
+	if dynamic.is_empty():
+		_line.erase(self)
+		return
+	if _round.is_empty():
+		if _calm < 2.0:
+			_round_wait = mini(_round_wait, AGAIN)
+		_round_wait -= 1
+		if _round_wait > 0:
+			return
+		for p in dynamic:
+			if is_instance_valid(p) and p.collision_layer != 0 and (p.freeze or p.sleeping) and (p.let_go < 4 or p.global_position.distance_squared_to(p.let_at) > 0.1):
+				_round.append(p)
+		if _round.is_empty():
+			_round_wait = 30
+			return
+		_line.erase(self)
+		if _calm < 2.0:
+			_line.insert(mini(1, _line.size()), self)
+		else:
+			_line.append(self)
+	if not self in _line:
+		_line.append(self)
+	while not is_instance_valid(_line[0]) or _line[0].is_queued_for_deletion() or not _line[0].is_physics_processing():
+		_line.pop_front()
+	if _line[0] != self:
+		return
+	if Engine.get_physics_frames() != _looks_tick:
+		_looks_tick = Engine.get_physics_frames()
+		_looks = LOOKS
+	if _looks <= 0:
+		return
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	q.shape = box
+	q.collision_mask = 0xFFFFFFFF
+	while _looks > 0 and not _round.is_empty():
+		_looks -= 1
+		var p: Piece = _round.pop_back()
+		if not is_instance_valid(p) or p.collision_layer == 0 or not (p.freeze or p.sleeping):
+			continue
+		var on: Array[Piece] = []
+		_round_all[p] = on
+		for l: Link in p.links:
+			if not l.broken and l.b != null:
+				on.append(l.other(p))
+		var cs: CollisionShape3D = p.get_child(0)
+		box.size = (cs.shape as BoxShape3D).size + Vector3.ONE * 0.2
+		q.transform = cs.global_transform
+		q.exclude = [p.get_rid()]
+		var low := _bottom(p) + 0.1
+		for hit_ in space.intersect_shape(q, 24):
+			var o: Node = hit_.collider
+			if not o is Piece:
+				if o is RigidBody3D and not o.freeze and o.global_position.y > p.global_position.y:
+					continue     # it lies on top
+				_round_held[p] = true
+				break
+			if _bottom(o) > low:
+				continue
+			if o.structure != self or not o.released or not (o.freeze or o.sleeping):
+				_round_held[p] = true
+				break
+			on.append(o)
+	if _round.is_empty():
+		_line.erase(self)
+		_round_wait = SELDOM if _calm > 2.0 else AGAIN
+		_let_go()
+		_round_all.clear()
+		_round_held.clear()
+
+func _let_go() -> void:
+	var carries := {}            # the other way round: who rests on it
+	for p in _round_all:
+		for o in _round_all[p]:
+			if not carries.has(o):
+				carries[o] = []
+			carries[o].append(p)
+	var todo := _round_held.keys()
+	while not todo.is_empty():
+		for o in carries.get(todo.pop_back(), []):
+			if not _round_held.has(o):
+				_round_held[o] = true
+				todo.append(o)
+	var g := Group.new()
+	for p in _round_all:
+		if not is_instance_valid(p) or _round_held.has(p) or p.collision_layer == 0 or not (p.freeze or p.sleeping):
+			continue
+		if p.global_position.distance_squared_to(p.let_at) > 0.1:
+			p.let_go = 0
+			p.let_at = p.global_position
+		p.let_go += 1
+		if p.let_go > 2:
+			_wake(p)
+		p.remove_meta("settled")
+		p.rested = false
+		p.idle = 0
+		p.freeze = false
+		p.sleeping = false
+		p.prev_vel = Vector3.ZERO
+		p.grace = 2
+		g.pieces.append(p)
+	if g.pieces.is_empty():
+		return
+	unbale()
+	_calm = 0.0
+	_round_wait = 40
+	for p in g.pieces:           # what still holds together falls together
+		for l: Link in p.links:
+			if not l.broken and l.a == p and l.b != null and l.joint == null:
+				_make_joint(l)
+	g.pieces = g.pieces.filter(func(p): return p.intact_count() > 0)
+	if not g.pieces.is_empty():
+		groups.append(g)
 
 func _wake(p: Piece) -> void:
 	unbale()
