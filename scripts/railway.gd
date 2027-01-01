@@ -692,7 +692,7 @@ func _place(t: Train) -> void:
 		var c := t.s - CAR_L * 0.5 - i * (CAR_L + GAP)
 		var a := at(c + 3.6).origin
 		var b := at(c - 3.6).origin
-		t.cars[i].transform = Transform3D(Basis.looking_at(a - b), (a + b) * 0.5)
+		Matter.move(t.cars[i], (t.cars[i].get_parent() as Node3D).global_transform * Transform3D(Basis.looking_at(a - b), (a + b) * 0.5))
 
 func _arrive(t: Train) -> void:
 	t.standing = true

@@ -95,13 +95,26 @@ class Sign extends Control:      # the small sign on a button on the left
 				draw_colored_polygon(PackedVector2Array([o + Vector2(2.4, -10.6), o + Vector2(9.0, -6.6), o + Vector2(2.6, -2.6)]), c)
 
 const EVENT := 100               # numbers from here on are events (events.gd)
+const MONSTER := 200             # ... and from here on giants (bestiary.gd)
+const TABS := ["Weapons", "Pranks", "Monsters", "Events"]
+static var _pages: Array = []    # the numbers on each page
+static func pages() -> Array:
+	if _pages.is_empty():
+		_pages = [Arsenal.HARD, Arsenal.SOFT, range(Bestiary.LIST.size()).map(func(i): return MONSTER + i), range(Events.LIST.size()).map(func(i): return EVENT + i)]
+	return _pages
+static func page_of(id: int) -> int:
+	for k in 4:
+		if id in pages()[k]: return k
+	return 0
+static func about(id: int) -> Array:
+	return Bestiary.LIST[id - MONSTER] if id >= MONSTER else (Events.LIST[id - EVENT] if id >= EVENT else Arsenal.LIST[id])
 var weapon := 1
 var clock: Label
 var who: Label
 var _cards: Array[Button] = []     # weapons, then events
 var _tabs: Array[Button] = []
 var _rowbox: Array[HBoxContainer] = []
-var _last := [1, EVENT]          # what was chosen on each page
+var _last := [Arsenal.BIG, Arsenal.PEBBLE, MONSTER, EVENT]      # what was chosen on each page
 var icons: Icons
 var _hint: Label
 var _hint_box: PanelContainer
@@ -219,9 +232,9 @@ func _build_weapons() -> void:
 	tabs.add_theme_constant_override("separation", 6)
 	tabs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(tabs)
-	for k in 2:
+	for k in TABS.size():
 		var t := Button.new()
-		t.text = Lang.t(["Weapons", "Events"][k])
+		t.text = Lang.t(TABS[k])
 		t.add_theme_font_size_override("font_size", 18)
 		t.custom_minimum_size = Vector2(130, 0)
 		t.pressed.connect(func(): _page(k))
@@ -239,16 +252,19 @@ func _build_weapons() -> void:
 	tabs.add_child(chip)
 	icons = Icons.new()
 	add_child(icons)
-	for page in 2:
+	for page in TABS.size():
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_theme_constant_override("separation", 6)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		col.add_child(row)
 		_rowbox.append(row)
-		var list: Array = Arsenal.LIST if page == 0 else Events.LIST
+		var list: Array = pages()[page]
 		for i in list.size():
-			row.add_child(_card(list[i][0], i, i + page * EVENT, "%s%d" % ["we"[page], i]))
+			var id: int = list[i]
+			var c := _card(about(id)[0], i, id, "%s%d" % ["m" if id >= MONSTER else ("e" if id >= EVENT else "w"), id % 100])
+			c.custom_minimum_size.x = minf(128.0, 1400.0 / list.size() - 6.0)      # they all fit beside the buttons
+			row.add_child(c)
 
 ## One thing to choose: its picture, its name, its key.
 func _card(title: String, i: int, id: int, shot: String) -> Button:
@@ -298,10 +314,11 @@ func _card(title: String, i: int, id: int, shot: String) -> Button:
 	name.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	name.offset_top = -29
 	name.offset_bottom = -3
-	if not Lang.zh:
-		name.add_theme_font_size_override("font_size", 15)
+	name.clip_text = true
+	if Lang.t(title).length() > 5:
+		name.add_theme_font_size_override("font_size", 15 if Lang.zh else 12)
 	b.add_child(name)
-	b.add_child(_chip(str((i + 1) % 10), Vector2(6, 6)))
+	if i < 10: b.add_child(_chip(str((i + 1) % 10), Vector2(6, 6)))
 	if id < EVENT and not Arsenal.ours(id):      # still to be won
 		pic.modulate = Color(0.25, 0.28, 0.36)
 		var need := 0
@@ -343,39 +360,40 @@ func _page(k: int) -> void:
 	chosen.emit(weapon)
 
 func turn() -> void:
-	_page(0 if weapon >= EVENT else 1)
+	_page((page_of(weapon) + 1) % TABS.size())
+
+static func _free(id: int) -> bool:
+	return id >= EVENT or Arsenal.ours(id)
 
 ## Number key `n` on the page that is open.
 func pick(n: int) -> void:
-	if weapon < EVENT:
-		if n < Arsenal.LIST.size() and not Arsenal.ours(n): locked.emit(n)
-		elif n < Arsenal.LIST.size(): choose(n)
-	elif n < Events.LIST.size():
-		choose(EVENT + n)
+	var list: Array = pages()[page_of(weapon)]
+	if n >= list.size(): return
+	if _free(list[n]): choose(list[n])
+	else: locked.emit(list[n])
 
 ## The next one on this page (gamepad).
 func step(k: int) -> void:
-	var first := EVENT if weapon >= EVENT else 0
-	var many: int = Events.LIST.size() if weapon >= EVENT else Arsenal.LIST.size()
-	var i := weapon - first
-	for _try in many:
-		i = posmod(i + k, many)
-		if first > 0 or Arsenal.ours(i): break
-	choose(first + i)
+	var list: Array = pages()[page_of(weapon)]
+	var i := list.find(weapon)
+	for _try in list.size():
+		i = posmod(i + k, list.size())
+		if _free(list[i]): break
+	choose(list[i])
 	chosen.emit(weapon)
 
 func _say_hint() -> void:
 	var i := _hover if _hover >= 0 else weapon
-	var what: Array = Events.LIST[i - EVENT] if i >= EVENT else Arsenal.LIST[i]
+	var what := about(i)
 	_hint.text = "%s — %s" % [Lang.t(what[0]), Lang.t(what[1])]
 
 func choose(i: int) -> void:
 	weapon = i
-	var page := 1 if i >= EVENT else 0
+	var page := page_of(i)
 	_last[page] = i
 	for b in _cards:
 		_style(b, b.get_meta("id") == i)
-	for k in 2:
+	for k in TABS.size():
 		_rowbox[k].visible = k == page
 		_style(_tabs[k], k == page)
 		_tabs[k].add_theme_color_override("font_color", GOLD if k == page else DIM)

@@ -215,7 +215,7 @@ static func _roofs(a: Vector3, b: Vector3) -> float:
 	return out
 
 func _move(l: Lark) -> void:
-	l.body.global_transform = Transform3D(Basis(Vector3.UP, l.yaw) * Basis.from_euler(Vector3(l.lean.x, 0, l.lean.y)), l.pos)
+	Matter.move(l.body, Transform3D(Basis(Vector3.UP, l.yaw) * Basis.from_euler(Vector3(l.lean.x, 0, l.lean.y)), l.pos))
 
 func _physics_process(dt: float) -> void:
 	_tick += 1

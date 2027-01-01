@@ -12,8 +12,24 @@ const LIST := [                  # name, what it does
 	["Missile", "Flies in low and hits the wall you point at."],
 	["Dynamite", "Place as many as you like, then press F."],
 	["Confetti bomb", "Breaks nothing. Everybody dances."],
-	["Giant rubber duck", "Falls, bounces, squeaks. Floats too."]]
-enum { SMALL, BIG, BUNKER, CLUSTER, RAID, FIRE, MISSILE, DYNAMITE, CONFETTI, DUCK }
+	["Giant rubber duck", "Falls, bounces, squeaks. Floats too."],
+	["Bowling ball", "Sixty tonnes, and it rolls the way you look."],
+	["Sun ray", "A ray from space walks along the street and cuts whatever it crosses."],
+	["Black hole", "Pulls in everything loose, whirls it round, and spits it out again."],
+	["Pebble", "One window, at most."],
+	["Firecrackers", "A lot of noise about nothing."],
+	["Water balloon", "Splash! Puts out fires as well."],
+	["Bouncy balls", "Twenty-six of them, in all colours."],
+	["Cream pie", "Flies straight at what you point at."],
+	["Snow bomb", "It snows on this one street. A snowman comes with it."],
+	["Giant pudding", "Falls, wobbles, smiles."],
+	["Squeaky hammer", "Everybody jumps, nothing breaks."],
+	["Big fan", "Blows away hats, bins and bicycles."],
+	["Soap bubbles", "Some people go for a ride in them."]]
+enum { SMALL, BIG, BUNKER, CLUSTER, RAID, FIRE, MISSILE, DYNAMITE, CONFETTI, DUCK, BOWLING, RAY, HOLE, PEBBLE, CRACKERS, WATER, BALLS, PIE, SNOW, PUDDING, HAMMER, FAN, BUBBLES }
+## How the menu sorts them: what breaks things, and what does not.
+const HARD := [SMALL, BIG, BUNKER, CLUSTER, RAID, FIRE, MISSILE, DYNAMITE, BOWLING, RAY, HOLE]
+const SOFT := [PEBBLE, CRACKERS, WATER, BALLS, PIE, SNOW, PUDDING, HAMMER, FAN, BUBBLES, CONFETTI, DUCK]
 const PRIZE := {CONFETTI: "confetti", DUCK: "duck"}      # these have to be won (missions.gd)
 const BOMBLET := 2.6
 const STICK := 5.5               # one bomb of an air raid
@@ -30,7 +46,8 @@ const HOW := {
 	RAID: {"shape": "funnel", "crack": 1.0, "stretch": 1.3},
 	FIRE: {"shape": "scorch", "crack": 0.0, "soot": 1.9, "force": 0.2, "stretch": 1.5},
 	MISSILE: {"shape": "gouge", "crack": 0.7, "stretch": 1.45},
-	DYNAMITE: {"shape": "", "crack": 1.0}}
+	DYNAMITE: {"shape": "", "crack": 1.0},
+	RAY: {"shape": "gouge", "crack": 0.3, "soot": 1.7, "force": 0.3}}
 
 ## Has it been won yet?
 static func ours(w: int) -> bool:
@@ -79,6 +96,14 @@ func fire(w: int, at: Vector3, out: Vector3, along: Vector3) -> void:
 			scene.toys.confetti(at)
 		DUCK:
 			scene.toys.duck(at)
+		BOWLING:
+			_bowl(at, along)
+		RAY:
+			_sun_ray(at, along)
+		HOLE:
+			_hole(at)
+		_:
+			scene.trifles.throw_(w, at, out, along)
 
 ## A body turned on a lathe: `pts` are [along Z, radius, colour of the band up to the next one].
 static func lathe(st: SurfaceTool, pts: Array, sides := 12) -> void:
@@ -322,6 +347,181 @@ func _missile(at: Vector3, out: Vector3, along: Vector3) -> void:
 			return true
 		return false, 0.0])
 
+static func bowling_mesh() -> ArrayMesh:
+	return MeshUtil.cached("bowling_ball", func(st: SurfaceTool):
+		var c := Color(0.16, 0.20, 0.46)
+		for k in 9:
+			var a := -1.0 + k / 4.5
+			var b := a + 1.0 / 4.5
+			Beast.loft(st, [[Vector3(0, a, 0), sqrt(maxf(1.0 - a * a, 0.0)) + 0.01, sqrt(maxf(1.0 - a * a, 0.0)) + 0.01, c.lightened(0.16 if k in [3, 5] else 0.0) if k != 4 else Color(0.96, 0.96, 0.98)], [Vector3(0, b, 0), sqrt(maxf(1.0 - b * b, 0.0)) + 0.01, sqrt(maxf(1.0 - b * b, 0.0)) + 0.01, c]], 18)
+		for q: Vector3 in [Vector3(-0.2, 0.72, -0.66), Vector3(0.2, 0.72, -0.66), Vector3(0, 0.38, -0.92)]:
+			Beast.loft(st, [[q * 0.9, 0.13, 0.13, Color(0.04, 0.04, 0.07)], [q * 1.015, 0.13, 0.13, Color(0.04, 0.04, 0.07)]], 10))
+
+const ROLL := 3.2                # its radius
+var rolling: Array = []          # [body, seconds, speed a moment ago]
+var felled := 0
+
+func _bowl(at: Vector3, along: Vector3) -> void:
+	if along.length() < 0.1: along = Vector3.FORWARD
+	var b: RigidBody3D = scene._body(1.0, false)
+	var cs := CollisionShape3D.new()
+	var s := SphereShape3D.new()
+	s.radius = ROLL
+	cs.shape = s
+	b.add_child(cs)
+	var m := MeshInstance3D.new()
+	m.mesh = bowling_mesh()
+	m.scale = Vector3.ONE * ROLL
+	b.add_child(m)
+	Matter.make(b, "steel", 60.0)
+	b.continuous_cd = true
+	b.global_position = at + Vector3(0, ROLL + 5.0, 0)
+	b.linear_velocity = along * 27.0
+	b.angular_velocity = Vector3.UP.cross(along) * 27.0 / ROLL
+	b.reset_physics_interpolation()
+	b.set_meta("bowling", true)
+	scene.buildings.prepare(at + along * 25.0, 6.0)
+	scene.sfx.play("ball_drop_ground", at, 4.0, 0.6, 0.05)
+	rolling.append([b, 0.0, 27.0, 0.0])
+	if rolling.size() > 4: rolling.pop_front()[0].queue_free()
+
+## It knocks over what it meets, and every blow costs it some of its speed.
+func _roll(dt: float) -> void:
+	for i in range(rolling.size() - 1, -1, -1):
+		var q: Array = rolling[i]
+		if not is_instance_valid(q[0]) or q[0].is_queued_for_deletion():
+			rolling.remove_at(i)
+			continue
+		var b: RigidBody3D = q[0]
+		q[1] += dt
+		q[3] -= dt
+		var v := b.linear_velocity
+		var fast := maxf(v.length(), q[2] * (1.0 - 2.0 * dt))
+		q[2] = fast
+		if q[3] < 0.0 and fast > 5.0 and q[1] > 0.25:
+			q[3] = 0.1
+			var dir := (v if v.length() > 2.0 else b.angular_velocity.cross(Vector3.UP)) * Vector3(1, 0, 1)
+			dir = dir.normalized()
+			var nose := b.global_position + dir * ROLL
+			scene.buildings.prepare(nose + dir * 16.0, 5.0)
+			scene.scenery.ensure(nose, ROLL + 3.0)
+			var got: Array = scene.might.strike(nose, dir, fast * 3.0, ROLL * 0.95, [b])
+			felled += got.size()
+			scene.trample(Vector3(nose.x, City.height(nose.x, nose.z), nose.z), ROLL * 0.7)
+			if "wall" in got:
+				b.linear_velocity = dir * fast * 0.90 + Vector3(0, v.y, 0)
+				scene.add_trauma(0.15)
+			if got.size() > 0: scene.sfx.play("wood_crack", nose, 2.0, 0.8, 0.15)
+		if q[1] > 24.0 or b.global_position.y < -50.0 or q[1] > 6.0 and fast < 0.4:
+			scene.fx.puff(b.global_position, 3.0, 12, true)
+			scene.props.erase(b)
+			b.queue_free()
+			rolling.remove_at(i)
+
+var cuts := 0
+func _sun_ray(at: Vector3, along: Vector3) -> void:
+	if along.length() < 0.1: along = Vector3.FORWARD
+	var beam := Beam.new()
+	beam.scene = scene
+	beam.kind = "sun"
+	add_child(beam)
+	scene.buildings.prepare(at, 7.0)
+	scene.sfx.play("power_down", at, 4.0, 1.6, 0.05)
+	var next := [0.0]
+	_flying.append([beam, func(n: Node3D, age: float) -> bool:
+		if age < 0.5: return false
+		var u := (age - 0.5) / 5.0
+		var p := at + along * lerpf(-22.0, 26.0, u) + along.cross(Vector3.UP) * 2.5 * sin(age * 2.2)
+		beam.blow(Vector3(p.x, 165.0, p.z) - along * 22.0, p, get_physics_process_delta_time())
+		if age >= next[0]:
+			next[0] = age + 0.4
+			var q := surface(p)
+			cuts += 1
+			if q.y < City.height(q.x, q.z) + 0.6: scene.terrain.carve(q + Vector3(0, 0.4, 0), 2.3, true, how(RAY, along))
+			else:
+				for s: Structure in scene.towers.duplicate():
+					if is_instance_valid(s) and s.reach(q) < 2.0: s.explode(q, 2300.0, 3.4)
+			scene.fx.explosion(q + Vector3(0, 1, 0), 1.8, scene.night, false)
+			for w in scene.people.list:
+				if w.pos.distance_to(p * Vector3(1, 0, 1)) < 9.0: w.fear = p
+			scene.people.flee(p * Vector3(1, 0, 1), 26.0)
+			scene.response.trouble(p * Vector3(1, 0, 1), 4.0, 1.0)
+		return u >= 1.0, 0.0])
+
+static func hole_mesh() -> ArrayMesh:
+	return MeshUtil.cached("black_hole", func(st: SurfaceTool):
+		Beast.boulder(st, Transform3D(), Vector3.ONE * 2.0, Color(0.02, 0.01, 0.04), 3, 12)
+		for k in 40:
+			var a := k * TAU / 40.0
+			var b := (k + 1) * TAU / 40.0
+			for q in [[1.5, 0.16, Color(1.0, 0.72, 0.30, 0.0)], [1.95, 0.12, Color(0.85, 0.35, 1.0, 0.0)], [2.4, 0.07, Color(0.35, 0.60, 1.0, 0.0)]]:
+				Beast.loft(st, [[Vector3(cos(a), 0, sin(a)) * q[0], q[1], q[1] * 0.35, q[2]], [Vector3(cos(b), 0, sin(b)) * q[0], q[1], q[1] * 0.35, q[2]]], 5))
+
+var swallowed := 0
+const PULL := 30.0               # metres it reaches
+func _hole(at: Vector3) -> void:
+	var n := MeshInstance3D.new()
+	n.mesh = hole_mesh()
+	n.material_override = Beast.coat()
+	n.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	add_child(n)
+	var c := at + Vector3(0, 13.0, 0)
+	n.position = c
+	n.scale = Vector3.ONE * 0.05
+	scene.buildings.prepare(at, 9.0)
+	scene.scenery.ensure(at, PULL)
+	scene.sfx.play("collapse_rumble", at, 4.0, 0.5, 0.05)
+	scene.sfx.play("power_down", at, 2.0, 0.6, 0.05)
+	scene.response.trouble(at, 12.0, 8.0)
+	var bites := [0.9]
+	_flying.append([n, func(m: Node3D, age: float) -> bool:
+		const LONG := 4.6
+		m.rotation = Vector3(0.35, age * 5.0, 0.15)
+		m.scale = Vector3.ONE * 3.0 * smoothstep(0.0, 0.8, age) * (1.0 + 0.05 * sin(age * 16.0)) * (1.0 - smoothstep(LONG - 0.35, LONG, age) * 0.95)
+		if age > bites[0] and age < LONG - 0.8:      # walls come loose, piece by piece
+			bites[0] = age + 0.75
+			for s: Structure in scene.towers.duplicate():
+				if is_instance_valid(s) and s.reach(c) < 15.0: s.explode(Vector3(c.x, minf(c.y, 14.0), c.z), 2600.0, 13.0)
+			for w in scene.traffic.cars.duplicate():
+				if w.body and w.pos.distance_to(at) < 17.0 and w.body.freeze: scene.forces.loosen(w.body, Vector3(0, 3.0, 0))
+			for w in scene.people.list:
+				if w.node.visible and w.body == null and w.pos.distance_to(at) < 15.0 and w.state not in [People.AWAY, People.ABOARD, People.IDLE, People.CARRIED]:
+					w.fear = at
+					scene.people._throw(w, Vector3(0, 4.0, 0))
+					w.harm = false
+		_suck(c, age >= LONG)
+		if age >= LONG:
+			scene.fx.puff(c, 6.0, 20, true)
+			scene.sfx.play("firework", c, 4.0, 0.6, 0.05)
+			scene.sfx.play("explosion", c, 0.0, 1.3, 0.05)
+			scene.add_trauma(0.4)
+			return true
+		return false, 0.0])
+
+func _suck(c: Vector3, out: bool) -> void:
+	var dt := get_physics_process_delta_time()
+	var lists: Array = [scene.props, scene.blast_fx.chunks, scene._loose, scene._things, scene.traffic.wrecks, scene.people.list.filter(func(p): return p.body != null).map(func(p): return p.body)]
+	for s: Structure in scene.towers:
+		if is_instance_valid(s) and s.reach(c) < PULL: lists.append(s.dynamic)
+	for l in lists:
+		for b in l:
+			if not is_instance_valid(b) or not b is RigidBody3D or b.freeze: continue
+			var off: Vector3 = c - b.global_position
+			var d := off.length()
+			if d > PULL: continue
+			b.sleeping = false
+			if out:
+				if d < 12.0:
+					swallowed += 1
+					b.linear_velocity = (-off.normalized() + Vector3(0, 0.5, 0)) * randf_range(8.0, 15.0)
+				continue
+			# round and round, closer and closer: what is near turns with it instead of falling through
+			var in_ := off / maxf(d, 0.1)
+			var want := in_ * clampf((d - 5.0) * 1.6, -6.0, 17.0) + Vector3.UP.cross(in_).normalized() * lerpf(15.0, 3.0, clampf(d / PULL, 0.0, 1.0))
+			var grip := clampf(1.3 - d / PULL, 0.0, 1.0) * clampf(6.0 / maxf(b.mass, 1.0), 0.25, 1.0)
+			b.linear_velocity = b.linear_velocity.lerp(want, 1.0 - exp(-5.0 * grip * dt)) + Vector3(0, Matter.G * grip * dt, 0)
+			b.linear_velocity = b.linear_velocity.limit_length(22.0)
+
 func _charge(at: Vector3, out: Vector3) -> void:
 	if charges.size() >= MAX_CHARGES:
 		return
@@ -352,6 +552,7 @@ func blow() -> void:
 			scene.detonate(p, CHARGE, how(DYNAMITE)))
 
 func _physics_process(dt: float) -> void:
+	if not rolling.is_empty(): _roll(dt)
 	for i in range(_flying.size() - 1, -1, -1):
 		var f: Array = _flying[i]
 		if not is_instance_valid(f[0]) or f[0].is_queued_for_deletion():

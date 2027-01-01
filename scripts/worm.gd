@@ -82,6 +82,16 @@ static func _hoop(st: SurfaceTool, z: float, w: float, l: float, col: Color) -> 
 		BlastFx._face(st, [u, n0 * 0.86 + u, n1 * 0.86 + u], Vector3.FORWARD, c)
 		BlastFx._face(st, [v, n0 * 0.86 + v, n1 * 0.86 + v], Vector3.BACK, c)
 
+## Coming up out of the ground, mouth open, for its picture in the menu.
+func portrait() -> void:
+	_open = 1.0
+	for i in int(RINGS * GAP / 0.9) + 8:
+		var s := i * 0.9
+		_trail.append(Vector3(0, 30.0 - s, 0) + Vector3(0, 0, 9.0 * sin(s * 0.06) - 4.0))
+	_pos = _trail[0]
+	_vel = Vector3(0, 0.3, -1.0)
+	_string(0.0)
+
 func middle() -> Vector3:
 	var best := _pos
 	for r in _rings:             # the highest part that shows

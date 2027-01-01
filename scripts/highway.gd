@@ -618,7 +618,7 @@ func _move(r: Rider) -> void:
 		var d := (at_line(r.s + 2.5) - at_line(r.s - 2.5)).normalized() * r.way
 		r.pos = at_line(r.s) + Traffic.right(d).normalized() * r.lat
 		r.dir = (d + Traffic.right(d) * clampf((r.want - r.lat) * 0.06, -0.06, 0.06)).normalized()
-	r.body.global_transform = Transform3D(Basis.looking_at(r.dir), r.pos + Vector3(0, 0.03, 0))
+	Matter.move(r.body, Transform3D(Basis.looking_at(r.dir), r.pos + Vector3(0, 0.03, 0)))
 	if _tick % 16 == 0:
 		r.body.get_node("Beam").visible = traffic.headlights
 		var look: MeshInstance3D = r.body.get_node("Look")

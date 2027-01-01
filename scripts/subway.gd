@@ -234,7 +234,7 @@ func reset_train(t: Train, z: float) -> void:
 
 func _place(t: Train) -> void:
 	for i in t.cars.size():
-		t.cars[i].position = Vector3(0, _car_y(), t.head - CAR_L * 0.5 - i * (CAR_L + GAP))
+		Matter.move(t.cars[i], (t.cars[i].get_parent() as Node3D).global_transform * Transform3D(t.cars[i].basis, Vector3(0, _car_y(), t.head - CAR_L * 0.5 - i * (CAR_L + GAP))))
 
 ## Clear track: rails in place and no fallen roof lying on them.
 func track_ok(z: float) -> bool:

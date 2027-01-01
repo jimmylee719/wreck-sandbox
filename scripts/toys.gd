@@ -80,10 +80,18 @@ func _pop(at: Vector3) -> void:
 	scene.pranks.party(Vector3(at.x, City.height(at.x, at.z), at.z), 24.0)
 
 func duck(at: Vector3) -> void:
+	_soft(at, duck_mesh(), [[Vector3(0, -0.35, 0.25), 1.75], [Vector3(0, 1.75, -1.05), 1.1]], 3.0, Vector3(0, -0.9, 0.1))
+
+## As soft as the duck, and it wobbles for longer.
+func pudding(at: Vector3) -> void:
+	_soft(at, Trifles.pudding_mesh(), [[Vector3(0, -0.15, 0), 1.85], [Vector3(1.3, -0.5, 0), 1.5], [Vector3(-1.3, -0.5, 0), 1.5], [Vector3(0, -0.5, 1.3), 1.5], [Vector3(0, -0.5, -1.3), 1.5]], 4.0, Vector3(0, -1.2, 0))
+	ducks[-1][0].get_node("Look").set_meta("jelly", true)
+
+func _soft(at: Vector3, mesh: Mesh, balls: Array, mass: float, low: Vector3) -> void:
 	scene.buildings.prepare(at, 4.0)
 	while ducks.size() >= DUCKS: _away(ducks.pop_front()[0])
 	var b: RigidBody3D = scene._body(1.0, false)
-	for q in [[Vector3(0, -0.35, 0.25), 1.75], [Vector3(0, 1.75, -1.05), 1.1]]:
+	for q in balls:
 		var c := CollisionShape3D.new()
 		var s := SphereShape3D.new()
 		s.radius = q[1]
@@ -92,12 +100,12 @@ func duck(at: Vector3) -> void:
 		b.add_child(c)
 	var look := MeshInstance3D.new()
 	look.name = "Look"
-	look.mesh = duck_mesh()
+	look.mesh = mesh
 	look.material_override = MeshUtil.material()
 	b.add_child(look)
-	Matter.make(b, "rubber", 3.0)
+	Matter.make(b, "rubber", mass)
 	b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM      # it always wants to sit up again
-	b.center_of_mass = Vector3(0, -0.9, 0.1)
+	b.center_of_mass = low
 	b.angular_damp = 1.6          # soft and flat below: it does not roll far
 	b.continuous_cd = true
 	b.contact_monitor = true
@@ -145,5 +153,6 @@ func _physics_process(dt: float) -> void:
 				scene.add_trauma(0.25)
 				scene.fx.puff(b.global_position - Vector3(0, 2, 0), 2.2, 12)
 		var look := b.get_node("Look") as Node3D      # rubber: it squashes and wobbles
-		var w := 0.16 * exp(-d[2] * 3.0) * cos(d[2] * 21.0) if d[1] > 0 else 0.0
+		var jelly := look.has_meta("jelly")
+		var w := (0.26 if jelly else 0.16) * exp(-d[2] * (1.1 if jelly else 3.0)) * cos(d[2] * (13.0 if jelly else 21.0)) if d[1] > 0 else 0.0
 		look.scale = Vector3(1.0 + w * 0.6, 1.0 - w, 1.0 + w * 0.6)

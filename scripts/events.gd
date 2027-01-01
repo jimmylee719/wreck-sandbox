@@ -7,8 +7,9 @@ const LIST := [                  # name, what it does
 	["100 aliens", "Something falls from the sky, and it is not alone. More than one lands if you like."],
 	["Money rain", "A plane drops bank notes. Watch what people do."],
 	["Fireworks", "A big show. People stop and look up."],
-	["Meteor shower", "Burning rocks all over the district."]]
-enum { RATS, ALIENS, MONEY, SHOW, METEORS }
+	["Meteor shower", "Burning rocks all over the district."],
+	["Volcano", "The mountain wakes: lava, ash, and glowing stones that fly as far as the town."]]
+enum { RATS, ALIENS, MONEY, SHOW, METEORS, VOLCANO }
 const CATS := 12
 const NOTES := 420
 
@@ -40,6 +41,7 @@ func start(which: int, at: Vector3) -> void:
 		MONEY: _money(at)
 		SHOW: _show(at)
 		METEORS: _meteors(at)
+		VOLCANO: scene.volcano.erupt(at, 26.0)
 
 func _begin(kind: int, at: Vector3) -> void:
 	var s := rats if kind == Swarm.RATS else aliens

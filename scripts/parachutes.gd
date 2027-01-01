@@ -76,13 +76,13 @@ func _physics_process(dt: float) -> void:
 		c[3] -= dt
 		var p: Vector3 = c[0]
 		var ground := maxf(City.height(p.x, p.z), City.SEA_Y)
-		var near := p.y - ground < 24.0      # opens in time
+		var b := City.building_at(p.x, p.z, 3.0)
+		var near := p.y - (maxf(ground, b.pos.y + b.size().y) if b else ground) < 24.0      # opens in time, above a roof as well
 		if c[3] > 0.0 and not near:
 			c[1] += Vector3(0, -9.8, 0) * dt
 		else:
 			c[3] = 0.0
 			var want := Vector3(sin(c[2] * 0.5) * 1.5, -5.2, cos(c[2] * 0.4) * 1.5)
-			var b := City.building_at(p.x, p.z, 3.0)
 			if b and p.y < b.pos.y + b.size().y + 6.0:      # keeps off the walls and roofs
 				var off := Vector3(p.x - b.pos.x, 0, p.z - b.pos.z)
 				want += (off.normalized() if off.length() > 0.5 else Vector3.RIGHT) * 9.0
@@ -90,6 +90,14 @@ func _physics_process(dt: float) -> void:
 					want.y = 0.6
 			c[1] = (c[1] as Vector3).lerp(want, 1.0 - exp(-3.0 * dt))
 		c[0] = p + c[1] * dt
+		var wall := City.building_at(c[0].x, c[0].z, 0.4)
+		if wall and c[0].y < wall.pos.y + wall.size().y:      # two houses side by side push it to and fro: never into either of them
+			if p.y >= wall.pos.y + wall.size().y - 0.1:
+				c[0].y = wall.pos.y + wall.size().y
+				c[1].y = 0.0
+			elif City.building_at(p.x, p.z, 0.4) == null:
+				c[0] = Vector3(p.x, c[0].y, p.z)
+				c[1] *= Vector3(0, 1, 0)
 		if c[0].y <= ground:
 			c[0].y = ground
 			c[5] = 0.0

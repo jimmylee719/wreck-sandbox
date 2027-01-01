@@ -52,27 +52,31 @@ func hole() -> void:
 	var hung := 0
 	var seen := {}
 	var trace := []
+	var rope := {}               # under an overhang no helicopter gets at them: the firemen pull those up (response.gd)
 	for i in 60 * 170:
 		await physics_frame
 		if a.who and a.who.state == People.CARRIED:
 			hung += 1
 			worst = maxf(worst, Vector2(a.who.pos.x - a.node.position.x, a.who.pos.z - a.node.position.z).length())
 		for q in low:            # should one of them get out some other way: how?
+			if q.state == People.CLIMB and not rope.has(q): rope[q] = a._roofed.get(q, false)
 			var now := [q.state, q.claimed]
 			if seen.get(q, []) != now:
 				seen[q] = now
 				trace.append("  %.1f s  #%d state %d, %.1f m, at %s, helicopter %d, body %s" % [i / 60.0, low.find(q), q.state, q.floor_y, q.pos.round(), a.state, q.body.global_position.round() if q.body else null])
 		if low.all(func(p): return p.state not in [People.STUCK, People.CARRIED, People.FLY, People.RISE]) and a.aboard.is_empty(): break
+	var flown: Array = low.filter(func(p): return not rope.has(p))
 	if a.lifted < low.size(): print("\n".join(trace))
-	check("a helicopter pulls every one of them up", a.lifted >= low.size() and hung > 60, "%d lifted" % a.lifted)
+	check("a helicopter pulls every one of them up", a.lifted >= flown.size() and not flown.is_empty() and hung > 60, "%d lifted, %d by rope" % [a.lifted, rope.size()])
+	check("by rope only who stands under an overhang, and up they are", rope.values().all(func(x): return x) and rope.keys().all(func(p): return p.state != People.STUCK), str(rope.values()))
 	check("they hang under it", worst < 1.6, "%.1f m" % worst)
-	check("they are in hospital", low.all(func(p): return p.state == People.AWAY or c.response.ward.any(func(w): return w[0] == p)) or c.response.healed > 0, "%d in bed, %s, helicopter %d" % [c.response.ward.size(), low.map(func(p): return p.state), a.state])
+	check("they are in hospital", flown.all(func(p): return p.state == People.AWAY or c.response.ward.any(func(w): return w[0] == p)) or c.response.healed > 0, "%d in bed, %s, helicopter %d" % [c.response.ward.size(), low.map(func(p): return p.state), a.state])
 	var st: Dictionary = c.response.hospital(Vector3(170, 0, 60))
 	c.target = st.at
 	for i in 60 * 100:
 		await physics_frame
-		if low.all(func(p): return not c.response.ward.any(func(w): return w[0] == p)): break
-	check("and go home again, all of them", c.response.healed >= low.size(), "%d well again" % c.response.healed)
+		if flown.all(func(p): return not c.response.ward.any(func(w): return w[0] == p)): break
+	check("and go home again, all of them", c.response.healed >= flown.size(), "%d well again" % c.response.healed)
 	c.people.last_blast = -99.0
 	var p: People.Person = some(1)[0]
 	c.response.admit(p, st)

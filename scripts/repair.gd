@@ -67,12 +67,12 @@ func _unit(n: Response.Incident, kind: String) -> Squad.Unit:
 			return u
 	return null
 
-## Loose things lying about.
+## Loose things lying about. Not what the child drives or has parked: they towed the digger away from under it.
 func _junk(n: Response.Incident) -> Array:
 	var out := []
 	for l in [scene.blast_fx.chunks, scene._loose, scene._things, scene.traffic.wrecks, scene.railway.loose, scene.props]:
 		for b in l:
-			if is_instance_valid(b) and not b.freeze and not b.is_queued_for_deletion() and not b.has_meta("driven") and not b.has_meta("person") and Vector2(b.global_position.x - n.at.x, b.global_position.z - n.at.z).length() < RADIUS:
+			if is_instance_valid(b) and not b.freeze and not b.is_queued_for_deletion() and not b.has_meta("driven") and not b.has_meta("person") and not b.has_meta("ours") and Vector2(b.global_position.x - n.at.x, b.global_position.z - n.at.z).length() < RADIUS:
 				out.append(b)
 	for s: Structure in scene.towers:
 		if is_instance_valid(s) and Vector2(s.position.x - n.at.x, s.position.z - n.at.z).length() < RADIUS + 20.0:
@@ -415,14 +415,19 @@ func _return(u: Squad.Unit, k: float) -> void:
 	elif u.kind == "dozer":
 		u.plant.blade(1.0)
 		u.plant.parts.heap.visible = false
-	var to: Vector3 = u.trail[-1] - u.pos
+	if u.detour.size():
+		if u.goal_was != u.trail[0]: u.detour.clear()
+		elif u.pos.distance_to(u.detour[0]) < 0.5: u.detour.pop_front()
+	var to: Vector3 = (u.detour[0] if u.detour.size() else u.trail[-1]) - u.pos
 	if to.length() < 0.4 and u.trail.size() > 1:
 		u.trail.pop_back()
 		return
 	if u.give > 0.0:
 		return
 	if to.length() > 0.4:
-		var d := roads.way(u, to.normalized(), k)
+		u.goal_was = u.trail[0]
+		var d := roads.way(u, to.normalized(), k, u.trail[0])
+		if u.detour.size(): u.trail.resize(1)      # not back the way it came, but round whoever stands there now
 		if u.stuck > 30.0:           # no way back: it goes home from here
 			u.trail.clear()
 			u.stuck = 0.0

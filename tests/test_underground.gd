@@ -177,7 +177,10 @@ func bombs() -> void:
 				if p.body.global_position.y < -61.0: lost += 1
 	check("no slab hangs in the air without its columns", air == 0, "%d" % air)
 	check("what fell has come to rest and not left the world", fast < 1.5 and lost == 0, "fastest %.2f, lost %d" % [fast, lost])
-	var hang: Array = c.people.list.filter(func(p): return p.st is Metro.Stop and p.state in [People.ROUTE, People.PLATFORM] and p.floor_y < -3.0 and p.time > 0.5 and not m.holds(Vector3(p.pos.x, p.floor_y, p.pos.z)))
+	var hangs := func(p) -> bool: return p.st is Metro.Stop and p.state in [People.ROUTE, People.PLATFORM] and p.floor_y < -3.0 and p.time > 0.5 and not m.holds(Vector3(p.pos.x, p.floor_y, p.pos.z))
+	var hang: Array = c.people.list.filter(hangs)
+	for i in 8: await physics_frame      # they look down every fourth tick: whoever has just stepped over the edge falls by then
+	hang = hang.filter(hangs)
 	check("nobody stands on air", hang.is_empty(), "%d" % hang.size())
 	# electricity
 	m.set_power(false)

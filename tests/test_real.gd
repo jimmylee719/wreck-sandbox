@@ -39,6 +39,8 @@ func _initialize() -> void:
 	if part in [0, 5]: await parks()
 	if part in [0, 6]: await wheel()
 	if part in [0, 7]: await slab()
+	if part in [0, 8]: await riders()
+	if part in [0, 9]: await towed()
 	print("%s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(fails)
 
@@ -326,3 +328,162 @@ func slab() -> void:
 	check("nobody pushes a slab down the street", from.distance_to(b.global_position) < 10.0 and fast < 3.0, "%.1f m, %.1f m/s, %.2f t" % [from.distance_to(b.global_position), fast, b.mass])
 	b.queue_free()
 	await secs(1.0)
+
+## A cyclist runs into cars that nobody drives any more: wide awake or fast asleep, from behind and from the side.
+func riders() -> void:
+	await fresh(Vector3(34, 0, 0))
+	c.response.enabled = false
+	c.cycles.set_physics_process(false)
+	c.traffic.set_physics_process(false)
+	for k in c.traffic.cars: k.body.global_position.y = -60.0
+	for r in c.cycles.rides: c.cycles._hide(r)
+	for how in [["awake, from behind", false, 0.0], ["asleep, from behind", true, 0.0], ["awake, in the side", false, PI * 0.5], ["asleep, in the side", true, PI * 0.5], ["with another bicycle in between", true, 0.0]]:
+		var b: RigidBody3D = c._car(Vector3(36, 0.3, 0), -PI * 0.5 + how[2], Color.RED)
+		while not b.get_meta("kind") in ["sedan", "hatch", "taxi"]:
+			b.free()
+			c.props.pop_back()
+			b = c._car(Vector3(36, 0.3, 0), -PI * 0.5 + how[2], Color.RED)
+		b.remove_meta("driven")
+		c.traffic.wrecks.append(b)
+		await secs(2.0)
+		for i in 60 * 6:
+			if how[1] == b.sleeping or not how[1]: break
+			b.sleeping = true
+			await physics_frame
+		var from := b.global_position
+		var r: Cycles.Ride = c.cycles.rides[0]
+		r.out = true
+		r.dir = Vector3.RIGHT; r.side = 0.0; r.path = []; r.v = 5.5
+		r.body.visible = true
+		var o: RigidBody3D = r.body
+		r.pos = from - Vector3(6, 0, 0)
+		var lies: RigidBody3D
+		if how[0].begins_with("with"):      # the one before fell over right behind it
+			r.pos = from - Vector3(3.1, 0, 0)
+			c.cycles._move(r, 1.0)
+			c.cycles._wreck(r, Vector3.ZERO)
+			lies = o
+			await secs(1.5)
+			from = b.global_position
+			r.out = true
+			r.body.visible = true
+			r.v = 5.5
+			o = r.body
+			r.pos = from - Vector3(9, 0, 0)
+		var worst := 0.0
+		for i in 60 * 5:         # keeps pedalling as hard as it can
+			if o.freeze:
+				r.v = move_toward(r.v, 5.5, 1.6 / 60.0)
+				r.pos += r.dir * r.v / 60.0
+				c.cycles._move(r, 1.0)
+			await physics_frame
+			worst = maxf(worst, Vector2(b.global_position.x - from.x, b.global_position.z - from.z).length())
+		check("a bicycle does not push a car away: " + how[0], worst < 0.5, "%.1f t, moved %.2f m, the bicycle %s" % [b.mass, worst, "stopped" if o.freeze else "fell over"])
+		c.cycles._hide(r)
+		c.props.erase(b)
+		c.traffic.wrecks.erase(b)
+		b.free()
+		for x in [o, lies]:
+			if is_instance_valid(x) and x != r.body:
+				c.traffic.wrecks.erase(x)
+				x.free()
+		await secs(0.3)
+	# and on its real way through the town it sees the wreck in the cycle lane
+	c.cycles.set_physics_process(true)
+	c.traffic.set_physics_process(true)
+	var w: RigidBody3D
+	while w == null or not w.get_meta("kind") in ["sedan", "hatch", "taxi"]:
+		if w: w.free(); c.props.pop_back()
+		w = c._car(Vector3(34, 0.3, Cycles.E), PI * 0.5, Color.RED)
+	w.remove_meta("driven")
+	c.traffic.wrecks.append(w)
+	await secs(2.0)
+	var at := w.global_position
+	var came := 0
+	var far := 0.0
+	var met := {}
+	for i in 60 * 60:
+		await physics_frame
+		far = maxf(far, Vector2(w.global_position.x - at.x, w.global_position.z - at.z).length())
+		for r in c.cycles.rides:
+			if r.out and r.pos.distance_to(at) < 9.0 and absf(r.pos.z - at.z) < 1.5 and not met.has(r): met[r] = true
+		if i % 600 == 0 and met.size() < 3:      # one more on its way there
+			var r: Cycles.Ride = c.cycles.rides[i / 600 % c.cycles.rides.size()]
+			if not r.out or not met.has(r):
+				r.dir = Vector3.RIGHT
+				r.at = Vector3(68, 0, 0)
+				r.pos = Vector3(20, 0, Cycles.E)
+				r.s = 0.0
+				r.side = 0.0; r.still = 0.0; r.v = 4.0; r.state = Cycles.RIDE; r.walker = null
+				r.path = [{"p": r.pos, "d": r.dir, "len": 68.0 - 20.0 - 10.0}]
+				r.out = true
+				r.body.visible = true
+				c.cycles._place(r)
+				c.cycles._move(r, 1.0)
+		came = met.size()
+		if came >= 3 and i > 60 * 40: break
+	check("cyclists go round a wreck in their lane", far < 0.3 and came > 0, "%d came, it moved %.2f m" % [came, far])
+
+## The works crews clear the street, but not the car the child sits in.
+func towed() -> void:
+	await fresh(Vector3(34, 0, 0))
+	h.enter()
+	await secs(0.3)
+	var b := sit_in("digger", Vector3(40, 0, 3), 0.0)
+	var w: RigidBody3D = c._car(Vector3(30, 0.3, 3), 0.0, Color.RED)
+	w.remove_meta("driven")
+	c.traffic.wrecks.append(w)
+	var n := Response.Incident.new()
+	n.at = Vector3(36, 0, 0)
+	var junk: Array = c.response.repair._junk(n)
+	check("the works crews tow away a wreck, but never the child's digger", w in junk and not b in junk, "%d things to clear" % junk.size())
+	# a car of the traffic that touches it is taken away to another place: that must not hurl it through the town
+	var jolt := 0.0
+	c.traffic.set_physics_process(false)
+	for o: Traffic.Car in c.traffic.cars.slice(0, 6):
+		b.global_transform = Transform3D(Basis(Vector3.UP, 0.0), Vector3(40, 0.05, 3))
+		b.linear_velocity = Vector3.ZERO
+		b.angular_velocity = Vector3.ZERO
+		o.dir = Vector3.RIGHT
+		o.pull = 0.0
+		o.pos = Vector3(40 - 1.1 - 2.15, 0, 3)      # right beside it, and away past it
+		c.traffic._move(o)
+		for k in 2: await physics_frame
+		o.body.freeze = true         # still the traffic's
+		c.traffic._move(o)
+		await physics_frame
+		var was := b.linear_velocity.length()
+		o.body.freeze = true
+		o.pos = Vector3(584, 0, 30)
+		c.traffic._move(o)
+		for k in 20:
+			await physics_frame
+			jolt = maxf(jolt, b.linear_velocity.length() - was)
+	check("a car that is taken away does not hurl what it touched", jolt < 1.5, "%.2f m/s faster" % jolt)
+	c.traffic.set_physics_process(true)
+	# and it gets away from the hole it has dug itself, whichever way it turns
+	c.response.enabled = false
+	var stuck := []
+	for k in 6:
+		var last := b
+		b = sit_in("digger", Vector3([-20, 2, 24, 46, 136, 70][k], 0, 3), PI * 0.5)      # where the way out is a street
+		h.left.erase(last)
+		c.props.erase(last)
+		last.queue_free()
+		await secs(0.5)
+		h.tool = true
+		await secs(5.5)
+		h.tool = false
+		await secs(1.5)
+		var to := b.global_transform * (Vector3(0, 0, -12).rotated(Vector3.UP, [-1.3, -0.8, -0.3, 0.3, 0.8, 1.3][k]))
+		var near := INF
+		for i in 60 * 14:
+			var way := (to - b.global_position).slide(Vector3.UP)
+			near = minf(near, way.length())
+			if near < 2.5: break
+			var turn := wrapf(atan2(-way.x, -way.z) - Hero.yaw_of(b), -PI, PI)
+			h.stick = Vector2(clampf(-turn * 2.0, -1, 1), 0.35 if absf(turn) > 0.6 else 0.9)
+			await physics_frame
+		h.stick = Vector2.ZERO
+		if near >= 2.5: stuck.append([k, snappedf(near, 0.1), b.global_position.snappedf(0.1)])
+	check("a digger climbs out of its own hole", stuck.is_empty(), str(stuck))

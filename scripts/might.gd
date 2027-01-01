@@ -17,6 +17,7 @@ func setup(s: Node3D) -> void:
 ## it is, not to be hit. Returns what was hit: the bodies, "people", "wall", "beast".
 func strike(at: Vector3, dir: Vector3, push: float, r := 1.6, own: Array = []) -> Array:
 	blows += 1
+	own = Array(own, TYPE_NIL, &"", null)      # anybody may be asked for in it
 	var got := []
 	dir = dir.normalized()
 	scene.buildings.ensure(at, r * 0.5)
@@ -86,6 +87,7 @@ func hurl(b: RigidBody3D, v: Vector3, spin := Vector3.ZERO) -> void:
 ## Somebody of `mass` tonnes comes down at `at` with `speed`: the ground gives way, and what is around jumps.
 func slam(at: Vector3, mass: float, speed: float, own: Array = []) -> float:
 	blows += 1
+	own = Array(own, TYPE_NIL, &"", null)
 	var push := mass * speed
 	var r := clampf(pow(push, 0.33) * 0.55, 0.0, 5.0)
 	var far := 3.0 + r * 3.0
@@ -117,8 +119,9 @@ func slam(at: Vector3, mass: float, speed: float, own: Array = []) -> float:
 	return r
 
 ## A ray from `from` along `dir` that lasts `dt` seconds: heats, pushes and burns through. Returns where it ends.
-func ray(from: Vector3, dir: Vector3, power: float, dt: float, own: Array = [], far := 220.0) -> Vector3:
+func ray(from: Vector3, dir: Vector3, power: float, dt: float, own: Array = [], far := 220.0, hot := true) -> Vector3:
 	dir = dir.normalized()
+	own = Array(own, TYPE_NIL, &"", null)
 	var q := PhysicsRayQueryParameters3D.create(from, from + dir * far)
 	q.exclude = own.filter(func(o): return o is CollisionObject3D).map(func(o): return o.get_rid())
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
@@ -134,7 +137,7 @@ func ray(from: Vector3, dir: Vector3, power: float, dt: float, own: Array = [], 
 		elif not o.freeze: _shove(o, dir, power * dt, h.position)
 	for t in scene.war.threats:
 		if is_instance_valid(t) and not t in own: t.hit(h.position, 1.2, 4.0 if t is Swarm else power * dt)
-	if randf() < power * dt * 0.06: scene.burn(h.position, 1.5, 1)
+	if hot and randf() < power * dt * 0.06: scene.burn(h.position, 1.5, 1)
 	return h.position
 
 # ----------------------------------------------------------------

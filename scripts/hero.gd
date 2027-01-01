@@ -971,7 +971,10 @@ func build(kind: String) -> RigidBody3D:
 		else:
 			var long: float = Squad.LONG.get(kind, 4.2 if kind == "tractor" else 5.6)
 			var size := Vector3(1.85, 1.1, 4.4) if kind == "police" else Vector3(2.2, 2.0, long - 0.2)
-			scene._solid(b, size, Vector3(0, 0.35 + size.y * 0.5, 0))
+			if kind in ["digger", "dozer"]:      # the ends of the tracks are off the ground
+				scene._solid(b, Vector3(size.x, 0.7, size.z * 0.62), Vector3(0, 0.7, 0))
+				scene._solid(b, Vector3(size.x, size.y - 0.6, size.z), Vector3(0, 0.95 + (size.y - 0.6) * 0.5, 0))
+			else: scene._solid(b, size, Vector3(0, 0.35 + size.y * 0.5, 0))
 			Matter.make(b, "car" if kind == "police" else "lorry", Matter.LOAD.get(kind, 0.0))
 			if kind in Plant.KINDS or kind in ["tractor", "combine"]:
 				var p: Plant = Plant.make(kind) if kind in Plant.KINDS else FarmMachine.build(kind, FarmMachine.GREEN if kind == "combine" else FarmMachine.RED)
@@ -1196,7 +1199,7 @@ func _paint_hud(dt: float) -> void:
 	_dark.color.a = maxf(_dark.color.a - dt * 1.1, 0.0)
 	var s := ""
 	if _note_for > 0.0: s = _note
-	elif state == RIDE and car.tipped(): s = "E  " + Lang.t("Turn it over")
+	elif state == RIDE and car and is_instance_valid(car.body) and car.tipped(): s = "E  " + Lang.t("Turn it over")
 	elif state != RIDE and not _near.is_empty(): s = "E  " + Lang.t("Get in") + "  " + Lang.t(NAMES.get(_near.kind, "Car"))
 	_say.text = s
 	if _told <= 0.0: _help.text = ""

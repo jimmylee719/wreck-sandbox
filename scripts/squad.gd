@@ -57,6 +57,9 @@ class Unit:
 	var goal := Vector3.INF      # roadworks.gd: where it is driving to, by which corners it has been, and which is next
 	var corner := Vector3.INF
 	var been: Array[Vector3] = []
+	var detour: Array[Vector3] = []      # round somebody who stands in the way: these points first
+	var goal_was := Vector3.INF
+	var look_at := 0.0                   # seconds until it looks for such a way again
 	var s0 := 0.0
 	var swing := 0.0                     # its front axle is this much further over than the back one
 	var load := 0
@@ -806,6 +809,9 @@ func _reverse(u: Unit, dt: float) -> void:
 		u.back = 0.0
 		u.over = side.x
 		u.swing = side.y
+		for o in units:          # the one right behind it gives it room, or neither ever gets away
+			if o != u and o.state != STAND and o.v < 0.7 and o.back <= 0.0 and o.dir.dot(u.dir) > 0.5 and (o.pos - u.pos).dot(u.dir) < 0.0 and o.pos.distance_to(u.pos) < u.half + o.half + 2.5:
+				o.back = 6.0
 		return
 	u.s -= step
 	while u.i > 0 and u.way[u.i] > u.s:
@@ -814,7 +820,7 @@ func _reverse(u: Unit, dt: float) -> void:
 
 func _move(u: Unit) -> void:
 	var was := u.body.global_transform
-	u.body.global_transform = Transform3D(Basis.looking_at(u.dir), u.pos + Vector3(0, 0.02, 0))
+	Matter.move(u.body, Transform3D(Basis.looking_at(u.dir), u.pos + Vector3(0, 0.02, 0)))
 	if u.plant:
 		var d := u.pos - was.origin
 		if d.length_squared() < 4.0:

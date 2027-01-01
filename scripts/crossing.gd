@@ -76,6 +76,9 @@ var _fire: Array = []
 var _shots: Array = []
 var _stats := false
 var _clean := false
+var bestiary: Bestiary
+var volcano: Volcano
+var trifles: Trifles
 var events: Events
 var daily: Daily
 var cycles: Cycles
@@ -445,6 +448,16 @@ func _ready() -> void:
 	toys = Toys.new()
 	toys.scene = self
 	add_child(toys)
+	trifles = Trifles.new()
+	trifles.scene = self
+	add_child(trifles)
+	volcano = Volcano.new()
+	volcano.scene = self
+	add_child(volcano)
+	volcano.setup()
+	bestiary = Bestiary.new()
+	bestiary.scene = self
+	add_child(bestiary)
 	_build_menu()
 	missions = Missions.new()
 	add_child(missions)
@@ -1734,10 +1747,7 @@ func _physics_process(dt: float) -> void:
 	for f in _fire:
 		if t >= f[0] and f.size() == 3:
 			f.append(true)
-			if f[1] >= Menu.EVENT:
-				events.start(f[1] - Menu.EVENT, arsenal.surface(f[2]))
-				continue
-			arsenal.fire(f[1], arsenal.surface(f[2]), Vector3.UP, Vector3(sin(yaw), 0, cos(yaw)) * -1.0)
+			use(f[1], arsenal.surface(f[2]), Vector3.UP, Vector3(sin(yaw), 0, cos(yaw)) * -1.0)
 	for c: Vector2 in _clicks:
 		var from := cam.project_ray_origin(c)
 		var q := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(c) * 4000.0)
@@ -1748,14 +1758,24 @@ func _physics_process(dt: float) -> void:
 			_pick = false
 			look_into(_building_under(c))
 		else:
-			if weapon >= Menu.EVENT:
-				events.start(weapon - Menu.EVENT, hit.position)
-			else:
-				arsenal.fire(weapon, hit.position, hit.normal, cam.project_ray_normal(c))
+			use(weapon, hit.position, hit.normal, cam.project_ray_normal(c))
 	_clicks.clear()
 	for c: Vector2 in _asked:
 		look_into(_building_under(c))
 	_asked.clear()
+
+## What was chosen in the menu happens at `at`.
+func use(w: int, at: Vector3, out: Vector3, along: Vector3) -> void:
+	if w >= Menu.MONSTER: bestiary.call_up(w - Menu.MONSTER, at)
+	elif w >= Menu.EVENT: events.start(w - Menu.EVENT, at)
+	else: arsenal.fire(w, at, out, along)
+
+## The camera goes along with a giant until the player moves away.
+func follow(b: Node3D) -> void:
+	_chase = b
+	pitch = clampf(pitch, deg_to_rad(-42), deg_to_rad(-20))
+	dist = clampf(dist, 130.0, 210.0)
+	_lift = 14.0
 
 func _process(dt: float) -> void:
 	_keep_time()

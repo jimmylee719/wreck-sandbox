@@ -15,6 +15,9 @@ class Track:
 	var b: RigidBody3D
 	var s: Matter.Stuff
 	var was := Vector3.ZERO
+	var old := [Vector3.ZERO, Vector3.ZERO]      # how fast it was one and two ticks before
+	var bumped := -9             # the tick in which somebody last ran into it
+	var fresh := 4               # ticks since it is looked after: before that it may have been pushed already
 	var still := 0
 	var grace := 2
 	var hit := Vector3.ZERO      # how fast it came, while it is coming down
@@ -45,8 +48,13 @@ func watch(b: RigidBody3D, block := false) -> void:
 	t.s = Matter.of(b)
 	t.block = block
 	t.was = b.linear_velocity
+	t.old = [t.was, t.was]
 	if not block:
 		b.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	if not block and b.mass > 0.05 and b.has_meta("kind") and not b.is_connected("body_entered", _touched.bind(b)):
+		b.contact_monitor = true
+		b.max_contacts_reported = maxi(b.max_contacts_reported, 4)
+		b.body_entered.connect(_touched.bind(b), CONNECT_DEFERRED)
 	if not block and b.mass > 0.8 and not b.contact_monitor:      # what does it hit?
 		b.contact_monitor = true
 		b.max_contacts_reported = 4
@@ -110,6 +118,7 @@ func _physics_process(dt: float) -> void:
 		_look_round()
 	if _tick % 6 == 0:
 		_rouse()
+	_riders(dt)
 	afloat = 0
 	for i in range(on.size() - 1, -1, -1):
 		var t := on[i]
@@ -124,12 +133,16 @@ func _physics_process(dt: float) -> void:
 			continue
 		t.still = 0
 		var v := t.b.linear_velocity
-		if not t.block and t.b.contact_monitor and t.b.mass > 0.8 and (t.b.has_meta("ours") or (_tick + i) % 2 == 0):
+		t.fresh -= 1
+		if not t.block and t.b.contact_monitor and t.b.mass > 0.15 and (t.b.has_meta("ours") or (_tick + i) % 2 == 0 or t.fresh > 0 or v.distance_squared_to(t.was) > 0.06):      # a sudden push: who was that? Looking only every other time, a bicycle shoved a car along in between
 			var touching := t.b.get_colliding_bodies()
 			_handed_on(t, v, touching)
 			v = t.b.linear_velocity
 			for o in touching:
 				if o is RigidBody3D and o.freeze and o.has_meta("driven"):
+					if t.fresh > 0:      # it lay there asleep, and is as fast now as whoever pushes it
+						var d: Vector3 = driver(o).get("v", Vector3.ZERO)
+						if d.dot(v) > v.length_squared() * 0.7: t.was = Vector3.ZERO
 					_meet(t, o)
 					v = t.b.linear_velocity
 					break
@@ -159,6 +172,7 @@ func _physics_process(dt: float) -> void:
 				t.hit = t.was
 				t.grace = 4
 				t.met = t.b.get_colliding_bodies() if t.b.contact_monitor else []
+		t.old = [t.was, t.old[0]]
 		t.was = t.b.linear_velocity
 	if _tick % 600 == 0:         # whoever was taken away without a word
 		_known.clear()
@@ -198,6 +212,7 @@ func _handed_on(t: Track, v: Vector3, touching: Array) -> void:
 	var near := 9.0
 	var all: Array = scene.traffic.cars.map(func(c): return c.body)
 	all.append_array(scene.response.squad.units.map(func(u): return u.body))
+	for r in scene.cycles.rides: if r.out: all.append(r.body)
 	for o in all:
 		if o and o.freeze and o.has_meta("driven"):
 			var d: Vector3 = t.b.global_position - o.global_position
@@ -206,6 +221,69 @@ func _handed_on(t: Track, v: Vector3, touching: Array) -> void:
 				from = o
 	if from:
 		_meet(t, from)
+
+## A cyclist about to run into something at least as heavy: worked out before the two touch. Afterwards it is too late, for the solver kicks
+## the car away within one tick and often does not even tell.
+func _riders(dt: float) -> void:
+	var heavy: Array = scene.traffic.wrecks + scene.traffic.loose.map(func(q): return q.body)
+	if heavy.is_empty(): return
+	for r: Cycles.Ride in scene.cycles.rides:
+		if not r.out or r.v < 0.05 or not r.body.freeze: continue
+		var at := r.body.global_position
+		for b in heavy:
+			if not is_instance_valid(b) or b.freeze or b.mass < r.body.mass * 0.7 or b.global_position.distance_squared_to(at) > 90.0: continue
+			var s := Matter.of(b)
+			var d: Vector3 = -b.global_basis.z * Vector3(1, 0, 1)
+			if absf(b.global_position.y - at.y) > 2.0 or d.length() < 0.3: continue
+			var to := at + r.dir * (r.v * dt * 2.0 + 0.04)
+			var me := Vector2(0.27, 0.87)
+			var it := Vector2(s.thin * 0.5, s.long * 0.5)
+			if not Traffic._boxes(to, r.dir, me, b.global_position, d.normalized(), it) or (b.global_position - at).dot(r.dir) < 0.0: continue
+			watch(b)
+			var t: Track = null
+			for x in on:
+				if x.b == b: t = x
+			if t == null: break
+			t.was = b.linear_velocity
+			_meet(t, r.body)
+			b.sleeping = false
+			t.was = b.linear_velocity
+			t.old = [t.was, t.was]
+			t.fresh = 0
+			if r.out and r.body.freeze: r.v = 0.0
+			break
+
+## Somebody who drives along a lane has just touched this vehicle. Within that one tick the solver kicks it away, faster than
+## the other comes after it, and then nobody touches it any more: so it is dealt with here, from how fast it was before.
+func _touched(o: Node, b: RigidBody3D) -> void:
+	if not is_instance_valid(b) or not is_instance_valid(o) or b.freeze or b.has_meta("driven") or not o is RigidBody3D:
+		return
+	if not o.freeze:             # a fallen bicycle, pushed against it by the next one
+		if not _known.has(b.get_instance_id()) and o.mass < b.mass * 0.3:
+			watch(b)
+			if on.size() and on[-1].b == b:
+				on[-1].was = Vector3.ZERO
+				_handed_on(on[-1], b.linear_velocity, [o])
+				on[-1].was = b.linear_velocity
+				on[-1].old = [b.linear_velocity, b.linear_velocity]
+				on[-1].fresh = 0
+		return
+	if not o.has_meta("driven"): return
+	var t: Track = null
+	if _known.has(b.get_instance_id()):
+		for x in on:
+			if x.b == b: t = x
+	if t == null:                # it lay there asleep
+		watch(b)
+		if on.is_empty() or on[-1].b != b: return
+		t = on[-1]
+		t.was = Vector3.ZERO
+	elif _tick - t.bumped < 4: return
+	else: t.was = t.old[1]
+	_meet(t, o)
+	t.was = b.linear_velocity
+	t.old = [t.was, t.was]
+	t.fresh = 0
 
 ## Whoever drives along a lane is moved by hand, and to the solver that weighs more than a mountain: a bicycle would push a
 ## road roller down the street. So what happens between the two is worked out here, from what they weigh and how fast they are.
@@ -228,6 +306,7 @@ func _meet(t: Track, o: RigidBody3D) -> void:
 			who.stop.call()
 		b.linear_velocity -= n * maxf(b.linear_velocity.dot(n) - (who.v as Vector3).dot(n), 0.0)
 		return
+	t.bumped = _tick
 	var share := b.mass / (b.mass + o.mass)
 	var gets := closing * share * 1.15
 	b.linear_velocity -= n * closing * (1.0 - share) * 1.15

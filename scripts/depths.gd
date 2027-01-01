@@ -44,10 +44,7 @@ func setup(seed := 0) -> void:
 			continue
 		l.beast = Worm.new() if kinds[i] == 1 else Brute.new()
 		if i == 2:
-			l.beast.name_key = "Crystal-back titan"
-			l.beast.skin = Color(0.26, 0.34, 0.42)
-			l.beast.glow = Color(0.30, 0.85, 1.0, 0.0)
-			l.beast.tone = 0.88
+			Bestiary.crystal(l.beast)
 		l.beast.scene = scene
 		l.beast.home = Vector3(l.at.x, City.height(l.at.x, l.at.z) + SLEEP, l.at.z)
 		lairs.append(l)
@@ -141,12 +138,16 @@ func dug(c: Vector3, r: float) -> void:
 			scene.response.say(Lang.f("People at %s report a growl from deep below", [Lang.place(l.at)]), "growl", 10.0)
 
 func _wake(l: Lair) -> void:
-	add_child(l.beast)
-	l.beast.visible = false
-	l.beast.build()
-	beasts.append(l.beast)
-	l.beast.wake()
-	woken.emit(l.beast)
+	release(l.beast)
+
+## At large, whether it slept here or was called (bestiary.gd).
+func release(b: Beast) -> void:
+	add_child(b)
+	b.visible = false
+	b.build()
+	beasts.append(b)
+	b.wake()
+	woken.emit(b)
 
 ## For tests and pictures.
 func wake_one(i: int, at := Vector3.INF) -> Beast:

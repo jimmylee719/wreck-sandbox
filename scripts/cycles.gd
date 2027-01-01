@@ -278,7 +278,7 @@ func _enter(r: Ride, far: float) -> bool:
 func _hide(r: Ride) -> void:
 	r.out = false
 	r.pos = Vector3(0, -60, 0)
-	r.body.position = r.pos
+	Matter.move(r.body, Transform3D(r.body.basis, r.pos))
 	r.body.visible = false
 	r.body.reset_physics_interpolation()
 
@@ -486,6 +486,10 @@ func _cross_over(r: Ride, dt: float) -> void:
 		for u in traffic.units:
 			if u.pos.distance_to(r.pos) < 13.0:
 				return
+		for q in _lying(r.pos + left * E, E + 6.0):      # a wreck lies where it wants to cross
+			if absf((q.pos - r.pos).dot(left) - E) < E + 2.5 and absf((q.pos - r.pos).dot(g.d)) < q.half + 1.2:
+				if r.pos.distance_to(people.focus) > 100.0: _hide(r)
+				return
 		g.p = r.pos + Traffic.right(g.d) * r.side      # from where the bicycle really stands
 		g.far = E * 2.0 + r.side
 		r.side = 0.0
@@ -551,6 +555,8 @@ func _beside(r: Ride) -> bool:
 	for c in traffic.cars:
 		if c.parked and _lane_hit(r, Traffic.seat(c), c.dir, 4.0, 1.0):
 			return true
+	for q in _lying(r.pos, 12.0):
+		if _lane_hit(r, q.pos, q.dir, q.half + 1.3, q.wide): return true
 	return false
 
 func _lane_hit(r: Ride, at: Vector3, d: Vector3, half: float, wide: float) -> bool:
@@ -586,7 +592,7 @@ func _look(r: Ride) -> void:
 			_box(r, me, u.pos, u.dir, 1.45, u.half + 0.4, sight + 2.0, "unit" if u.v < 3.0 else "car")
 			if r.why == "" and u.v > 0.2 and _lane_hit(r, u.pos + u.dir * 3.0, u.dir, u.half + 3.0, 1.25):
 				_near(r, 3.0, "unit")      # it comes from behind and wants to stop here
-	for q in traffic.loose:
+	for q in _lying(me, sight + 9.0):
 		if absf(q.pos.x - me.x) + absf(q.pos.z - me.z) < sight + q.half + 2.0:
 			_box(r, me, q.pos, q.dir, q.wide + 0.3, q.half + 0.4, sight, "unit")
 	for p in people.list:
@@ -604,6 +610,20 @@ func _look(r: Ride) -> void:
 			if k < sight + 1.0 and (not terrain.solid_at(me + r.dir * k + Vector3(0, -0.6, 0)) or terrain.solid_at(me + r.dir * k + Vector3(0, 0.8, 0))):
 				_near(r, k - 1.4, "hole")
 				break
+		var far := minf(sight, r.gap + 1.5)
+		var b := traffic._blocker(r, me + r.dir * (0.9 + far * 0.5) + Vector3(0, 0.95, 0), r.dir, Vector3(0.8, 1.0, far))      # what fell down here
+		if b and not b in traffic.wrecks: _near(r, (b.global_position - me).dot(r.dir) - 1.0 - Matter.of(b).thin * 0.5, "rubble")
+
+## The player's vehicles and every wreck: nobody rides into those, and a bicycle does not push them out of its way.
+func _lying(p: Vector3, reach: float) -> Array:
+	var out: Array = traffic.loose.duplicate()
+	for b in traffic.wrecks:
+		if is_instance_valid(b) and b.global_position.distance_squared_to(p) < reach * reach and absf(b.global_position.y - p.y) < 2.5:
+			var f := -b.global_basis.z * Vector3(1, 0, 1)
+			if f.length() > 0.2:
+				var s := Matter.of(b)
+				out.append({"body": b, "pos": Vector3(b.global_position.x, p.y, b.global_position.z), "dir": f.normalized(), "half": s.long * 0.5, "wide": minf(s.thin * 0.5 + 0.2, 1.2)})
+	return out
 
 func _box(r: Ride, me: Vector3, at: Vector3, d: Vector3, wide: float, half: float, sight: float, why: String) -> void:
 	var k := 0.9
@@ -634,7 +654,7 @@ func _move(r: Ride, swing: float) -> void:
 	var at := r.pos + Traffic.right(r.dir) * r.side
 	var yaw := lerp_angle(r.body.rotation.y, atan2(-r.dir.x, -r.dir.z) - r.slant, swing)
 	var lean: float = -r.path[0].turn * 0.16 if not r.path.is_empty() and r.path[0].has("turn") else 0.0
-	r.body.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, lean), at + Vector3(0, 0.02, 0))
+	Matter.move(r.body, Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, lean), at + Vector3(0, 0.02, 0)))
 
 # ---------------------------------------------------------------- at the door
 

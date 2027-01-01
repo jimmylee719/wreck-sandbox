@@ -158,16 +158,21 @@ func _corner(u: Squad.Unit, a: Vector3, b: Vector3) -> Vector3:
 
 ## Which way it can go that wants to go along `d`: straight on, round whoever stands there, or not at all. Whoever is in the
 ## way and can move makes room.
-func way(u: Squad.Unit, d: Vector3, k: float) -> Vector3:
+func way(u: Squad.Unit, d: Vector3, k: float, to := Vector3.INF) -> Vector3:
+	u.look_at -= k
 	if u.bend_for > 0.0:
 		u.bend_for -= k
 		if repair._alone(u, u.pos + u.bend * 0.6) and _open(u, u.bend):
 			return u.bend
 		u.bend_for = 0.0
-	if repair._alone(u, u.pos + d * 0.35):
+	if repair._alone(u, u.pos + d * 0.35) and not _wall(u, d):
 		u.stuck = maxf(u.stuck - k * 0.5, 0.0)
 		return d
 	u.stuck += k
+	if u.stuck > 1.0 and u.look_at <= 0.0 and to != Vector3.INF:
+		u.look_at = 3.0
+		u.detour = find(u, to)
+		if not u.detour.is_empty(): return Vector3.ZERO
 	if u.stuck > 1.0 and u.give <= 0.0:
 		for o in repair.response.squad.units:
 			if o != u and o.give <= 0.0 and o.state == Squad.STAND and not o.trail.is_empty() and o.pos.distance_to(u.pos) < u.half + o.half + 3.0 and (o.pos - u.pos).dot(d) > -1.0:
@@ -182,9 +187,90 @@ func way(u: Squad.Unit, d: Vector3, k: float) -> Vector3:
 				return q
 	return Vector3.ZERO
 
+## Would it go into a house that way? Never, whatever it is told.
+func _wall(u: Squad.Unit, d: Vector3) -> bool:
+	var q := u.pos + d * 0.5
+	return City.building_at(q.x, q.z, 1.0 if City.building_at(u.pos.x, u.pos.z, 1.0) == null else 0.4) != null
+
 func _open(u: Squad.Unit, q: Vector3) -> bool:
 	var p := u.pos + q * (u.half + 0.6)
-	return repair._firm(u.pos + q * 1.0) and City.building_at(p.x, p.z, 1.3) == null and not Railway.blocked(p.x, p.z, 1.2)
+	var near := u.pos + q * 1.0      # its middle too, not only its nose: a corner of a house fits between the two
+	if City.building_at(near.x, near.z, 1.3 if City.building_at(u.pos.x, u.pos.z, 1.3) == null else 0.6) != null: return false
+	return repair._firm(near) and City.building_at(p.x, p.z, 1.3) == null and not Railway.blocked(p.x, p.z, 1.2)
+
+## Round whoever stands there, all the way to `to`: the whole path is thought out first (A* over cells of a metre). Trying a few
+## metres to one side and then straight on again, it came back to the same parked car for ever.
+func find(u: Squad.Unit, to: Vector3) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var from := Vector3(u.pos.x, 0, u.pos.z)
+	to.y = 0.0
+	var others := repair.response.squad.units.filter(func(o): return o != u and o.state == Squad.STAND and o.pos.distance_to(from) < 60.0)
+	var known := {}
+	var goal := Vector2i(roundi(to.x - from.x), roundi(to.z - from.z))
+	var cost := {Vector2i.ZERO: 0.0}
+	var back := {}
+	var done := {}
+	var open := [[Vector2(goal).length(), Vector2i.ZERO]]      # kept in order, the best last
+	var end := Vector2i(9999, 0)
+	var near := Vector2i.ZERO    # as close as it gets, when somebody stands at the very place
+	while not open.is_empty() and done.size() < 1400:
+		var c: Vector2i = open.pop_back()[1]
+		if done.has(c): continue
+		done[c] = true
+		if (c - goal).length_squared() < (near - goal).length_squared(): near = c
+		if (c - goal).length_squared() <= 2:
+			end = c
+			break
+		for w: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+			var q := c + w
+			if done.has(q) or absi(q.x) > 50 or absi(q.y) > 50: continue
+			if not known.has(q): known[q] = _dear(u, from + Vector3(q.x, 0, q.y), from, others)
+			if known[q] < 0.0: continue
+			var g: float = cost[c] + Vector2(w).length() * (1.0 + known[q])
+			if g < cost.get(q, INF):
+				cost[q] = g
+				back[q] = c
+				var f := g + Vector2(goal - q).length()
+				open.insert(open.bsearch_custom([f, q], func(x, y): return x[0] > y[0]), [f, q])
+	if end.x == 9999:
+		if Vector2(goal).length() - Vector2(near - goal).length() < 3.0: return out
+		end = near
+	var all: Array[Vector3] = []
+	while end != Vector2i.ZERO:
+		all.push_front(from + Vector3(end.x, 0, end.y))
+		end = back[end]
+	var at := from               # only the corners of it
+	var i := 0
+	while i < all.size():
+		var k := i
+		while k + 1 < all.size() and _open_line(u, at, all[k + 1], from, others): k += 1
+		out.append(all[k])
+		at = all[k]
+		i = k + 1
+	return out
+
+func _open_line(u: Squad.Unit, a: Vector3, b: Vector3, from: Vector3, others: Array) -> bool:
+	var n := maxi(ceili(a.distance_to(b)), 1)
+	for i in range(1, n + 1):
+		var c := _dear(u, a.lerp(b, float(i) / n), from, others)
+		if c < 0.0 or c > 1.0: return false
+	return true
+
+## How dear this place is for it: -1 where it cannot be, more where it is narrow.
+func _dear(u: Squad.Unit, p: Vector3, from: Vector3, others: Array) -> float:
+	var least := INF
+	for o: Squad.Unit in others:
+		var d := _gap(o, p)
+		if d < 2.1 and d <= _gap(o, from) + 0.05: least = minf(least, d)      # away from it is always allowed
+	if least < 2.1: return -1.0
+	if City.building_at(p.x, p.z, 1.4 if City.building_at(from.x, from.z, 1.4) == null else 0.6) != null or Railway.blocked(p.x, p.z, 1.4) or not repair._firm(p): return -1.0
+	least = INF
+	for o: Squad.Unit in others: least = minf(least, _gap(o, p))
+	return clampf(u.half + 1.6 - least, 0.0, 3.0) * 0.8
+
+static func _gap(o: Squad.Unit, p: Vector3) -> float:
+	var off := p - o.pos
+	return Vector2(maxf(absf(off.dot(o.dir)) - o.half, 0.0), maxf(absf(off.dot(Squad.right(o.dir))) - 1.15, 0.0)).length()
 
 ## Out of somebody's way.
 func step_aside(u: Squad.Unit, k: float) -> void:
@@ -211,6 +297,15 @@ func drive(u: Squad.Unit, to: Vector3, k: float, v: float, face := Vector3.ZERO,
 		return false
 	var end := to
 	to = _corner(u, Vector3(u.pos.x, 0, u.pos.z), Vector3(to.x, 0, to.z))
+	if u.detour.size():
+		if u.goal_was.distance_to(end) > 2.0: u.detour.clear()       # it is wanted somewhere else now
+		elif u.pos.distance_to(u.detour[0]) < 0.5: u.detour.pop_front()
+		if u.detour.size(): to = u.detour[0]
+	u.goal_was = end
+	if u.detour.is_empty() and u.look_at <= 0.0 and to.distance_to(Vector3(end.x, 0, end.z)) < 0.1 and u.pos.distance_to(to) > 2.0 and not _clear(Vector3(u.pos.x, 0, u.pos.z), to):
+		u.look_at = 3.0          # no corner leads round this house: not straight through it
+		u.detour = find(u, end)
+		if u.detour.size(): to = u.detour[0]
 	if to.distance_to(Vector3(end.x, 0, end.z)) > 0.1:
 		face = Vector3.ZERO
 	var d := to - u.pos
@@ -233,7 +328,7 @@ func drive(u: Squad.Unit, to: Vector3, k: float, v: float, face := Vector3.ZERO,
 	repair.veer(u, look, k * 1.4)
 	u.dir.y = 0.0
 	var step := minf(v * k, far) * (1.0 if absf(u.dir.dot(d)) > 0.55 or face != Vector3.ZERO else 0.25)
-	d = way(u, d, k)
+	d = way(u, d, k, end)
 	if d == Vector3.ZERO:
 		repair.response.squad._move(u)
 		return false

@@ -185,3 +185,15 @@ static func small(b: RigidBody3D) -> bool:
 ## How fast a loaded vehicle gets going, a car being 1.
 static func nimble(mass: float) -> float:
 	return clampf(pow(1.4 / maxf(mass, 0.1), 0.25), 0.5, 1.3)
+
+## Moves what is driven along a lane or a track. When it is taken away to quite another place it does not fly there: the solver
+## would give it hundreds of metres per second for that one tick, and whoever touched it was hurled through the town.
+static func move(b: RigidBody3D, x: Transform3D) -> void:
+	if not b.is_inside_tree():
+		b.transform = x
+	elif b.freeze and b.freeze_mode == RigidBody3D.FREEZE_MODE_KINEMATIC and b.global_position.distance_squared_to(x.origin) > 4.0:
+		b.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+		b.global_transform = x
+		b.force_update_transform()
+		b.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	else: b.global_transform = x

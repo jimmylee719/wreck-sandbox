@@ -249,7 +249,7 @@ func _park(c: Car) -> void:
 	c.waiting = true
 	c.v = 0.0
 	c.pos = Vector3(0, -60, 0)
-	c.body.position = c.pos
+	Matter.move(c.body, Transform3D(c.body.basis, c.pos))
 	c.body.visible = false
 	c.body.reset_physics_interpolation()
 
@@ -1005,7 +1005,7 @@ func _room_behind(c: Car) -> bool:
 	return _blocker(c, c.pos - c.dir * 3.1 + Vector3(0, 0.95, 0), c.dir, Vector3(1.7, 1.0, 1.2)) == null
 
 func _move(c: Car) -> void:
-	c.body.global_transform = Transform3D(Basis(Vector3.UP, atan2(-c.dir.x, -c.dir.z) - c.slant), seat(c) + Vector3(0, 0.02, 0))
+	Matter.move(c.body, Transform3D(Basis(Vector3.UP, atan2(-c.dir.x, -c.dir.z) - c.slant), seat(c) + Vector3(0, 0.02, 0)))
 
 ## Where the car really is: moved over to the kerb or not.
 static func seat(c: Car) -> Vector3:
@@ -1141,7 +1141,7 @@ func _near(c: Car, gap: float, why: String) -> void:
 		c.why = why
 
 ## The nearest thing (not ground, not a driven car, not a pebble) inside a box.
-func _blocker(c: Car, at: Vector3, d: Vector3, size: Vector3) -> Node3D:
+func _blocker(c: Variant, at: Vector3, d: Vector3, size: Vector3) -> Node3D:
 	_box.size = size
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = _box
@@ -1153,7 +1153,7 @@ func _blocker(c: Car, at: Vector3, d: Vector3, size: Vector3) -> Node3D:
 		var b := h.collider as RigidBody3D
 		if b == null or b.has_meta("driven") or b.has_meta("person") or Matter.small(b):
 			continue
-		var a := (b.global_position - c.pos).dot(d)
+		var a: float = (b.global_position - c.pos).dot(d)
 		if a < near:
 			near = a
 			best = b

@@ -24,8 +24,11 @@ var age := 0.0                   # seconds in this state
 var bodies: Array[AnimatableBody3D] = []
 var _wounds := 0
 var _voice := 0.0
+var cry := "beast_roar"
+var omen := "Seismographs go wild: something is moving under the city"
 var shell: Array[Node3D] = []    # plates it has shed
 var _stars: Node3D
+var bulk := Bulk.new(self)       # its limbs knock down what they run into
 
 ## Where to aim at.
 func middle() -> Vector3:
@@ -44,8 +47,8 @@ func wake() -> void:
 	state = WAKING
 	age = 0.0
 	visible = true
-	scene.sfx.play("beast_roar", home, 4.0, 0.7 * tone, 1.0)
-	scene.response.say(Lang.t("Seismographs go wild: something is moving under the city"), "beast", 4.0)
+	scene.sfx.play(cry, home, 4.0, 0.7 * tone, 1.0)
+	scene.response.say(Lang.t(omen), "beast", 4.0)
 
 ## The distance from a point to its skin, roughly.
 func gap(p: Vector3) -> float:
@@ -91,7 +94,7 @@ func roar(pitch := 0.85) -> void:
 	if scene.t - _voice < 2.5:
 		return
 	_voice = scene.t
-	scene.sfx.play("beast_roar", middle(), 6.0, pitch * tone, 0.5)
+	scene.sfx.play(cry, middle(), 6.0, pitch * tone, 0.5)
 	scene.add_trauma(0.25 * near())
 
 ## How close the player's eye is: 1 right there, 0.1 far off.
@@ -150,6 +153,7 @@ func _physics_process(dt: float) -> void:
 		return
 	age += dt
 	live(dt)
+	bulk.push(dt)
 
 func live(_dt: float) -> void:
 	pass
@@ -187,9 +191,48 @@ func part(mesh: Mesh, boxes: Array, r: float) -> AnimatableBody3D:
 func limb(mesh: Mesh, under: Node3D) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.material_override = MeshUtil.indoor_material()
+	mi.material_override = coat()
 	under.add_child(mi)
 	return mi
+
+static var _coat: ShaderMaterial
+## Like everything else here, but what shines does so in its own colour.
+static func coat() -> ShaderMaterial:
+	if _coat == null:
+		_coat = ShaderMaterial.new()
+		_coat.shader = load("res://scripts/beast.gdshader")
+	return _coat
+
+## A smooth body through `rings`: [middle, half width, half height, colour]. What faces `low` gets the colour `belly`.
+static func loft(st: SurfaceTool, rings: Array, sides := 10, belly := Color.TRANSPARENT, low := Vector3.DOWN) -> void:
+	var all := []
+	var n := rings.size()
+	for k in n:
+		var d: Vector3 = ((rings[mini(k + 1, n - 1)][0] as Vector3) - rings[maxi(k - 1, 0)][0]).normalized()
+		var side := Vector3.RIGHT
+		if absf(d.x) > 0.8: side = Vector3.BACK      # a wing or a fin
+		var up := side.cross(d).normalized()
+		side = d.cross(up).normalized()
+		var ring := []
+		for i in sides:
+			var a := (i + 0.5) * TAU / sides
+			ring.append(rings[k][0] + side * cos(a) * float(rings[k][1]) + up * sin(a) * float(rings[k][2]))
+		all.append(ring)
+	for k in n - 1:
+		var mid: Vector3 = (rings[k][0] + rings[k + 1][0]) * 0.5
+		for i in sides:
+			var j := (i + 1) % sides
+			var m: Vector3 = (all[k][i] + all[k][j] + all[k + 1][i] + all[k + 1][j]) * 0.25
+			var c: Color = rings[k][3]
+			if c.a > 0.5:
+				if belly.a > 0.0 and (m - mid).normalized().dot(low) > 0.55: c = belly
+				c = c.lightened(0.05 * ((i * 7 + k * 5) % 3))
+			BlastFx._face(st, [all[k][i], all[k][j], all[k + 1][j]], m - mid, c)
+			BlastFx._face(st, [all[k][i], all[k + 1][j], all[k + 1][i]], m - mid, c)
+	for k: int in [0, n - 1]:
+		var c: Vector3 = rings[k][0]
+		var out := c - (rings[1][0] if k == 0 else rings[n - 2][0]) as Vector3
+		for i in sides: BlastFx._face(st, [c, all[k][i], all[k][(i + 1) % sides]], out, rings[k][3])
 
 ## A faceted boulder of size `s` around `x.origin`.
 static func boulder(st: SurfaceTool, x: Transform3D, s: Vector3, col: Color, seed: int, sides := 7) -> void:

@@ -385,7 +385,7 @@ func _at(c: Auto) -> void:
 	c.dir = l[1]
 
 func _move(c: Auto) -> void:
-	c.body.global_transform = Transform3D(Basis.looking_at(c.dir), c.pos + Vector3(0, 0.03, 0))
+	Matter.move(c.body, Transform3D(Basis.looking_at(c.dir), c.pos + Vector3(0, 0.03, 0)))
 
 ## The bridge at this place of a road, or an empty list.
 func _bridge_at(r: Land.Road, s: float) -> Array:
