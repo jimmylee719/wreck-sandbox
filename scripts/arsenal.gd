@@ -358,7 +358,7 @@ static func bowling_mesh() -> ArrayMesh:
 			Beast.loft(st, [[q * 0.9, 0.13, 0.13, Color(0.04, 0.04, 0.07)], [q * 1.015, 0.13, 0.13, Color(0.04, 0.04, 0.07)]], 10))
 
 const ROLL := 3.2                # its radius
-var rolling: Array = []          # [body, seconds, speed a moment ago]
+var rolling: Array = []          # [body, seconds, speed a moment ago, until the next blow, which way it was going]
 var felled := 0
 
 func _bowl(at: Vector3, along: Vector3) -> void:
@@ -382,7 +382,7 @@ func _bowl(at: Vector3, along: Vector3) -> void:
 	b.set_meta("bowling", true)
 	scene.buildings.prepare(at + along * 25.0, 6.0)
 	scene.sfx.play("ball_drop_ground", at, 4.0, 0.6, 0.05)
-	rolling.append([b, 0.0, 27.0, 0.0])
+	rolling.append([b, 0.0, 27.0, 0.0, along])
 	if rolling.size() > 4: rolling.pop_front()[0].queue_free()
 
 ## It knocks over what it meets, and every blow costs it some of its speed.
@@ -402,12 +402,15 @@ func _roll(dt: float) -> void:
 			q[3] = 0.1
 			var dir := (v if v.length() > 2.0 else b.angular_velocity.cross(Vector3.UP)) * Vector3(1, 0, 1)
 			dir = dir.normalized()
+			var back: bool = dir.dot(q[4]) < 0.0      # thrown back by a wall between two blows: it is not done with that wall
+			if back: dir = q[4]
 			var nose := b.global_position + dir * ROLL
 			scene.buildings.prepare(nose + dir * 16.0, 5.0)
 			scene.scenery.ensure(nose, ROLL + 3.0)
 			var got: Array = scene.might.strike(nose, dir, fast * 3.0, ROLL * 0.95, [b])
 			felled += got.size()
 			scene.trample(Vector3(nose.x, City.height(nose.x, nose.z), nose.z), ROLL * 0.7)
+			q[4] = dir if "wall" in got or not back else -dir
 			if "wall" in got:
 				b.linear_velocity = dir * fast * 0.90 + Vector3(0, v.y, 0)
 				scene.add_trauma(0.15)

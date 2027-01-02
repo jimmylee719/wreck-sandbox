@@ -216,6 +216,8 @@ func _physics_process(dt: float) -> void:
 		f.fuel -= dt
 		if is_instance_valid(f.body) and f.body.is_inside_tree():
 			f.at = f.body.global_transform * f.off
+			if f.pit > 0.0:              # the rubble it burns on is still sliding down
+				f.pit = maxf(City.height(f.at.x, f.at.z) - f.at.y, 0.0)
 		elif f.off != Vector3.ZERO:      # cleared away
 			f.fuel = 0.0
 		if (Engine.get_physics_frames() + i * 7) % 60 == 0:

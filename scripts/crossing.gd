@@ -64,6 +64,7 @@ var pitch := deg_to_rad(-38.0)
 var dist := 44.0
 var target := Vector3(0, 1.0, 0)
 var trauma := 0.0
+const WAVE_LOOP := 19.5           # seconds until the sea repeats exactly
 const SHAKE := 0.4               # more than this makes people dizzy
 var shake_strength := 1.0
 var slow := false
@@ -595,7 +596,7 @@ func _light() -> void:
 func _ocean() -> void:
 	_sea = ShaderMaterial.new()
 	_sea.shader = load("res://scripts/water.gdshader")
-	_sea.set_shader_parameter("noise_tex", Island._noise())
+	_sea.set_shader_parameter("noise_tex", MeshUtil.noise())
 	_sea.set_shader_parameter("deep", Color(0.05, 0.40, 0.60))
 	const S := 32.0
 	const M := 38                # squares from the middle to the edge
@@ -645,7 +646,7 @@ func _ocean() -> void:
 	_water(a, _sea)
 	_river_mat = ShaderMaterial.new()
 	_river_mat.shader = load("res://scripts/river.gdshader")
-	_river_mat.set_shader_parameter("noise_tex", Island._noise())
+	_river_mat.set_shader_parameter("noise_tex", MeshUtil.noise())
 	_water(Land.river_mesh(), _river_mat)
 
 func _water(a: Array, mat: Material) -> void:
@@ -731,7 +732,7 @@ func _street_things() -> Array:
 		scenery.add_mesh("tree%d" % v, _tree_mesh(v), null, _tree_mesh(v, false))
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for part in Beach.palm_parts(v):
+		for part in Palms.palm_parts(v):
 			st.append_from(part[0], 0, Transform3D(Basis.IDENTITY, part[1]))
 		scenery.add_mesh("palm%d" % v, st.commit(), wind)
 	scenery.add_mesh("pine", _pine_mesh(), null, _pine_mesh(false))
@@ -834,7 +835,7 @@ func _real(i: Scenery.Item) -> RigidBody3D:
 			_solid(b, Vector3(0.4, 3.4, 0.4), Vector3(0, 1.75, 0))
 			_solid(b, Vector3(1.8, 1.6, 1.8), Vector3(0, 4.0, 0))
 		"palm":
-			var top := Beach.trunk_point(int(i.mesh.right(1)), 1.0) * i.size
+			var top := Palms.trunk_point(int(i.mesh.right(1)), 1.0) * i.size
 			_solid(b, Vector3(0.45, top.y * 0.5, 0.45), top * 0.25)
 			_solid(b, Vector3(0.45, top.y * 0.5, 0.45), Vector3(top.x * 0.6, top.y * 0.75, 0))
 	Matter.make(b, {"tree": "tree", "palm": "wood", "box": "sheet", "fence": "stone" if i.mesh in ["fence0", "fence5"] else "wood", "prop": "wood"}.get(i.kind, "steel"), clampf(Matter.of(b).volume * 0.35, 0.08, 2.5) if i.kind == "prop" else 0.0)
@@ -1821,8 +1822,8 @@ func _process(dt: float) -> void:
 	sun.directional_shadow_max_distance = clampf(dist * 2.6, 130.0, 1500.0)
 	_env.fog_density = 0.00016 * clampf(330.0 / dist, 0.25, 1.0)
 	_wind += real_dt
-	RenderingServer.global_shader_parameter_set("wind_phase", fposmod(_wind / Island.WAVE_LOOP, 1.0))
-	_sea.set_shader_parameter("phase", fposmod(_wind / Island.WAVE_LOOP, 1.0))
+	RenderingServer.global_shader_parameter_set("wind_phase", fposmod(_wind / WAVE_LOOP, 1.0))
+	_sea.set_shader_parameter("phase", fposmod(_wind / WAVE_LOOP, 1.0))
 	_river_mat.set_shader_parameter("at", fposmod(_wind, 256.0))
 	cam.global_position = target + Vector3(0, 0, dist).rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 	cam.global_position.y = maxf(cam.global_position.y, City.height(cam.global_position.x, cam.global_position.z) + 2.5)      # not inside a hill

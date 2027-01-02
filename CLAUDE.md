@@ -11,7 +11,7 @@ Godot 4.8（Jolt 物理）破壞沙盒遊戲，目標上 Steam。使用者不是
 - **公開 repo**：github.com/jimmylee719/wreck-sandbox（MIT）。信箱、頻道 ID、影片 ID、Cloud 專案 ID、`/Users/` 路徑永遠不進 repo；commit 前 `git grep` 檢查。commit 作者信箱用 GitHub noreply（已設在這個 repo 的 git config）。
 - **不複製 GPL／AGPL 程式碼**；建模、材質、場景用 GDScript 程式產生。需要 AI 生成的素材（音效、音樂、貼圖）一律交本機 AI 工作室（技能 `local-media-studio`），記進 `assets/PROVENANCE.md`；不用雲端生成、不下載別人的素材。
 - **每次出版本**照 README「每次更新的發佈流程」：CHANGELOG 一段 → `config/version` → commit → tag → `zsh tools/record_release.sh <版本>` → 驗收 `media/releases/<版本>/` → `git push && git push --tags`。錄完抽幾格看有沒有穿模、浮空、動作不合物理。
-- 效能：`--bench` 跑一次，fps 不能比上一版掉超過 10%。
-- 測試：`/Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_structure.gd`（`test_game.gd` 同樣），全部 PASS 才 commit。
+- 效能：`zsh tools/bench.sh` 跑一次，fps 不能比上一版掉超過 10%。
+- 測試：`/Applications/Godot.app/Contents/MacOS/Godot --headless --path . --script res://tests/test_structure.gd`（其他 `tests/test_*.gd` 同樣，要分段的加 `-- --part=1`），全部 PASS 才 commit。
 - 不能刪 `media/releases/` 的 mp4：不在 git 裡，只有這台有；`~/AI_Project/shorts-pilot` 的舊開發日誌片型也還指到它們。
 - 16GB Mac：錄影、跑 bench 前先確認 AI 工作室沒在生成（`curl -s http://127.0.0.1:8791/api/status` 的 `running` 是空的）。

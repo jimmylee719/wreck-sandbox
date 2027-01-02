@@ -23,7 +23,6 @@ signal spilled(at: Transform3D, room: int, push: Vector3)       # the things in 
 signal window_shattered(pos: Vector3, out_dir: Vector3, across: Vector3, size: Vector2, power: float)
 
 enum { COLUMN, SLAB, WALL }
-const KIND_NAMES := ["column", "slab", "wall"]
 const STRENGTH := [900.0, 380.0, 140.0]   # link HP, in impulse units (mass * m/s)
 const MASS := [3.0, 6.0, 2.0]
 const MIN_LINKS := [1, 2, 2]
@@ -81,7 +80,6 @@ var columns_by_storey: Array = []
 var walls_by_storey: Array = []
 var fallen_out := 0              # pieces that left the world (below the bedrock)
 var windows_broken := 0
-var _shattered: Array[Piece] = []   # in the order they broke (for the demo rewind)
 var window_total := 0
 var _center := Vector3.ZERO
 
@@ -99,7 +97,6 @@ var _topple := {}              # storey -> Vector3 lean direction
 var _phys_mat: PhysicsMaterial
 
 func _ready() -> void:
-	add_to_group("crane_obstacle")
 	_phys_mat = PhysicsMaterial.new()
 	_phys_mat.friction = 0.8
 	_phys_mat.bounce = 0.05
@@ -107,28 +104,6 @@ func _ready() -> void:
 		build()
 	else:
 		_build_plan()
-
-var _obs_aabb := AABB()
-var _obs_frame := -100
-
-## World box around the blocks still standing (for the crane's boom limiter). Refreshed every 10 ticks.
-func crane_obstacle_aabb() -> AABB:
-	var f := Engine.get_physics_frames()
-	if f - _obs_frame >= 10 or _obs_frame < 0:
-		_obs_frame = f
-		var first := true
-		for p in pieces:
-			if not is_instance_valid(p) or p.released:
-				continue
-			var a := AABB(p.global_position - p.half, p.half * 2.0)
-			if first:
-				_obs_aabb = a
-				first = false
-			else:
-				_obs_aabb = _obs_aabb.merge(a)
-		if first:
-			_obs_aabb = AABB()
-	return _obs_aabb
 
 # ---------------------------------------------------------------- building
 
@@ -590,7 +565,6 @@ func shatter_window(p: Piece, power := 1.0) -> void:
 	p.had_glass = true
 	windows_broken += 1
 	_unpack()
-	_shattered.append(p)
 	_set_window_mesh(p, true)
 	if p.part:
 		var pane: Array = p.part.boxes[p.part.panes[0]]
@@ -621,15 +595,6 @@ func _set_window_mesh(p: Piece, broken: bool) -> void:
 	for c in p.get_children():
 		if c is MeshInstance3D and not c.has_meta("door"):
 			c.mesh = Works.mesh_of(p.part, wall_col, stripe_col, broken) if p.part else _wall_mesh(_wall_size(p), p.along_x, broken, p.home)
-
-## Rewind helper: put the panes back until only `keep` windows are broken.
-func restore_windows(keep: int) -> void:
-	while windows_broken > maxi(keep, 0) and not _shattered.is_empty():
-		var p: Piece = _shattered.pop_back()
-		windows_broken -= 1
-		if is_instance_valid(p):
-			p.glass = true
-			_set_window_mesh(p, false)
 
 func _make_piece(kind: int, level: int, pos: Vector3, size: Vector3, mesh: Mesh) -> Piece:
 	var p := Piece.new()
@@ -734,7 +699,6 @@ func resume(left: PackedInt32Array, bare_: PackedInt32Array, broken: int) -> voi
 		if open_.has(p.number) and p.glass:
 			p.glass = false
 			windows_broken += 1
-			_shattered.append(p)
 			_set_window_mesh(p, true)
 	broken_count = maxi(broken, 1 if not away.is_empty() else 0)
 	_dirty = true

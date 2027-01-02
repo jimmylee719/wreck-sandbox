@@ -87,3 +87,28 @@ static func extrude(st: SurfaceTool, pts: Array, w0: float, w1: float, col: Colo
 	for i in range(1, n - 1):
 		BlastFx._face(st, [l[0], l[i], l[i + 1]], Vector3.LEFT, col)
 		BlastFx._face(st, [r[0], r[i], r[i + 1]], Vector3.RIGHT, col)
+
+## Tileable value noise, 64 cells across (looked up by the shaders instead of computed per pixel).
+static var _noise_tex: ImageTexture
+static func noise() -> ImageTexture:
+	if _noise_tex:
+		return _noise_tex
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var cells := PackedFloat32Array()
+	for i in 64 * 64:
+		cells.append(rng.randf())
+	var img := Image.create(256, 256, false, Image.FORMAT_R8)
+	for y in 256:
+		for x in 256:
+			var ix := x >> 2
+			var iy := y >> 2
+			var fx := smoothstep(0.0, 1.0, (x & 3) / 4.0)
+			var fy := smoothstep(0.0, 1.0, (y & 3) / 4.0)
+			var x1 := (ix + 1) & 63
+			var y1 := ((iy + 1) & 63) * 64
+			var v := lerpf(lerpf(cells[iy * 64 + ix], cells[iy * 64 + x1], fx), lerpf(cells[y1 + ix], cells[y1 + x1], fx), fy)
+			img.set_pixel(x, y, Color(v, 0, 0))
+	img.generate_mipmaps()
+	_noise_tex = ImageTexture.create_from_image(img)
+	return _noise_tex

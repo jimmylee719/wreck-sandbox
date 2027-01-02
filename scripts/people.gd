@@ -104,7 +104,7 @@ func setup() -> void:
 	var trains: Array[Railway.Train] = railway.trains.duplicate()
 	trains.append_array(metro.trains)
 	_count()
-	for i in TOTAL + IDLERS + UNDER:
+	for i in TOTAL + IDLERS + RIDERS + UNDER:
 		var p := Person.new()
 		p.node = MeshInstance3D.new()
 		p.node.mesh = _mesh

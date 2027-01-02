@@ -2,7 +2,7 @@
 
 每次更新一段，最新的在最上面：版本、日期、這版新增什麼、一句「這版最好看的一刻」。
 發佈流程（README「每次更新的發佈流程」）：寫這一段 → 改 `project.godot` 的 `config/version` → commit → `git tag v<版本>` → `zsh tools/record_release.sh <版本>`。
-`record_release.sh` 會把這一段放進 `media/releases/<版本>/release.json`，shorts-pilot 拿來寫開發日誌。
+`record_release.sh` 會把這一段放進 `media/releases/<版本>/release.json`。0.3.4 以前是舊的鐵球版，已經拿掉。
 
 ## 0.3.4 — 2026-12-24 — Coast road & night
 - 954 new pieces: a road around the whole island that joins the ends of the streets, with kerbs, a dashed centre line and a footpath on the sea side, 56 street lamps and 7 traffic lights at the four crossings.

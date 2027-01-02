@@ -110,14 +110,6 @@
     "prompt": "A dynamite fuse burning: a crackling sparkling hiss, close up.",
     "seconds": 1.3
   },
-  "crane_diesel_idle": {
-    "file": "crane_diesel_idle.wav",
-    "maker": "MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py）",
-    "licence": "Apache-2.0（模型）；輸出為本專案自有",
-    "prompt": "A large construction crane diesel engine idling steadily, low rumbling motor hum, constant, no other sounds.",
-    "loop": true,
-    "seconds": 6.0
-  },
   "ambience_wind_loop": {
     "file": "earshot/ambience_wind_loop.wav",
     "maker": "earshot（程序化音效，本機）",

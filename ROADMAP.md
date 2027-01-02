@@ -150,21 +150,6 @@
 - [ ] C20 商店頁、預告片、試玩版
 - [ ] C27 拍照與慢動作重播模式（玩家自己會想分享的畫面）、玩家自製地圖
 
-## 還沒決定
+## 舊的鐵球版（0.1.0–0.3.4）
 
-- 吊車與鐵球：先留著，之後當成其中一種破壞工具，或拿掉。
-
-## 已經做好的（0.1.0–0.3.4）
-
-`tools/record_release.sh` 和測試會讀下面這幾行，格式不要改。建造影片只認 `A` 開頭的項目；做 `C` 項目時它會重播 A08，下次出版本前要決定改掉或拿掉建造影片。
-
-- [x] A01 Ground and roads — the grid floor, two crossing streets with yellow lines, sidewalks, zebra crossings and the lawn plot (v0.1.0)
-- [x] A02 Glass tower — a 7-storey tower of 266 breakable blocks with 140 glass windows on the central plot (v0.3.0)
-- [x] A03 Crawler crane — a yellow lattice crane on tracks with a wrecking ball on a steel rope (v0.1.0)
-- [x] A04 Street trees and parked cars — 12 low-poly trees and 5 parked cars along the streets (v0.1.0)
-- [x] A05 Background blocks — six plain apartment blocks around the edge (placeholders, replaced in A15) (v0.1.0)
-- [x] A06 Ocean and coastline — the flat grid becomes an island: a ring of sand around the town and turquoise water with gentle waves out to the horizon (v0.3.2)
-- [x] A07 Palm trees and beach — palms along the beach, sun umbrellas, a lifeguard tower and a wooden boardwalk (v0.3.3)
-- [x] A08 Coastal road and street lamps — a road around the island's edge joining the streets, 56 lamp posts that light up when night falls (N key), traffic lights at the crossings (v0.3.4)
-
-夜間還沒修的小毛病：飛濺的玻璃像亮紙片；破窗是平的黑橢圓；夜裡爆炸的光比火球晚約 0.4 秒才熄。
+最早的原型：小島上一棟大樓、一台吊車鐵球。2027-01-02 使用者決定拿掉，程式在 git 的 `7179eec` 以前找得到，發佈影片還在 `media/releases/`。

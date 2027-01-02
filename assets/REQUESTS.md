@@ -7,14 +7,14 @@
 ## 音效（0.2.0）
 | 狀態 | 檔名（assets/sfx/） | 用途 | 規格 | 風格／描述 |
 |---|---|---|---|---|
-| ✅ | ball_hit_concrete_1..3 | 破壞球撞牆 | 單聲道 OGG、≤2 s | 鐵球撞混凝土，悶重＋碎裂 |
+| ✅ | ball_hit_concrete_1..3 | 重物撞牆 | 單聲道 OGG、≤2 s | 鐵球撞混凝土，悶重＋碎裂 |
 | ✅ | concrete_break_1..3 | 連結斷、柱子壓垮 | ≤2 s | 乾脆的混凝土碎裂 |
 | ✅ | debris_fall_1..3 | 碎塊落地 | ≤3 s | 碎石在柏油路上彈跳 |
 | ✅ | collapse_rumble_1..2 | 整層樓落地 | 5–7 s | 低沉轟隆、樓板層層壓下 |
 | ✅ | explosion_1..2 | TNT | ≤3 s | 爆破拆除，短促有力 |
 | ✅ | glass_shatter_1..2 | 牆（有窗）破 | ≤2 s | 窗玻璃碎裂 |
 | ✅ | heavy_whoosh / cable_creak / ball_drop_ground / fuse_burning | 擺盪、鋼索、球落地、引信 | ≤3 s | — |
-| ✅ | crane_diesel_idle（循環）、ambience_wind_loop（循環） | 吊車引擎、環境 | 無縫循環 6–12 s | 柴油引擎怠速／城市微風 |
+| ✅ | ambience_wind_loop（循環） | 環境 | 無縫循環 6–12 s | 城市微風 |
 | ⬜ | car_hit、car_alarm | 碎塊砸到停著的車 | ≤3 s | 金屬凹陷＋汽車警報 |
 | ⬜ | ui_click、ui_confirm | 之後的選單 | ≤0.4 s | 柔和、圓潤（earshot `--set ui --theme soft`） |
 
@@ -30,7 +30,7 @@
 | ⬜ | textures/concrete_wall.png | 牆面細節（目前純頂點色） | 1024² 無縫 | 明亮低多邊形、乾淨白色粉刷，細微噪點 |
 | ⬜ | textures/window_glass.png | 窗戶反光 | 512² | 淡藍玻璃、簡單反光斜線 |
 | ⬜ | textures/rubble_detail.png | 碎塊斷面 | 512² 無縫 | 灰色粗糙混凝土斷面 |
-| ⬜ | icon/app_icon.png | 遊戲圖示 | 1024²（另縮 256/128/64） | 黃色吊車＋破壞球，白底友善配色 |
+| ⬜ | icon/app_icon.png | 遊戲圖示 | 1024²（另縮 256/128/64） | 積木風城市＋大怪獸，友善配色 |
 
 ## Steam 商店（上架前；尺寸以 Steamworks 後台當時的要求為準）
 | 狀態 | 檔名（store/） | 用途 | 規格 |
@@ -45,4 +45,4 @@
 | 🟨 | screenshots | 商店截圖（至少 5 張） | 1920×1080，`record_release.sh` 每版產生 3 張 |
 | 🟨 | trailer | 商店預告 | 1920×1080，`media/releases/<版本>/wide.mp4` |
 
-主視覺風格（capsule 共用）：跟遊戲同一個畫面語言——藍色格線地面、白牆紅邊大樓正在倒、黃色吊車和黑色破壞球、煙塵、晴天。capsule 上的遊戲名字用字型疊上去（AI 生的字會錯），背景圖先用遊戲實機截圖＋AI 工作室重繪，比照 `local-media-studio` 的 `chinese-text.md`／`image-prompts.md` 做法。
+主視覺風格（capsule 共用）：跟遊戲同一個畫面語言——積木風城市島、大怪獸走過正在倒的大樓、黃色塔吊、煙塵、晴天。capsule 上的遊戲名字用字型疊上去（AI 生的字會錯），背景圖先用遊戲實機截圖＋AI 工作室重繪，比照 `local-media-studio` 的 `chinese-text.md`／`image-prompts.md` 做法。

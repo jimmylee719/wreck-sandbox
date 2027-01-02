@@ -16,7 +16,6 @@ var baled := false        # drawn together with the others at the moment (struct
 var rested := false       # rubble that has come to lie still: fixed in place until something disturbs it
 var let_go := 0           # times it was found at rest on nothing and dropped, without getting anywhere
 var let_at := Vector3.ZERO
-var ball_hit := false
 var home := false          # a wall whose window is lit at night
 var rank := 0.0            # its light is on while more than this share of the building's windows is lit
 var lit := true

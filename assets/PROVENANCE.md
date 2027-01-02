@@ -6,7 +6,7 @@
 
 | 內容 | 做法 | 授權 |
 |---|---|---|
-| 大樓、吊車、小鎮、車、樹、雲、TNT 的模型與顏色 | GDScript 程序化建模（`scripts/mesh_util.gd`、`structure.gd`、`crane.gd`、`town.gd`） | 本專案自有 |
+| 大樓、車、樹、人、怪獸的模型與顏色 | GDScript 程序化建模（`scripts/mesh_util.gd`、`structure.gd`、`works.gd`、`palms.gd` 等） | 本專案自有 |
 | 路口原型：可挖的地面、地鐵、水管、街道、遠景大樓、碎石煙塵 | GDScript 與 shader 程序化（`scripts/dig_terrain.gd`、`subway.gd`、`water_main.gd`、`blast_fx.gd`、`crossing.gd`、`soil／pool／facade.gdshader`） | 本專案自有 |
 | `media/crossing/target_A_blocky.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1007） | Apache-2.0（模型）；輸出為本專案自有 |
 | `media/crossing/target_district.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1011） | Apache-2.0（模型）；輸出為本專案自有 |
@@ -14,7 +14,6 @@
 | `media/crossing/target_park.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 2323） | Apache-2.0（模型）；輸出為本專案自有 |
 | `media/crossing/target_beast.jpg`、`target_swarm.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 4201、4301） | Apache-2.0（模型）；輸出為本專案自有 | 提示詞：低多邊形城市裡的岩石巨獸與戰車；黑色與青綠色的外星生物爬上大樓、軍隊防守 |
 | `media/crossing/target_rescue.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 2424） | Apache-2.0（模型）；輸出為本專案自有 |
-| 地面格線 | shader（`scripts/ground.gdshader`） | 本專案自有 |
 | 煙塵、碎屑、爆炸光 | CPUParticles3D／程式 | 本專案自有 |
 
 ## 音效（assets/sfx/）
@@ -41,7 +40,6 @@
 | cable_creak.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A thick steel crane cable creaks and groans under the weight of a swinging heavy ball, metallic strain. |
 | ball_drop_ground.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A very heavy iron ball drops onto asphalt, deep thud that shakes the ground, a little gravel. |
 | fuse_burning.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A dynamite fuse burning: a crackling sparkling hiss, close up. |
-| crane_diesel_idle.ogg | MOSS-SoundEffect v2.0（本機，AI 工作室 gen-sfx.py） | Apache-2.0（模型）；輸出為本專案自有 | A large construction crane diesel engine idling steadily, low rumbling motor hum, constant, no other sounds. |
 | ambience_wind_loop.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | wind, open field, seamless 12 s loop |
 | lamp_on_1.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | a heavy wall light switch clunk（seed 1） |
 | lamp_on_2.ogg | earshot（程序化音效，本機） | earshot 輸出可商用、免標示 | a heavy wall light switch clunk（seed 2） |

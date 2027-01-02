@@ -711,7 +711,12 @@ func _tend(p: Pen, dt: float) -> void:
 				p.open = 1.5
 		var want := p.shut * Transform3D(Basis(Vector3.UP, 1.7 if p.open > 0.0 else 0.0), Vector3.ZERO)
 		p.door.transform = p.door.transform.interpolate_with(want, 0.35)
+	var was := p.broken
 	p.broken = p.items.any(func(i): return not i.standing())
+	if p.broken and not was:         # the fence falls a moment after the bang: now there is a way out
+		for b in p.here:
+			if b.state == FLEE and b.fear != Vector3.INF:
+				_run(b)
 	if p.broken and p.upset <= 0.0 and not _hole_under(p):
 		p.mending += dt
 		if p.helper and p.helper.state == People.DUTY:

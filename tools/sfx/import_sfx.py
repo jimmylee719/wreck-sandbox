@@ -1,7 +1,7 @@
 """Copy generated SFX from the AI studio output into the game (res://assets/sfx) as OGG.
 
 - trims leading silence, peak-normalises to -3 dBFS (Vorbis overshoots), 30 ms fade-out
-- loops (*_loop / crane_diesel_idle) get a 0.4 s crossfade so they repeat seamlessly
+- loops (*_loop) get a 0.4 s crossfade so they repeat seamlessly
 - writes assets/PROVENANCE.md (what made each file, licence)
 Run with: ~/.local/share/video-skills/venv/bin/python -I tools/sfx/import_sfx.py
 """
@@ -34,11 +34,10 @@ credits = ["# 素材來源（PROVENANCE）", "",
            "每個進遊戲的素材檔都記在這裡：誰做的、模型、授權、提示詞。這個檔由 `tools/sfx/import_sfx.py` 產生音效段；其他段手動維護。", "",
            "## 程式產生（沒有素材檔）", "",
            "| 內容 | 做法 | 授權 |", "|---|---|---|",
-           "| 大樓、吊車、小鎮、車、樹、雲、TNT 的模型與顏色 | GDScript 程序化建模（`scripts/mesh_util.gd`、`structure.gd`、`crane.gd`、`town.gd`） | 本專案自有 |",
+           "| 大樓、車、樹、人、怪獸的模型與顏色 | GDScript 程序化建模（`scripts/mesh_util.gd`、`structure.gd`、`works.gd`、`palms.gd` 等） | 本專案自有 |",
            "| 路口原型：可挖的地面、地鐵、水管、街道、遠景大樓、碎石煙塵 | GDScript 與 shader 程序化（`scripts/dig_terrain.gd`、`subway.gd`、`water_main.gd`、`blast_fx.gd`、`crossing.gd`、`soil／pool／facade.gdshader`） | 本專案自有 |",
            "| `media/crossing/target_A_blocky.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1007） | Apache-2.0（模型）；輸出為本專案自有 |",
            "| `media/crossing/target_district.jpg`（只當畫面目標參考，遊戲裡沒用到） | Z-Image-Turbo（本機，AI 工作室 gen-batch.py，seed 1011） | Apache-2.0（模型）；輸出為本專案自有 |",
-           "| 地面格線 | shader（`scripts/ground.gdshader`） | 本專案自有 |",
            "| 煙塵、碎屑、爆炸光 | CPUParticles3D／程式 | 本專案自有 |", "",
            "## 音效（assets/sfx/）", "",
            "全部在本機生成，沒有使用第三方錄音。", "",

@@ -399,7 +399,8 @@ func _ride(dt: float) -> void:
 			var off := rel.dot(train[0].basis.x)
 			if ahead > 0.0 and ahead < 3.6 and absf(off) < 1.2:
 				want = 0.0
-				p.pos += train[0].basis.x * (0.03 if off >= 0.0 else -0.03)      # makes room
+				var over: float = p.dir.dot(train[0].basis.x)      # makes room: hurries across if that is where he is going, or else steps back
+				p.pos += train[0].basis.x * (0.03 if (over if absf(over) > 0.3 else off) >= 0.0 else -0.03)
 	speed = move_toward(speed, want, dt * (5.0 if want < speed else 0.8))
 	var was := run
 	run += speed * dt

@@ -485,7 +485,7 @@ func _see_bridge(dt: float) -> void:
 	if _spot % 2 == 0:
 		_load.visible = true
 		b.mass += 6.0            # one feels it
-		scene.sfx.play("metal_clang" if scene.sfx.has("metal_clang") else "debris_fall", b.global_position, -2.0, 0.9, 0.0)
+		scene.sfx.play("debris_fall", b.global_position, -2.0, 0.9, 0.0)
 		told.emit(Lang.t("Girder loaded: to the bridge!"))
 	else:
 		_load.visible = false
